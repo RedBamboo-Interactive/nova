@@ -1,6 +1,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
+import { renderToStaticMarkup } from "react-dom/server"
 import type { ActivityStatusGroup } from "@redbamboo/chat"
 import { ORCHESTRATION_ACTIVITY_LABELS, orchestrationActivityWords, withOrchestrationActivity } from "./orchestration-activity.ts"
 import type { DiscussionSummary } from "./discussion-summaries.ts"
@@ -57,6 +58,25 @@ test("waiting on another discussion, the row names it, still magenta, and its to
   assert.equal(withOrchestrationActivity(null, ongoing, true, waiting)?.label, "Orchestrated · waiting on another discussion")
   assert.equal(withOrchestrationActivity(null, ongoing, true, decided({ waitingOn: "external", nextStep: "The worker must push the fix" }))?.label,
     "Orchestrated · waiting on delegated work")
+})
+
+test("the Orchestrated marker opens the current decision and check time", () => {
+  const dueAt = "2026-11-28T17:05:00.000Z"
+  const discussion = { ...ongoing, orchestration: { ...ongoing.orchestration!, dueAt } }
+  const summary = decided({ waitingOn: "discussion:launch", nextStep: "Launch plan needs budget figures" })
+  const waiting = withOrchestrationActivity(null, discussion, true, summary, () => "Launch plan")
+  const html = renderToStaticMarkup(waiting?.items[0].renderDetails(() => {}))
+  assert.match(html, /waiting on Launch plan/i)
+  assert.match(html, /Paused until the launch plan lands/)
+  assert.match(html, /Launch plan needs budget figures/)
+  assert.match(html, /Next Heartbeat check/)
+  assert.match(html, /<time dateTime="2026-11-28T17:05:00.000Z">/i)
+
+  const paused = withOrchestrationActivity(null, settled, true, decided({ status: "needs_you", userAction: "Approve the launch" }))
+  const pausedHtml = renderToStaticMarkup(paused?.items[0].renderDetails(() => {}))
+  assert.match(pausedHtml, /Settled until you write/)
+  assert.match(pausedHtml, /Approve the launch/)
+  assert.doesNotMatch(pausedHtml, /Next Heartbeat check/)
 })
 
 test("any other decision keeps the row's words: in progress while ongoing, paused once settled", () => {

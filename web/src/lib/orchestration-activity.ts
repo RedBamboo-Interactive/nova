@@ -1,8 +1,9 @@
+import { createElement } from "react"
 import type { ActivityStatusGroup, ActivityStatusItem } from "@redbamboo/chat"
 import type { DiscussionInfo } from "./types.ts"
 import type { DiscussionSummary } from "./discussion-summaries.ts"
 import { waitingDiscussionId } from "./discussion-summaries.ts"
-import { BEHAVIOUR_ICONS, behaviourMarks } from "./discussion-behaviours.ts"
+import { BEHAVIOUR_ICONS, behaviourMarks, orchestrationStatusText } from "./discussion-behaviours.ts"
 import { STATE_COLOURS } from "./discussion-state.ts"
 
 /** The activity row's words for an Orchestrated discussion, in each state. */
@@ -43,9 +44,16 @@ export function withOrchestrationActivity(
   summary?: DiscussionSummary | null,
   titleOf?: DiscussionTitleLookup,
 ): ActivityStatusGroup | null {
-  const state = discussion ? behaviourMarks(discussion, agentHasHeartbeat).orchestration : null
+  if (!discussion) return host
+  const state = behaviourMarks(discussion, agentHasHeartbeat).orchestration
   if (!state) return host
   const { label, detail } = orchestrationActivityWords(state, summary, titleOf)
+  const overview = summary?.text.overview.trim()
+  const next = summary?.text.status === "needs_you"
+    ? summary.text.userAction?.trim() || summary.text.nextStep?.trim()
+    : detail || summary?.text.nextStep?.trim()
+  const dueAt = discussion.orchestration?.dueAt
+  const check = state === "ongoing" && dueAt && Number.isFinite(Date.parse(dueAt)) ? new Date(dueAt) : null
   const item: ActivityStatusItem = {
     key: "orchestration",
     title: "Orchestrated",
@@ -53,7 +61,13 @@ export function withOrchestrationActivity(
     color: STATE_COLOURS.magenta,
     shape: "circle",
     running: false,
-    renderDetails: () => null,
+    renderDetails: () => createElement("div", { className: "space-y-2 text-sm" },
+      createElement("p", { className: "font-medium text-contrast" }, state === "ongoing" && summary?.text.status === "waiting" ? label : orchestrationStatusText(discussion)),
+      overview && createElement("p", { className: "text-text-muted whitespace-pre-wrap" }, overview),
+      next && next !== overview && createElement("p", { className: "text-text-muted whitespace-pre-wrap" }, next),
+      check && createElement("p", { className: "text-xs text-text-muted" }, "Next Heartbeat check ",
+        createElement("time", { dateTime: dueAt }, check.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }))),
+    ),
   }
   const title = detail ? `${label}: ${detail}` : label
   if (!host) return { label, icon: BEHAVIOUR_ICONS.orchestrated, title, items: [item] }

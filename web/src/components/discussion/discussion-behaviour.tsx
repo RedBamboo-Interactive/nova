@@ -1,7 +1,7 @@
 import type { ReactNode } from "react"
 import { Switch, cn } from "@redbamboo/ui"
 import type { DiscussionInfo } from "../../lib/types"
-import { BEHAVIOUR_ICONS, behaviourMarks, orchestrationState } from "../../lib/discussion-behaviours"
+import { BEHAVIOUR_ICONS, behaviourMarks, orchestrationState, orchestrationStatusText } from "../../lib/discussion-behaviours"
 import { STATE_COLOURS } from "../../lib/discussion-state"
 
 const markClass = "text-[10px]"
@@ -95,22 +95,6 @@ export function DiscussionBehaviourList({ items, closed }: { items: BehaviourIte
       {items.map(item => <BehaviourRow key={item.key} item={item} closed={closed} />)}
     </div>
   )
-}
-
-/** The Orchestrated row's status in words: ongoing, or settled until you write and why. */
-export function orchestrationStatusText(discussion: DiscussionInfo): string {
-  const o = discussion.orchestration
-  if (orchestrationState(discussion) === "settled") {
-    const why = o?.settledReason === "complete" ? "done"
-      : o?.settledReason === "needs_you" ? "needs you"
-      : o?.settledReason === "no_decision" ? "the Heartbeat gave no decision"
-      : "the Heartbeat left it to you"
-    return `Settled until you write · ${why}`
-  }
-  const chain = o?.chain ?? 0
-  const parts = ["Ongoing", discussion.status === "thinking" ? "working" : "the Heartbeat keeps it moving"]
-  if (chain > 0) parts.push(`${chain} ${chain === 1 ? "step" : "steps"} since you last wrote`)
-  return parts.join(" · ")
 }
 
 /** What an Orchestrated discussion is doing, in words, in the Info modal's Orchestrated row. */

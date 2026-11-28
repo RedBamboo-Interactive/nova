@@ -38,6 +38,22 @@ export function orchestrationState(discussion: DiscussionInfo): OrchestrationSta
   return discussion.orchestration?.state === "settled" ? "settled" : "ongoing"
 }
 
+/** The Orchestrated row's status in words: ongoing, or settled until you write and why. */
+export function orchestrationStatusText(discussion: DiscussionInfo): string {
+  const o = discussion.orchestration
+  if (orchestrationState(discussion) === "settled") {
+    const why = o?.settledReason === "complete" ? "done"
+      : o?.settledReason === "needs_you" ? "needs you"
+      : o?.settledReason === "no_decision" ? "the Heartbeat gave no decision"
+      : "the Heartbeat left it to you"
+    return `Settled until you write · ${why}`
+  }
+  const chain = o?.chain ?? 0
+  const parts = ["Ongoing", discussion.status === "thinking" ? "working" : "the Heartbeat keeps it moving"]
+  if (chain > 0) parts.push(`${chain} ${chain === 1 ? "step" : "steps"} since you last wrote`)
+  return parts.join(" · ")
+}
+
 /**
  * Each behaviour in effect, and whether an effective orchestration is ongoing or settled. The list marks only
  * the LIVE timeline (when it is a choice) and Confidential; orchestration is read by discussionState (the row's
