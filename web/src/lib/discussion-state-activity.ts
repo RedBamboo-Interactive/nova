@@ -3,7 +3,7 @@ import type { ActivityStatusGroup, ActivityStatusItem } from "@redbamboo/chat"
 import type { DiscussionInfo, OrchestrationState } from "./types.ts"
 import type { DiscussionSummary } from "./discussion-summaries.ts"
 import { waitingDiscussionId } from "./discussion-summaries.ts"
-import { BEHAVIOUR_ICONS, behaviourMarks } from "./discussion-behaviours.ts"
+import { behaviourMarks } from "./discussion-behaviours.ts"
 import { ORCHESTRATED_IN_PROGRESS, STATE_COLOURS, type DiscussionState } from "./discussion-state.ts"
 
 /** The state item's key in the activity row: the row's text opens it while the text is the state's. */
@@ -72,7 +72,8 @@ export interface DiscussionStateActivityInput {
 /**
  * The discussion's state is the first host entry in the open discussion's activity row: the list row's square, in
  * the same colour and motion, before the waiting entry and the delegations (separate work, which keep their own
- * shapes). Its words are the row's text when no higher-priority host work has words, and that text opens the same
+ * shapes). As a square in the spinner's colour, the shared row lets it lead in the spinner's place, so the state is
+ * drawn once. Its words are the row's text when no higher-priority host work has words, and that text opens the same
  * details as the square. While the session works and the state only says so (gold), the row's own "Thinking…" is the
  * state and the square is left out; an Orchestrated discussion keeps it, as it says more.
  */
@@ -96,8 +97,8 @@ export function withDiscussionStateActivity(host: ActivityStatusGroup | null, in
     return { ...host, title: [host.title ?? host.label, title].join("\n"), items: [item, ...host.items] }
   }
   return {
+    // No icon: the square carries the state, and leads the row in place of the spinner it would repeat.
     label: words.text,
-    ...(words.orchestration ? { icon: BEHAVIOUR_ICONS.orchestrated } : {}),
     title,
     openKey: DISCUSSION_STATE_ITEM,
     items: [item, ...(host?.items ?? [])],

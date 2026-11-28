@@ -94,7 +94,8 @@ test("orchestration folds into the state item: its label, text and details carry
   const { group, seen } = row({ discussion: ongoing, agentHasHeartbeat: true, summary: waiting }, { titleOf: id => id === "launch" ? "Launch plan" : null })
   assert.equal(group?.label, "In progress · Orchestrated · waiting on Launch plan")
   assert.equal(group?.title, "In progress · Orchestrated · waiting on Launch plan\nLaunch plan must deliver the budget figures")
-  assert.equal(group?.icon, "ph-bold ph-heartbeat")
+  // No glyph beside the words: the square carries the state.
+  assert.equal(group?.icon, undefined)
   assert.deepEqual(group?.items.map(item => [item.key, item.label, item.color, item.shape, item.running]),
     [[DISCUSSION_STATE_ITEM, "In progress · Orchestrated · waiting on Launch plan", STATE_COLOURS.magenta, "square", true]])
   assert.equal(group?.items.some(item => item.key === "orchestration" || item.shape === "circle"), false)
