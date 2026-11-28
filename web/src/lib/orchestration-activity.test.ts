@@ -2,7 +2,8 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import type { ActivityStatusGroup } from "@redbamboo/chat"
-import { ORCHESTRATION_ACTIVITY_LABELS, withOrchestrationActivity } from "./orchestration-activity.ts"
+import { ORCHESTRATION_ACTIVITY_LABELS, orchestrationActivityWords, withOrchestrationActivity } from "./orchestration-activity.ts"
+import type { DiscussionSummary } from "./discussion-summaries.ts"
 import { withWaitingActivity } from "./waiting-activity.ts"
 import type { DiscussionInfo } from "./types.ts"
 
@@ -41,6 +42,31 @@ test("after other host work: its words after theirs, its shape after theirs", ()
   assert.deepEqual(waiting?.items.map(item => item.key), ["pending-question", "s1", "orchestration"])
 })
 
+const decided = (text: Partial<DiscussionSummary["text"]>): DiscussionSummary => ({
+  version: "v", source: "agent", updatedAt: "", sessionId: "s", basisActivity: "",
+  text: { status: "waiting", label: "Waits on the launch", overview: "Paused until the launch plan lands.", nextStep: null, userAction: null, waitingOn: null, ...text },
+})
+
+test("waiting on another discussion, the row names it, still magenta, and its tooltip says what is awaited", () => {
+  const waiting = decided({ waitingOn: "discussion:launch", nextStep: "Launch plan must deliver the budget figures, needed to size the order" })
+  const group = withOrchestrationActivity(null, ongoing, true, waiting, id => id === "launch" ? "Launch plan" : null)
+  assert.equal(group?.label, "Orchestrated · waiting on Launch plan")
+  assert.equal(group?.title, "Orchestrated · waiting on Launch plan: Launch plan must deliver the budget figures, needed to size the order")
+  assert.deepEqual(group?.items.map(item => [item.label, item.color, item.running]),
+    [["Orchestrated · waiting on Launch plan", "var(--color-accent-magenta, rgb(236 72 153))", false]])
+  assert.equal(withOrchestrationActivity(null, ongoing, true, waiting)?.label, "Orchestrated · waiting on another discussion")
+  assert.equal(withOrchestrationActivity(null, ongoing, true, decided({ waitingOn: "external", nextStep: "The worker must push the fix" }))?.label,
+    "Orchestrated · waiting on delegated work")
+})
+
+test("any other decision keeps the row's words: in progress while ongoing, paused once settled", () => {
+  assert.equal(withOrchestrationActivity(null, ongoing, true, decided({ status: "in_progress", nextStep: "Run the migration on staging" }))?.label,
+    "Orchestrated · in progress")
+  assert.equal(withOrchestrationActivity(null, settled, true, decided({ waitingOn: "discussion:launch" }))?.label,
+    "Orchestrated · paused until you write")
+  assert.equal(orchestrationActivityWords("ongoing", null).label, "Orchestrated · in progress")
+})
+
 test("nothing when it isn't effectively Orchestrated", () => {
   assert.equal(withOrchestrationActivity(delegations, base, true), delegations)
   assert.equal(withOrchestrationActivity(null, ongoing, false), null)
@@ -51,6 +77,6 @@ test("nothing when it isn't effectively Orchestrated", () => {
 
 test("ChatView feeds the row through it, after the waiting entry", () => {
   const chatView = readFileSync(new URL("../panels/ChatView.tsx", import.meta.url), "utf8")
-  assert.match(chatView, /withOrchestrationActivity\(withWaitingActivity\(delegationRowActivity, pendingQuestion\), activeDiscussion, agentHasHeartbeat\)/)
+  assert.match(chatView, /withOrchestrationActivity\(withWaitingActivity\(delegationRowActivity, pendingQuestion\), activeDiscussion, agentHasHeartbeat, activeSummary, discussionTitle\)/)
   assert.match(chatView, /hostActivity=\{hostRowActivity\}/)
 })

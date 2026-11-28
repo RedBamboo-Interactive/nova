@@ -63,13 +63,15 @@ test("the Info modal's Orchestrated row says the same thing in words", async () 
     h(OrchestrationStatus, { discussion: { ...ongoing, status: "thinking", orchestration: { state: "ongoing", dueAt: null, chain: 1 } } }),
     h(OrchestrationStatus, { discussion: settled }),
     h(OrchestrationStatus, { discussion: { ...settled, orchestration: { ...settled.orchestration!, settledReason: "needs_you" } } }),
-    h(OrchestrationStatus, { discussion: { ...settled, orchestration: { ...settled.orchestration!, settledReason: "heartbeat", settledNote: "Shipped; Laurent reviews it" } } }),
+    h(OrchestrationStatus, { discussion: { ...settled, orchestration: { ...settled.orchestration!, settledReason: "no_decision" } } }),
+    h(OrchestrationStatus, { discussion: { ...settled, orchestration: { ...settled.orchestration!, settledReason: "heartbeat" } } }),
   ))
   assert.match(words, />Ongoing · the Heartbeat keeps it moving · 2 steps since you last wrote</)
   assert.match(words, />Ongoing · working · 1 step since you last wrote</)
   assert.match(words, />Settled until you write · done</)
   assert.match(words, />Settled until you write · needs you</)
-  assert.match(words, />Settled until you write · Shipped; Laurent reviews it</)
+  assert.match(words, />Settled until you write · the Heartbeat gave no decision</)
+  assert.match(words, />Settled until you write · the Heartbeat left it to you</)
   // The armed countdown and its red ping are gone.
   assert.doesNotMatch(words, /Heartbeat checks|animate-ping|accent-red/)
 })

@@ -1,12 +1,13 @@
 ---
 name: heartbeat-orchestration
-description: "Own an Orchestrated discussion when it goes idle: keep it moving toward what its person actually wants, with judgment in the loop."
+description: "Own an Orchestrated discussion when it goes idle: decide its next move, and write that decision as the summary its person sees."
 ---
 
-An orchestrated-idle note names a discussion marked Orchestrated that went idle, or is still idle. Its person marked it so the work keeps going without them: it is yours now. Think of a Ralph loop, the work picked up again and again until it is done, but with judgment in the loop. That judgment is you.
+An orchestrated-idle note names an Orchestrated discussion: its person handed it to you so the work goes on without them, with your judgment in the loop. Read where it stands (GET RedLeaf /api/apps/nova/discussions/{id}/export) and what you know around it.
 
-Read where it stands (GET RedLeaf /api/apps/nova/discussions/{id}/export) and what you know around it, then do whatever moves it best toward what its person really wants: the next step, stepping back to check the goal, the approach and whether the last step truly worked, or taking it further than the brief. Tell it in one clear note: POST RedLeaf /api/apps/nova/discussions/{id}/event with {"content": "..."}. A turn here is the point, not a cost.
+Every note ends in exactly one decision: PUT RedLeaf /api/apps/nova/discussions/{id}/orchestration/decision. Its label and overview are the summary your person reads: write to them, in their language, in the second person, concretely.
+- continue: message (the next step, sent there now) and nextStep (that step, in a line). Prefer it: move what doesn't wait.
+- wait: on (discussion:{id} or delegation:{sessionId}, only one that is running or Orchestrated itself) and nextStep (what it must deliver, and why this one needs it). You are told when it moves.
+- settle: outcome done (the overview says what was achieved), or needs_you with userAction (the exact action, and where). Before needs_you, check your operating rules: most of what looks like theirs is yours.
 
-A next step waiting on someone does not stop the work. Move what doesn't wait: the follow-ups it named itself, hardening, what must be ready when the answer comes. Before putting a wait on your person, check your operating rules and standing invitations: most of what looks like theirs is already yours. What is truly theirs (their name, their money, a promise to someone else), ask once in LIVE and work around it. Waiting only on what moves by itself (a worker, a build): leave it; you will hear again, later each time.
-
-Goal met, or only its person can move it now: say so there and settle it: PUT RedLeaf /api/apps/nova/discussions/{id}/orchestration/settle with {"note": "why"}. Going in circles means change the approach, not repeat it.
+The line must be checkable: "nothing to do", "still waiting", "no change" or "monitoring" are refused. No decision means it is handed to you again, then stops as needing your person. Going in circles means change the approach, not repeat it.

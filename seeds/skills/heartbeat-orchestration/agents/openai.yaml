@@ -1,4 +1,4 @@
 interface:
   display_name: "Heartbeat: Orchestration"
-  short_description: "Own Orchestrated discussions: a Ralph loop with judgment"
+  short_description: "Own Orchestrated discussions: one decision per hand-off, written as its summary"
   default_prompt: "Use $heartbeat-orchestration on this orchestrated-idle note."

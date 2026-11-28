@@ -23,6 +23,16 @@ public static class CallbackEndpoints
         try { body = await ctx.Request.ReadFromJsonAsync<JsonElement>(ctx.RequestAborted); }
         catch { return Results.BadRequest(new { error = "invalid_body" }); }
 
+        // The Heartbeat's turn that carried an Orchestrated discussion's hand-off ended: did it decide?
+        if (ctx.Request.Query[DiscussionOrchestration.DecisionQuery].ToString() is { Length: > 0 } handOff)
+        {
+            var orchestrated = ctx.Request.Query["discussionId"].ToString();
+            return string.IsNullOrEmpty(orchestrated)
+                ? Results.BadRequest(new { error = "discussionId is required" })
+                : await DiscussionOrchestration.HandleDecisionCallbackAsync(body, orchestrated, handOff, store, store.Entities,
+                    TimeProvider.System, ctx.RequestAborted);
+        }
+
         // An Orchestrated discussion's own turn settled: its Agent's Heartbeat decides what's next.
         if (ctx.Request.Query[DiscussionOrchestration.QueryFlag] == "1")
         {
@@ -244,6 +254,11 @@ public static class CallbackEndpoints
         // is safe only when the callback carries its stable delivery identity.
         if (key is not null && !forwarded && discussion.SessionId is not null)
             return Results.Json(new { error = "event_delivery_failed" }, statusCode: 502);
+
+        // An Orchestrated discussion waiting on this delegation can move on.
+        if (!nothingToDoYet && outcome != "paused")
+            await DiscussionOrchestration.WakeWaitersSafelyAsync(store, store.Entities, DiscussionOrchestration.DelegationPrefix + sessionId,
+                "completed", DateTimeOffset.UtcNow, null, ctx.RequestAborted);
 
         if (accountLimit)
         {

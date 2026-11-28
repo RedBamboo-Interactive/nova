@@ -301,6 +301,8 @@ public sealed class CallbackDeliveryTests
     {
         public List<DiscussionMessage> Records { get; } = [];
         public List<long> PageReads { get; } = [];
+        /// <summary>Every entity patch, in order: which entity, and the keys it wrote together.</summary>
+        public List<(Guid Entity, string[] Keys)> Patches { get; } = [];
         public Gateway Gateway { get; } = new();
         public LeafEntity Target { get; }
         private readonly LeafEntity live;
@@ -351,6 +353,7 @@ public sealed class CallbackDeliveryTests
             {
                 lock (all)
                 {
+                    Patches.Add((id, patch.Select(entry => entry.Key).ToArray()));
                     var index = Array.FindIndex(all, e => e.Id == id);
                     var data = all[index].Data.DeepClone().AsObject();
                     foreach (var (key, value) in patch) data[key] = value?.DeepClone();
@@ -438,11 +441,27 @@ public sealed class CallbackDeliveryTests
         public int Conflicts { get; private set; }
         /// <summary>The session status a GET /ai-session/sessions/{id} probe reports; null answers 404.</summary>
         public string? SessionStatus { get; set; } = "Idle";
+        /// <summary>The stop reason that probe reports beside it.</summary>
+        public string? SessionStopReason { get; set; }
+        /// <summary>Per-session status overrides for the probe, by session id.</summary>
+        public Dictionary<string, string> SessionStatuses { get; } = [];
+        /// <summary>Completion callbacks registered (POST /ai-session/sessions/{id}/callback): the path and its body.</summary>
+        public List<(string Path, JsonElement Body)> Callbacks { get; } = [];
         public async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, ComputeProvenance? provenance = null, CancellationToken ct = default)
         {
-            if (request.Method == HttpMethod.Get && request.RequestUri!.ToString().Contains("/ai-session/sessions/"))
-                return SessionStatus is null ? new(HttpStatusCode.NotFound)
-                    : new(HttpStatusCode.OK) { Content = new StringContent(JsonSerializer.Serialize(new { session = new { status = SessionStatus } })) };
+            var uri = request.RequestUri!.ToString();
+            if (request.Method == HttpMethod.Get && uri.Contains("/ai-session/sessions/"))
+            {
+                var status = SessionStatuses.FirstOrDefault(entry => uri.Contains($"/ai-session/sessions/{entry.Key}?")).Value ?? SessionStatus;
+                return status is null ? new(HttpStatusCode.NotFound)
+                    : new(HttpStatusCode.OK) { Content = new StringContent(JsonSerializer.Serialize(new { session = new { status, stopReason = SessionStopReason } })) };
+            }
+            if (request.Method == HttpMethod.Post && uri.EndsWith("/callback", StringComparison.Ordinal))
+            {
+                var registered = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(ct)).RootElement.Clone();
+                lock (Callbacks) Callbacks.Add((uri, registered));
+                return new(HttpStatusCode.OK) { Content = new StringContent("{}") };
+            }
             Assert.EndsWith("/message", request.RequestUri!.ToString());
             Assert.NotNull(provenance);
             Attempts++;

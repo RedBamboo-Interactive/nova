@@ -34,6 +34,31 @@ public sealed class AgentProtocolTests
     }
 
     [Fact]
+    public void Nova_ships_the_I_need_you_protocol_a_discussion_blocked_on_its_person_opens_with()
+    {
+        var lines = File.ReadAllText(SeedPath("protocols", "i-need-you.md")).Replace("\r\n", "\n").Split('\n');
+        Assert.Equal("---", lines[0]);
+        var closing = Array.IndexOf(lines, "---", 1);
+        var frontmatter = lines[1..closing];
+        Assert.Equal(2, frontmatter.Length);
+        Assert.Contains("name: i-need-you", frontmatter);
+        Assert.Single(frontmatter, line => line.StartsWith("description: ", StringComparison.Ordinal) && !line[13..].Contains(": "));
+
+        var body = string.Join('\n', lines[(closing + 1)..]).Trim();
+        Assert.True(body.Length <= AgentProtocols.MaxInstructionLength);
+        // One plain line first, in the conversation's language, with the action and where.
+        Assert.Contains("open your final message with one plain line, before any evidence", body);
+        Assert.Contains("\"I need you: <the action>, <where>\", written in the conversation's language", body);
+        // Machine wording is not asking.
+        foreach (var notAsking in new[] { "Auto rejected", "ordinary authorization", "the owner must" })
+            Assert.Contains(notAsking, body);
+        Assert.DoesNotContain("Laurent", body);
+        // It renders as a Protocol block like any other.
+        var block = Assert.Single(AgentProtocols.Select([Protocol("I need you", body)]));
+        Assert.StartsWith("When the work cannot go on without your person", block.Instructions);
+    }
+
+    [Fact]
     public void Template_output_protocol_no_longer_carries_the_reactions_paragraph()
     {
         var template = new NovaAgentTemplateProvider().Template;

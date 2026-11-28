@@ -78,9 +78,6 @@ public class DiscussionLiveTimelineRequest
 }
 
 /// <summary><c>orchestrated</c>: true to hand the discussion to its Agent's Heartbeat whenever it goes idle.</summary>
-/// <summary>The Heartbeat parking an Orchestrated discussion: why, in a sentence its owner reads.</summary>
-public sealed record OrchestrationSettleRequest(string? Note);
-
 public class DiscussionOrchestratedRequest
 {
     public JsonElement Orchestrated { get; set; }
@@ -583,12 +580,12 @@ public static class DiscussionEndpoints
 
     /// <summary>
     /// Marks or clears a discussion as Orchestrated. Same access as its LIVE timeline: the person, or an Agent
-    /// acting for them. Turning it on while the discussion is idle hands it to the Heartbeat at once; mid-turn, a watch
-    /// hands it over once that turn is done.
+    /// acting for them. Turning it on while the discussion is idle hands it to the Heartbeat at once; mid-turn, the
+    /// orchestration sweeper's repair hands it over once that turn is done.
     /// </summary>
     internal static async Task<IResult> SetOrchestratedAsync(DiscussionRead discussion,
         DiscussionOrchestratedRequest? request, HttpContext ctx, DiscussionStore store, EventInjector injector,
-        IPluginEvents? events = null)
+        IPluginEvents? events = null, RedComputeClient? redCompute = null)
     {
         if (!DiscussionAccessPolicy.CanRead(discussion, ctx)) return AccessDenied(discussion);
         if (request?.Orchestrated.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
@@ -605,47 +602,12 @@ public static class DiscussionEndpoints
             await PublishChangedAsync(events, updated, ctx.RequestAborted);
             if (value && updated.Status == DiscussionStatus.Idle && updated.SessionId is not null)
             {
-                await DiscussionOrchestration.HandOffNowAsync(store, store.Entities, injector, updated, ctx.RequestAborted);
-                updated = await store.GetAsync(updated.Id, ctx.RequestAborted) ?? updated;
-            }
-            else if (value)
-            {
-                // Mid-turn: that turn's prompt has no idle callback, so watch it instead.
-                await DiscussionOrchestration.WatchRunningTurnAsync(store.Entities, updated, ctx.RequestAborted);
+                await DiscussionOrchestration.HandOffNowAsync(store, store.Entities, injector, updated, ctx.RequestAborted,
+                    redCompute: redCompute);
                 updated = await store.GetAsync(updated.Id, ctx.RequestAborted) ?? updated;
             }
         }
         return Results.Ok(DiscussionStore.ToInfo(updated));
-    }
-
-    internal const int MaxSettleNote = 300;
-
-    /// <summary>
-    /// The Heartbeat settles an Orchestrated discussion: done, or waiting only on its person. Only its owner or its
-    /// owning Agent (acting for that owner) may. It arms nothing and is not handed over again until a prompt or a
-    /// note reaches it. Records who settled it and why.
-    /// </summary>
-    internal static async Task<IResult> SettleOrchestrationAsync(DiscussionRead discussion, OrchestrationSettleRequest? request,
-        HttpContext ctx, IEntityStore entities, IPluginEvents? events, TimeProvider? clock = null)
-    {
-        if (!DiscussionAccessPolicy.CanRead(discussion, ctx)) return AccessDenied(discussion);
-        var subject = DiscussionSummaries.Subject(ctx);
-        if (subject is null || !string.Equals(subject, discussion.OwnerId, StringComparison.OrdinalIgnoreCase)
-            || !DiscussionAccessPolicy.CanManageDiscussionProjection(discussion, ctx))
-            return Forbidden();
-        if (DiscussionStatus.IsClosed(discussion.Status)) return Closed();
-        var note = request?.Note?.Trim();
-        if (string.IsNullOrEmpty(note) || note.Length > MaxSettleNote || note.Any(char.IsControl))
-            return Results.BadRequest(new { error = "invalid_request",
-                message = $"note must say why, on one line of at most {MaxSettleNote} characters" });
-        if (!DiscussionOrchestration.IsActive(discussion))
-            return Results.Conflict(new { error = "not_orchestrated", message = "This discussion is not Orchestrated." });
-        var actor = DiscussionAccessPolicy.ReadSignedActor(ctx.User);
-        var by = actor?.IsAgent == true ? $"agent:{actor.Id}" : $"person:{subject}";
-        var settled = await DiscussionOrchestration.SettleAsync(entities, discussion, OrchestrationState.ByHeartbeat, by, note,
-            (clock ?? TimeProvider.System).GetUtcNow(), events, ctx.RequestAborted);
-        if (settled is null) return NotFound();
-        return Results.Ok(DiscussionStore.ToInfo(discussion with { Orchestration = settled }));
     }
 
     private static IResult InvalidRunOnNode() => Results.BadRequest(new
@@ -1869,21 +1831,23 @@ public static class DiscussionEndpoints
 
         group.MapPut("/discussions/{id}/orchestrated", async (string id,
             DiscussionOrchestratedRequest request, HttpContext ctx, DiscussionStore store, EventInjector injector,
-            [FromKeyedServices(NovaAppPlugin.PluginId)] IPluginEvents events) =>
+            RedComputeClient redCompute, [FromKeyedServices(NovaAppPlugin.PluginId)] IPluginEvents events) =>
         {
             var discussion = await store.GetAsync(id, ctx.RequestAborted);
-            return discussion is null ? NotFound() : await SetOrchestratedAsync(discussion, request, ctx, store, injector, events);
+            return discussion is null ? NotFound()
+                : await SetOrchestratedAsync(discussion, request, ctx, store, injector, events, redCompute);
         })
-            .WithSummary("Marks a discussion Orchestrated, or clears it. Body: orchestrated (true or false). Orchestrated, a turn that settles with nothing queued (not a stop or interrupt) arms a quiet window; new input cancels it. When it ends and the session is still idle, the Agent's open Heartbeat gets an orchestrated-idle note and decides, with its heartbeat-orchestration Skill, whether to send the next step. The window is 3 minutes for the first 5 hand-offs since the person last wrote there, then doubles per hand-off up to an hour; the person's message resets it. The discussion carries orchestration {state (ongoing or settled), dueAt, chain, settledReason, settledBy, settledNote, settledAt}. Turning it on while the discussion is idle hands it over at once; turning it on mid-turn watches that turn and hands it over once idle. A hand-off that starts no turn is not the end while the work waits on something else: the Heartbeat is told again that the discussion is still idle after 6 minutes, then 12, 24, 48 and every hour, until a turn runs there, the mark is cleared, or it settles (its summary is complete or needs_you, or the Heartbeat settles it with PUT /discussions/{id}/orchestration/settle). 409 not_orchestratable for LIVE, Heartbeat, confidential, another app's or Agent-less discussions, and when the Agent has no open Heartbeat. Same access as the LIVE timeline; returns the discussion with orchestrated.");
+            .WithSummary("Marks a discussion Orchestrated, or clears it. Body: orchestrated (true or false). Orchestrated, a turn that settles with nothing queued (not a stop or interrupt) arms a quiet window of 3 minutes (30 with background work still running); new input cancels it. When it ends and the session is idle, its Agent's Heartbeat is told and records exactly one decision with PUT /discussions/{id}/orchestration/decision: continue, wait on a driven discussion or delegation, or settle. A Heartbeat turn that ends with no decision is retried once, then settles it as needing its person. Marked while idle, it is handed over at once; marked mid-turn, once that turn is done. Refused (409 not_orchestratable) for LIVE, Heartbeat, confidential and other apps' discussions, and when its Agent has no open Heartbeat. Same access as the discussion. Returns the discussion.");
 
-        group.MapPut("/discussions/{id}/orchestration/settle", async (string id,
-            OrchestrationSettleRequest? request, HttpContext ctx, DiscussionStore store,
-            [FromKeyedServices(NovaAppPlugin.PluginId)] IPluginEvents events) =>
+        group.MapPut("/discussions/{id}/orchestration/decision", async (string id,
+            OrchestrationDecisionRequest? request, HttpContext ctx, DiscussionStore store, EventInjector injector,
+            DiscussionSummaries summaries, RedComputeClient redCompute, DelegationActivity delegations) =>
         {
             var discussion = await store.GetAsync(id, ctx.RequestAborted);
-            return discussion is null ? NotFound() : await SettleOrchestrationAsync(discussion, request, ctx, store.Entities, events);
+            return discussion is null ? NotFound()
+                : await OrchestrationDecisions.DecideAsync(discussion, request, ctx, store, injector, summaries, redCompute, delegations);
         })
-            .WithSummary("Settles an Orchestrated discussion: its Heartbeat says the work is done or waits only on its person. Body: note (why, one line, at most 300 characters). Only the discussion's owner or its owning Agent acting for that owner (403 otherwise); 409 not_orchestrated when it is not Orchestrated. Settled, nothing is armed and the Heartbeat is not told again until a prompt or note reaches the discussion, which makes it ongoing again. orchestration.state reads settled with settledReason heartbeat, settledBy (agent:<id> or person:<id>), settledNote and settledAt. Its current summary settles it on its own when complete or needs_you (settledReason complete or needs_you).");
+            .WithSummary("The Heartbeat's decision on an Orchestrated discussion, which is also its summary (source agent), written with its orchestration state. Body: decision, label (at most 64 characters), overview (one or two sentences, at most 240), and: continue: message (sent to the discussion now) and nextStep (that step); wait: on (discussion:<id> or delegation:<sessionId>, which must be driven: Orchestrated and ongoing, running with Auto-summary on, or an outstanding delegation of this discussion; else 409 wait_target_not_driven) and nextStep (what it must deliver and why this discussion needs it); it wakes when that one's turn or orchestration settles or the delegation completes, and after 24 hours with no change there it is handed back once; settle: outcome done (overview says what was achieved) or needs_you with userAction (the exact action and where). nextStep, userAction and a done overview must be concrete: a vague line (nothing to do, still waiting, no change, monitoring...) is refused with 400 vague_line. Only the discussion's owner or its owning Agent acting for that owner (403 otherwise); 409 not_orchestrated when it is not Orchestrated. Returns the decision, the discussion and its summary view.");
 
         group.MapPut("/discussions/{id}/node", async (string id,
             DiscussionRunOnRequest request, HttpContext ctx, DiscussionStore store,

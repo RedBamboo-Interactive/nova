@@ -58,6 +58,16 @@ const table: Row[] = [
   ["waiting with nothing driving it", { discussion: discussion(), summaryView: view("waiting") }, "red", false, RED_STOPPED, "Needs you"],
   ["in_progress, parked, with nothing driving it", { discussion: discussion({ status: "stopped" }), summaryView: view("in_progress") }, "red", false, RED_STOPPED, "Needs you"],
   ["in_progress under a settled orchestration", { discussion: discussion(settled), summaryView: view("in_progress"), agentHasHeartbeat: true }, "red", false, RED_STOPPED, "Needs you"],
+  // The Heartbeat's decision is the summary: a settle for its person, or no decision at all, reads as its line.
+  ["the Heartbeat settled it for its person: its action is the label",
+    { discussion: discussion({ orchestrated: true, orchestration: { state: "settled", dueAt: null, chain: 2, settledReason: "needs_you" } }),
+      summaryView: view("needs_you", "Approve the PR 42 merge in GitHub"), agentHasHeartbeat: true }, "red", false, "Needs you: approve the PR 42 merge in GitHub", "Needs you"],
+  ["the Heartbeat gave no decision: red, with what to do",
+    { discussion: discussion({ orchestrated: true, orchestration: { state: "settled", dueAt: null, chain: 2, settledReason: "no_decision" } }),
+      summaryView: view("needs_you", "Tell it what to do next, or close it, in this discussion"), agentHasHeartbeat: true },
+    "red", false, "Needs you: tell it what to do next, or close it, in this discussion", "Needs you"],
+  ["waiting on a driven discussion, by the Heartbeat's decision: magenta, not red",
+    { discussion: discussion(ongoing), summaryView: view("waiting"), agentHasHeartbeat: true }, "magenta", false, "Orchestrated · in progress", "In progress"],
   ["in_progress, Orchestrated but no Heartbeat to drive it", { discussion: discussion(ongoing), summaryView: view("in_progress"), agentHasHeartbeat: false }, "red", false, RED_STOPPED, "Needs you"],
   ["in_progress, with only unknown delegations", { discussion: discussion(), summaryView: view("in_progress"), delegations: unknownOnly }, "red", false, RED_STOPPED, "Needs you"],
 

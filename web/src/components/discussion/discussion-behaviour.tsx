@@ -103,7 +103,8 @@ export function orchestrationStatusText(discussion: DiscussionInfo): string {
   if (orchestrationState(discussion) === "settled") {
     const why = o?.settledReason === "complete" ? "done"
       : o?.settledReason === "needs_you" ? "needs you"
-      : o?.settledNote?.trim() || "the Heartbeat left it to you"
+      : o?.settledReason === "no_decision" ? "the Heartbeat gave no decision"
+      : "the Heartbeat left it to you"
     return `Settled until you write · ${why}`
   }
   const chain = o?.chain ?? 0

@@ -1485,7 +1485,6 @@ public sealed class DiscussionStore(
                 chain = d.Orchestration?.Chain ?? 0,
                 settledReason = d.Orchestration?.Settled,
                 settledBy = d.Orchestration?.SettledBy,
-                settledNote = d.Orchestration?.SettledNote,
                 settledAt = d.Orchestration?.SettledAt,
             }
             : null,

@@ -37,7 +37,7 @@ export interface WorktreeAttachment {
 
 export type OrchestrationState = "ongoing" | "settled"
 /** complete or needs_you: its summary said so; heartbeat: its Heartbeat settled it, with a note. */
-export type OrchestrationSettledReason = "complete" | "needs_you" | "heartbeat"
+export type OrchestrationSettledReason = "complete" | "needs_you" | "no_decision" | "heartbeat"
 
 export interface DiscussionInfo {
   id: string
@@ -70,9 +70,10 @@ export interface DiscussionInfo {
   /** Orchestrated: whenever it goes idle, its Agent's Heartbeat decides whether to continue it. */
   orchestrated?: boolean
   /**
-   * While Orchestrated: ongoing (kept moving) or settled (done, or waiting on its person; left alone until someone
-   * writes), why it settled, when the Heartbeat is told it's idle (null: not armed), and hand-offs since the person
-   * last wrote. An older server sends no state: ongoing.
+   * While Orchestrated: ongoing (kept moving) or settled (done, needs its person, or its Heartbeat gave no decision;
+   * left alone until someone writes), why it settled, when the sweeper next acts on it, and hand-offs since the person
+   * last wrote. What it means in words (the step sent, what it waits on, the action needed) is its summary, which the
+   * Heartbeat's decision writes. An older server sends no state: ongoing.
    */
   orchestration?: {
     state?: OrchestrationState
@@ -80,7 +81,6 @@ export interface DiscussionInfo {
     chain: number
     settledReason?: OrchestrationSettledReason | null
     settledBy?: string | null
-    settledNote?: string | null
     settledAt?: string | null
   } | null
   /** Worktrees this discussion works in, newest last. */

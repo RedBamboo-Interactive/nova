@@ -1641,8 +1641,13 @@ export function ChatView({
   // session, its agents and its background tasks.
   const delegationRowActivity = useMemo(() => delegationActivityGroup(activeDelegations), [activeDelegations])
   // An Orchestrated discussion says so last, in the same row: "Orchestrated · in progress" or "· paused until you write".
-  const hostRowActivity = useMemo(() => withOrchestrationActivity(withWaitingActivity(delegationRowActivity, pendingQuestion), activeDiscussion, agentHasHeartbeat),
-    [delegationRowActivity, pendingQuestion, activeDiscussion, agentHasHeartbeat])
+  // Waiting on another discussion, it names it, from the Heartbeat's decision (the current summary).
+  const discussionTitle = useCallback((id: string) => {
+    const waitedOn = discussions.find(candidate => candidate.id === id)
+    return waitedOn ? createDiscussionTitleResolver(discussions)(waitedOn) : null
+  }, [discussions])
+  const hostRowActivity = useMemo(() => withOrchestrationActivity(withWaitingActivity(delegationRowActivity, pendingQuestion), activeDiscussion, agentHasHeartbeat, activeSummary, discussionTitle),
+    [delegationRowActivity, pendingQuestion, activeDiscussion, agentHasHeartbeat, activeSummary, discussionTitle])
   const handleStopBackgroundTask = useCallback((taskId: string) =>
     activeDiscussionId ? stopBackgroundTask(activeDiscussionId, taskId) : undefined,
   [activeDiscussionId, stopBackgroundTask])

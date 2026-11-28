@@ -140,7 +140,8 @@ public sealed class DiscussionSummaries(
     /// </summary>
     public static DiscussionSummaryView View(DiscussionRead d, bool defaultEnabled, Func<string, DiscussionRead?>? lookup = null)
     {
-        var enabled = Effective(d.AutoSummaryOverride, defaultEnabled);
+        // An Orchestrated discussion's Heartbeat decisions are its summary: they show whatever the preference.
+        var enabled = Effective(d.AutoSummaryOverride, defaultEnabled) || DiscussionOrchestration.IsActive(d);
         var summary = enabled && d.AutoSummary?.SessionId == d.SessionId ? d.AutoSummary : null;
         var view = new DiscussionSummaryView(d.Id, enabled, d.AutoSummaryOverride, Version(d),
             summary is not null && summary.BasisActivity != d.LastActivity, summary);
@@ -204,7 +205,7 @@ public sealed class DiscussionSummaries(
                     || string.Equals(d.AutoSummary?.Text.WaitingDiscussion, changed.Id, StringComparison.OrdinalIgnoreCase))))
             {
                 if (d.Orchestration?.IsSettled == true || await SettlingReasonAsync(d, open, ct) is not { } reason) continue;
-                await DiscussionOrchestration.SettleAsync(entities, d, reason, SettledBySummary, null, clock.GetUtcNow(), events, ct);
+                await DiscussionOrchestration.SettleAsync(entities, d, reason, SettledBySummary, clock.GetUtcNow(), events, ct, store);
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -281,10 +282,70 @@ public sealed class DiscussionSummaries(
         if (result.Status == 200)
         {
             await PublishAsync(d.Id, ct);
-            if (await store.GetAsync(d.EntityId, ct) is { } saved) await SettleOrchestratedAsync(saved, ct);
+            if (await store.GetAsync(d.EntityId, ct) is { } saved)
+            {
+                await SettleOrchestratedAsync(saved, ct);
+                // A fresh Fast summary is how a running discussion's settled turn shows here. One that is Orchestrated
+                // and ongoing already woke its waiters from its own turn's callback.
+                if (source == "fast" && !DiscussionOrchestration.IsOngoing(saved))
+                    await DiscussionOrchestration.WakeWaitersSafelyAsync(store, entities, DiscussionOrchestration.Discussion(saved.Id),
+                        "turn", clock.GetUtcNow(), logger, ct);
+            }
         }
         return result;
     }
+
+    /// <summary>
+    /// One status record, two authors: the Heartbeat's decision on an Orchestrated discussion (or Nova's own settle
+    /// when no decision came) writes its summary and its orchestration state in the same patch, under the
+    /// discussion's gate. The summary is the agent's (<c>source: agent</c>), based on the discussion as it stands
+    /// now: a Fast summary of a later turn replaces it, never one of the turn it already describes. Null when the
+    /// discussion is gone or no longer Orchestrated. An ineligible discussion (no session yet) gets the state only.
+    /// </summary>
+    internal async Task<DiscussionRead?> RecordAsync(DiscussionRead d, SummaryText text, string actor,
+        Func<OrchestrationState, OrchestrationState> change, CancellationToken ct)
+    {
+        OrchestrationState? before = null, after = null;
+        var wroteSummary = false;
+        var now = clock.GetUtcNow();
+        var patched = await DiscussionEntityGate.RunAsync<DiscussionRead?>(d.EntityId, async () =>
+        {
+            var current = await store.GetAsync(d.EntityId, ct);
+            if (current is null || !DiscussionOrchestration.IsActive(current)) return null;
+            before = current.Orchestration ?? OrchestrationState.Empty;
+            after = change(before);
+            var patch = new JsonObject();
+            if (after != before) patch[OrchestrationState.DataKey] = after.ToJson();
+            if (Eligible(current) && current.SessionId is not null && text.IsValid)
+            {
+                var summary = new DiscussionSummary(Guid.NewGuid().ToString("N"), text, "agent", now, actor,
+                    current.SessionId, current.LastActivity);
+                patch[DiscussionSummary.DataKey] = JsonSerializer.SerializeToNode(summary, DiscussionSummary.Json);
+                wroteSummary = true;
+            }
+            return patch.Count == 0 ? current : DiscussionStore.Map(await entities.PatchAsync(current.EntityId, patch, ct: ct));
+        }, ct);
+        if (patched is null) return null;
+        if (wroteSummary) await PublishAsync(d.Id, ct);
+        if (after != before)
+        {
+            await DiscussionOrchestration.PublishChangedAsync(events, d.Id, now, ct);
+            if (after!.IsSettled && before?.IsSettled != true)
+                await DiscussionOrchestration.WakeWaitersSafelyAsync(store, entities, DiscussionOrchestration.Discussion(d.Id),
+                    "settled", now, logger, ct);
+        }
+        return patched;
+    }
+
+    /// <summary>What its person sees when the Heartbeat gave no decision twice: red, with what to do.</summary>
+    internal static SummaryText NoDecisionSummary(DiscussionRead d)
+        => Language([d.Title, d.AutoSummary?.Text.Overview, d.AutoSummary?.Text.Label]) == "fr"
+            ? new("needs_you", "Le Heartbeat n'a rien décidé",
+                "Son Heartbeat a été sollicité deux fois pour la suite sans rien décider : elle s'arrête ici.",
+                null, "Dites-lui quoi faire ensuite, ou fermez-la, dans cette discussion", SummaryText.You)
+            : new("needs_you", "Heartbeat gave no decision",
+                "Its Heartbeat was asked twice what comes next and gave no decision, so it stopped here.",
+                null, "Tell it what to do next, or close it, in this discussion", SummaryText.You);
 
     private async Task PublishAsync(string discussionId, CancellationToken ct)
     {
