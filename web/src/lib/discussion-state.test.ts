@@ -25,7 +25,7 @@ function view(status: SummaryStatus, userAction: string | null = null, extra: Pa
     text: { status, label: "Sandbox launch", overview: "Ready to launch.", nextStep: null, userAction, waitingOn: null },
     source: "fast", updatedAt: "2026-11-28T09:01:00.000Z", sessionId: "s-a", basisActivity: BASIS,
   }
-  return { discussionId: "a", enabled: true, override: null, version: "x", stale: false, summary, ...extra }
+  return { discussionId: "a", enabled: true, version: "x", stale: false, summary, ...extra }
 }
 
 const delegating: DiscussionDelegationActivity = {
@@ -67,7 +67,7 @@ const table: Row[] = [
       summaryView: view("needs_you", "Tell it what to do next, or close it, in this discussion"), agentHasHeartbeat: true },
     "red", false, "Needs you: tell it what to do next, or close it, in this discussion", "Needs you"],
   ["waiting on a driven discussion, by the Heartbeat's decision: magenta, not red",
-    { discussion: discussion(ongoing), summaryView: view("waiting"), agentHasHeartbeat: true }, "magenta", false, "Orchestrated · in progress", "In progress"],
+    { discussion: discussion(ongoing), summaryView: view("waiting"), agentHasHeartbeat: true }, "magenta", true, "Orchestrated · in progress", "In progress"],
   ["in_progress, Orchestrated but no Heartbeat to drive it", { discussion: discussion(ongoing), summaryView: view("in_progress"), agentHasHeartbeat: false }, "red", false, RED_STOPPED, "Needs you"],
   ["in_progress, with only unknown delegations", { discussion: discussion(), summaryView: view("in_progress"), delegations: unknownOnly }, "red", false, RED_STOPPED, "Needs you"],
 
@@ -80,15 +80,15 @@ const table: Row[] = [
   ["its own background task drives an in_progress summary", { discussion: discussion(), backgroundTasks: task, summaryView: view("in_progress") }, "gold", true, "Working · 1 background task running", "Working"],
   ["its own background task beats a delegation", { discussion: discussion(), backgroundTasks: task, delegations: delegating }, "gold", true, "Working · 1 background task running", "Working"],
 
-  // ── magenta: progressing passively, still ──
-  ["a running delegation", { discussion: discussion(), delegations: delegating }, "magenta", false, "Delegated work running", "In progress"],
-  ["a running delegation of a parked session", { discussion: discussion({ status: "stopped" }), delegations: delegating }, "magenta", false, "Delegated work running", "In progress"],
-  ["a delegation drives an in_progress summary", { discussion: discussion(), delegations: delegating, summaryView: view("in_progress") }, "magenta", false, "Delegated work running", "In progress"],
-  ["a delegation beats an ongoing orchestration", { discussion: discussion(ongoing), delegations: delegating, agentHasHeartbeat: true }, "magenta", false, "Delegated work running", "In progress"],
-  ["an ongoing orchestration", { discussion: discussion(ongoing), agentHasHeartbeat: true }, "magenta", false, "Orchestrated · in progress", "In progress"],
-  ["an ongoing orchestration whose session is parked", { discussion: discussion({ status: "stopped", ...ongoing }), agentHasHeartbeat: true }, "magenta", false, "Orchestrated · in progress", "In progress"],
-  ["an ongoing orchestration drives a waiting summary", { discussion: discussion(ongoing), summaryView: view("waiting"), agentHasHeartbeat: true }, "magenta", false, "Orchestrated · in progress", "In progress"],
-  ["an older server's orchestration, no state: ongoing", { discussion: discussion({ orchestrated: true, orchestration: { dueAt: null, chain: 0 } }), agentHasHeartbeat: true }, "magenta", false, "Orchestrated · in progress", "In progress"],
+  // ── magenta: progressing without the person, animated ──
+  ["a running delegation", { discussion: discussion(), delegations: delegating }, "magenta", true, "Delegated work running", "In progress"],
+  ["a running delegation of a parked session", { discussion: discussion({ status: "stopped" }), delegations: delegating }, "magenta", true, "Delegated work running", "In progress"],
+  ["a delegation drives an in_progress summary", { discussion: discussion(), delegations: delegating, summaryView: view("in_progress") }, "magenta", true, "Delegated work running", "In progress"],
+  ["a delegation beats an ongoing orchestration", { discussion: discussion(ongoing), delegations: delegating, agentHasHeartbeat: true }, "magenta", true, "Delegated work running", "In progress"],
+  ["an ongoing orchestration", { discussion: discussion(ongoing), agentHasHeartbeat: true }, "magenta", true, "Orchestrated · in progress", "In progress"],
+  ["an ongoing orchestration whose session is parked", { discussion: discussion({ status: "stopped", ...ongoing }), agentHasHeartbeat: true }, "magenta", true, "Orchestrated · in progress", "In progress"],
+  ["an ongoing orchestration drives a waiting summary", { discussion: discussion(ongoing), summaryView: view("waiting"), agentHasHeartbeat: true }, "magenta", true, "Orchestrated · in progress", "In progress"],
+  ["an older server's orchestration, no state: ongoing", { discussion: discussion({ orchestrated: true, orchestration: { dueAt: null, chain: 0 } }), agentHasHeartbeat: true }, "magenta", true, "Orchestrated · in progress", "In progress"],
 
   // ── teal: idle, session alive ──
   ["idle, nothing pending", { discussion: discussion() }, "teal", false, "Idle", "Idle"],
@@ -120,10 +120,10 @@ for (const [name, input, colour, moving, label, word] of table) {
   })
 }
 
-test("only gold moves: every other colour is still", () => {
+test("gold and magenta move, as neither is idling; red, teal and grey are still", () => {
   for (const [, input] of table) {
     const state = discussionState(input)
-    assert.equal(state.moving, state.colour === "gold", state.label)
+    assert.equal(state.moving, state.colour === "gold" || state.colour === "magenta", state.label)
   }
 })
 

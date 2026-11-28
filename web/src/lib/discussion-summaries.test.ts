@@ -16,7 +16,7 @@ const summary = (text: Partial<DiscussionSummary["text"]>): DiscussionSummary =>
 })
 
 const view = (s: DiscussionSummary | null, extra: Partial<DiscussionSummaryView> = {}): DiscussionSummaryView => ({
-  discussionId: "a", enabled: true, override: null, version: "x", stale: false, summary: s, ...extra,
+  discussionId: "a", enabled: true, version: "x", stale: false, summary: s, ...extra,
 })
 
 test("each summary status has its words; colour belongs to discussionState alone", () => {

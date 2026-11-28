@@ -211,7 +211,7 @@ public static class OrchestrationDecisions
     /// Why <paramref name="target"/> is not something this discussion can wait on, or null when it is: it must be
     /// driven, so that an event it already produces wakes this one. A discussion: the same person's, open, not this
     /// one and not waiting on this one, and either Orchestrated and ongoing (its turns and its settling wake it) or
-    /// running now with Auto-summary on (its next summary wakes it). A delegation: one of this discussion's own,
+    /// running now and summarized (its next summary wakes it). A delegation: one of this discussion's own,
     /// still outstanding (its completion wakes it).
     /// </summary>
     internal static async Task<string?> DrivenRefusalAsync(DiscussionRead discussion, string target, DiscussionStore store,
@@ -230,9 +230,9 @@ public static class OrchestrationDecisions
             var probe = redCompute is null || other.SessionId is null ? null : await redCompute.ProbeSessionAsync(other.SessionId, ct);
             if (probe is { Reachable: true } && OrchestrationSweeper.Running(probe))
                 return DiscussionSummaries.Eligible(other)
-                    && DiscussionSummaries.Effective(other.AutoSummaryOverride, await summaries.DefaultAsync(other.OwnerId!, ct))
+                    && await summaries.DefaultAsync(other.OwnerId!, ct)
                     ? null
-                    : $"Discussion {id} is running, but its Auto-summary is off, so nothing would tell this one when its turn settles. Continue, or settle.";
+                    : $"Discussion {id} is running, but it gets no summaries, so nothing would tell this one when its turn settles. Continue, or settle.";
             return $"Discussion {id} is not driven: it is not running and not Orchestrated, so nothing would ever move it. Continue it yourself, or settle.";
         }
         var session = target[DiscussionOrchestration.DelegationPrefix.Length..];

@@ -112,7 +112,6 @@ public sealed record DiscussionRead(
     OrchestrationState? Orchestration = null,
     // Events held for the session's next turn (delivery with-next), by uid.
     IReadOnlyList<string>? HeldEventUids = null,
-    bool? AutoSummaryOverride = null,
     DiscussionSummary? AutoSummary = null)
 {
     /// <summary>The Skills attached to this discussion on demand, beside the Agent's defaults.</summary>
@@ -1404,7 +1403,6 @@ public sealed class DiscussionStore(
             Bool(d, OrchestratedKey) ?? false,
             OrchestrationState.Read(d),
             HeldEventDeliveries.Read(d).Select(entry => entry.Uid).ToList(),
-            Bool(d, DiscussionSummary.OverrideKey),
             DiscussionSummary.Read(d));
     }
 

@@ -9,16 +9,20 @@ import { BUILTIN_EVENTS } from "./event-type-resolution.ts"
  * The one answer a discussion row gives to "will this move without me?", strongest first:
  * red, it stopped and needs you; gold, it is doing something now; magenta, it progresses without you
  * (delegated work, an ongoing orchestration); teal, idle with its session alive; grey, its session sleeps.
+ * Gold and magenta animate, as neither is idling; red, teal and grey stay still.
  */
 export type DiscussionColour = "red" | "gold" | "magenta" | "teal" | "grey"
 
 export interface DiscussionState {
   colour: DiscussionColour
-  /** Only while something runs this instant: the square animates. */
+  /**
+   * The square animates while the discussion is not idling: gold (it works) and magenta (it progresses without you,
+   * even while its session rests between steps). Red, teal and grey stay still.
+   */
   moving: boolean
   /** The accessible name and tooltip; never shown as text on the row. */
   label: string
-  /** The in-discussion chip's short word. */
+  /** The short word that leads the activity row's text inside the discussion. */
   word: string
 }
 
@@ -52,6 +56,9 @@ export const STATE_COLOURS: Record<DiscussionColour, string> = {
 }
 
 const RANK: Record<DiscussionColour, number> = { red: 4, gold: 3, magenta: 2, teal: 1, grey: 0 }
+
+/** An ongoing orchestration's label, when it is what keeps the discussion moving. */
+export const ORCHESTRATED_IN_PROGRESS = "Orchestrated · in progress"
 
 export const STOPPED_BEFORE_FINISHED = "stopped before it finished: tell it to continue, or close it"
 
@@ -95,9 +102,9 @@ export function discussionState({ discussion, delegations, backgroundTasks, awai
   if (working) return { colour: "gold", moving: true, label: "Working", word: "Working" }
   if (tasks > 0) return { colour: "gold", moving: true, label: `Working · ${plural(tasks, "background task", "background tasks")} running`, word: "Working" }
 
-  // magenta: progressing without the person, resting.
-  if (delegated > 0) return { colour: "magenta", moving: false, label: "Delegated work running", word: "In progress" }
-  if (orchestrated) return { colour: "magenta", moving: false, label: "Orchestrated · in progress", word: "In progress" }
+  // magenta: progressing without the person; it moves, as it is not idling, even while its session rests.
+  if (delegated > 0) return { colour: "magenta", moving: true, label: "Delegated work running", word: "In progress" }
+  if (orchestrated) return { colour: "magenta", moving: true, label: ORCHESTRATED_IN_PROGRESS, word: "In progress" }
 
   const done = summary?.text.status === "complete"
   if (discussion.status === "idle") return { colour: "teal", moving: false, label: done ? "Done · idle" : "Idle", word: done ? "Done" : "Idle" }

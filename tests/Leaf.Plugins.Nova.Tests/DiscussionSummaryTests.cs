@@ -4,7 +4,11 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Leaf.Sdk;
 using Leaf.Sdk.Services;
+using Leaf.Plugins.Nova.Endpoints;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -27,25 +31,66 @@ public sealed partial class DiscussionSummaryTests
         Assert.False(DiscussionSummaries.View(await h.ReadAsync(), false).Enabled);
         await restarted.SweepAsync([await h.ReadAsync()], default);
         Assert.Equal(0, h.Compute.Requests);
-
-        var overrideOn = await restarted.SetOverrideAsync(await h.ReadAsync(), h.Person(), true);
-        Assert.True(overrideOn?.Enabled);
-        var inherited = await restarted.SetOverrideAsync(await h.ReadAsync(), h.Person(), null);
-        Assert.False(inherited?.Enabled);
     }
 
     [Fact]
-    public async Task A_discussion_opt_out_wins_over_the_shipped_default()
+    public void No_per_discussion_switch_is_offered()
+    {
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.Services.AddSingleton(_ => (DiscussionStore)null!);
+        builder.Services.AddSingleton(_ => (DiscussionSummaries)null!);
+        using var app = builder.Build();
+        DiscussionSummaryEndpoints.Map(app.MapGroup("/api/apps/nova"));
+        var routes = ((IEndpointRouteBuilder)app).DataSources.SelectMany(s => s.Endpoints).OfType<RouteEndpoint>()
+            .Select(e => $"{e.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods.Single()} {e.RoutePattern.RawText}")
+            .ToArray();
+
+        Assert.Equal([
+            "GET /api/apps/nova/discussion-summaries",
+            "GET /api/apps/nova/discussion-summaries/settings",
+            "PUT /api/apps/nova/discussion-summaries/settings",
+            "GET /api/apps/nova/discussions/{id}/summary",
+            "PUT /api/apps/nova/discussions/{id}/summary",
+        ], routes);
+        Assert.Null(typeof(DiscussionSummaryView).GetProperty("Override"));
+        Assert.Null(typeof(DiscussionRead).GetProperty("AutoSummaryOverride"));
+    }
+
+    [Fact]
+    public async Task A_discussion_stored_with_the_retired_opt_out_still_gets_its_summary()
     {
         using var h = new Harness();
-        var overrideOff = await h.Summaries.SetOverrideAsync(await h.ReadAsync(), h.Person(), false);
-        Assert.False(overrideOff?.Enabled);
-        await h.SweepAsync();
-        Assert.Equal(0, h.Compute.Requests);
+        await h.F.Store.PatchAsync(h.F.Target.Id, new JsonObject { ["auto_summary_override"] = false });
+        var patches = h.F.Patches.Count;
+        var stored = await h.ReadAsync();
+        var json = JsonSerializer.SerializeToNode(DiscussionSummaries.View(stored, true), DiscussionSummary.Json)!.AsObject();
+        Assert.True(json["enabled"]!.GetValue<bool>());
+        Assert.False(json.ContainsKey("override"));
 
-        var inherited = await h.Summaries.SetOverrideAsync(await h.ReadAsync(), h.Person(), null);
-        Assert.True(inherited?.Enabled);
-        Assert.Null(inherited?.Override);
+        h.Clock.Now = h.Compute.EndedAt.AddMinutes(3);
+        await h.SweepAsync();
+
+        Assert.Equal(1, h.Compute.Generations);
+        var view = await h.Summaries.ViewAsync(await h.ReadAsync(), default);
+        Assert.True(view.Enabled);
+        Assert.Equal(("fast", Waiting), (view.Summary?.Source, view.Summary?.Text));
+        // Writes never put the retired key back.
+        var writes = h.F.Patches.Skip(patches).Where(p => p.Entity == h.F.Target.Id).ToArray();
+        Assert.Contains(writes, p => p.Keys.Contains(DiscussionSummary.DataKey));
+        Assert.DoesNotContain(writes, p => p.Keys.Contains("auto_summary_override"));
+    }
+
+    [Fact]
+    public async Task With_the_Nova_default_off_no_discussion_is_summarized()
+    {
+        using var h = new Harness();
+        await h.Summaries.SetDefaultAsync(h.Owner, false, default);
+        await h.F.Store.PatchAsync(h.F.Target.Id, new JsonObject { ["auto_summary_override"] = true });
+        h.Clock.Now = h.Compute.EndedAt.AddMinutes(3);
+        await h.SweepAsync();
+
+        Assert.Equal(0, h.Compute.Requests);
+        Assert.False((await h.Summaries.ViewAsync(await h.ReadAsync(), default)).Enabled);
     }
 
     [Fact]
@@ -349,14 +394,13 @@ public sealed partial class DiscussionSummaryTests
         Assert.Null(views["deploy-3"].Summary!.Text.UserAction);
         Assert.Null(views["deploy-3"].Via);
 
-        // Also when the other one is busy, stale, another owner's, or its summary is off.
+        // Also when the other one is busy, stale, another owner's, or confidential.
         var needsYou = new SummaryText("needs_you", "Approval", "Ready.", null, "Approve it", "you");
         foreach (var other in new[]
                  {
                      Discussion("build-9", needsYou, status: "thinking"),
                      Discussion("build-9", needsYou, stale: true),
                      Discussion("build-9", needsYou, owner: Guid.NewGuid().ToString()),
-                     Discussion("build-9", needsYou) with { AutoSummaryOverride = false },
                      Discussion("build-9", needsYou) with { Confidential = true },
                  })
         {

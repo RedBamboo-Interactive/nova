@@ -24,7 +24,7 @@ export type DiscussionRowAction = "voice" | "info" | "artifacts" | "rename" | "s
 
 /**
  * The row's one state signal: the square at the avatar's corner, colour only (discussionState decides it), animated
- * only while something runs this instant. Its words live in the accessible name and tooltip.
+ * while the discussion is not idling (gold and magenta). Its words live in the accessible name and tooltip.
  */
 function DiscussionStateSquare({ state }: { state: DiscussionState }) {
   return (

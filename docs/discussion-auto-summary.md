@@ -8,7 +8,7 @@ Nova shows a concise workstream summary beneath the discussion transcript, immed
 - What happens next and who takes that step?
 - Is a specific action waiting on me?
 
-Nova Settings → Chat supplies a durable per-person default. Auto-summary is on until the person opts out. Info → Overview → Behaviour supplies an optional per-discussion override with an explicit return to the Nova default. Discussions without an override inherit the owner's default. Saved defaults and discussion overrides survive upgrades. The existing live session activity indicator and the inferred workstream state are independent.
+Nova Settings → Chat supplies a durable per-person default. Auto-summary is on until the person opts out, and the saved default survives upgrades. There is no per-discussion switch: the summary is the source of a discussion's status (Fast for an ordinary discussion, the Heartbeat's decision for an Orchestrated one), so turning it off for one discussion could only make that status lie. An Orchestrated discussion shows its decisions whatever the default. A per-discussion override saved by an earlier release is ignored and never written again. The existing live session activity indicator and the inferred workstream state are independent.
 
 A Provider picker workstream changed from “waiting for Storage to release the test machine” to “waiting for rollout” and finally to “picker live and verified.” All three points could have a quiet session. The browser check alone established progress toward the agreed goal. The production readback established completion.
 
@@ -30,7 +30,7 @@ The summary is a projection with source and freshness. New work suppresses the o
 
 ## AI-native surface
 
-RedLeaf advertises the signed Nova routes under `/discover/nova`. A person or owning Agent can read the current status and preference, follow the server's source and version, write a bounded correction, and explicitly select the discussion override. The settings API exposes the owner's durable default. Settings uses Leaf's signed browser identity because the shell hosts the panel. A person changes the owner-wide default, and the owning Agent can set a discussion override and publish or correct that discussion’s status. A correction is labelled as authored, distinct from Fast output. Writes with stale versions return a conflict with fresh state available from GET. Enabling the automation and writing an authored correction are distinct operations.
+RedLeaf advertises the signed Nova routes under `/discover/nova`. A person or owning Agent can read the current status and whether summaries are enabled, follow the server's source and version, and write a bounded correction. The settings API exposes the owner's durable default. Settings uses Leaf's signed browser identity because the shell hosts the panel. A person changes the owner-wide default, and the owning Agent can publish or correct that discussion’s status. A correction is labelled as authored, distinct from Fast output. Writes with stale versions return a conflict with fresh state available from GET. Enabling the automation and writing an authored correction are distinct operations.
 
 Nova injects a short capability hint into the discussion context. Agents retrieve the current projection on demand through the signed endpoint. A context delta teaches agents in already-open discussions about the feature after an upgrade. Normal progress and completion require no Agent bookkeeping. Automation is the fallback. An Agent uses the write endpoint when it has a concrete correction or wants to publish a more precise next step.
 
@@ -39,8 +39,7 @@ Nova injects a short capability hint into the discussion context. Agents retriev
 | `GET /discussion-summaries` | Read authorized open-discussion projections and the beneficiary's default. This is the sidebar's read model. |
 | `GET /discussion-summaries/settings` | Read `{enabled}` for the signed beneficiary. |
 | `PUT /discussion-summaries/settings` | Save `{enabled: true|false}` as the person. |
-| `GET /discussions/{id}/summary` | Read `enabled`, `override`, `version`, `stale` and the current or most recent `summary`. |
-| `PUT /discussions/{id}/summary/preference` | Send `{"enabled": true}` for on, `{"enabled": false}` for off, or `{"enabled": null}` to resume inheritance. |
+| `GET /discussions/{id}/summary` | Read `enabled`, `version`, `stale` and the current or most recent `summary`. |
 | `PUT /discussions/{id}/summary` | Send `{expectedVersion, text: {status, label, overview, nextStep, userAction}}`. Use the outer `version` returned by GET, and keep `userAction` null unless the status is `needs_you`. |
 
 A `409 summary_changed_or_disabled` response supplies the current view. Re-read it before deciding whether the correction still applies. A mutation confirms persistence and returns the updated view. The generated result includes its Fast job ID when available, the transcript epoch and high-water sequence, and the evidence message UIDs.
@@ -49,7 +48,7 @@ The same ownership rules protect the sidebar, API, context and worker. Confident
 
 ## Acceptance
 
-- Settings default persists server-side, an explicit discussion override wins, resetting resumes inheritance, and discussions without a saved preference inherit the shipped default.
+- Settings default persists server-side, owners without a saved default get the shipped default, and no per-discussion choice is offered or honoured, including one saved by an earlier release.
 - A quiet turn gets one durable Fast result. Duplicate observations, provider errors, new input, restart, rollback and an Agent correction cannot publish an older result over a newer basis.
 - Ordinary signed owner access works. Another owner, unrelated Agent and confidential discussions cannot read or mutate derived private state.
 - Summary-only updates leave ordered transcript history, read revision, queue, callbacks and scroll anchoring intact. A new message renders through the unchanged transcript path.

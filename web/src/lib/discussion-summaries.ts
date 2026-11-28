@@ -42,7 +42,6 @@ export interface DiscussionSummaryVia {
 export interface DiscussionSummaryView {
   discussionId: string
   enabled: boolean
-  override: boolean | null
   version: string
   stale: boolean
   summary: DiscussionSummary | null

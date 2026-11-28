@@ -8,7 +8,7 @@ import { LiveReportBlock, LiveReportHostProvider, type LiveReportHost } from "..
 import { LIVE_REPORT_LANGUAGE } from "../lib/live-report"
 import { captureVisibleAppContext, useBreadcrumbLabel, formatContextMessage, getEntityHref, PluginExtensionSlot, runUiSurfaceAction, useCommand, useUiSurface, VisibleAppContextCaptureError, type UiSurfaceActionResult, type VisibleAppContext } from "@redbamboo/utility"
 import { DiscussionSidebar, type DiscussionRowAction } from "../components/discussion/discussion-sidebar"
-import { DiscussionStatusChip } from "../components/discussion/discussion-summary"
+import { DiscussionStateDetails } from "../components/discussion/discussion-summary"
 import { currentDiscussionSummary } from "../lib/discussion-summaries"
 import { DiscussionThumbnail, DiscussionThumbnailCacheContext, useDiscussionThumbnailCache } from "../components/discussion/discussion-thumbnail"
 import { discussionGroupSortOptions, discussionLabel, discussionSections, groupedDiscussionSortOptions, groupingIcon, moveDiscussionGroup, type DiscussionGroupSortMode, type GroupedDiscussionSortMode } from "../lib/discussion-grouping"
@@ -20,7 +20,7 @@ import { TransitioningAgentAvatar } from "../components/transitioning-agent-avat
 import { NovaStatusLine } from "../components/nova-status-line"
 import { DelegationsInfo, delegationActivityGroup } from "../components/delegation-activity"
 import { withWaitingActivity } from "../lib/waiting-activity"
-import { withOrchestrationActivity } from "../lib/orchestration-activity"
+import { withDiscussionStateActivity } from "../lib/discussion-state-activity"
 import { discussionStateResolver } from "../lib/discussion-state"
 import { PERMISSION_NOTICE_SUMMARY } from "../lib/permission-notices"
 import { WorktreeChips } from "../components/discussion/worktree-chips"
@@ -563,7 +563,6 @@ export function ChatView({
   const [confidentialityPending, setConfidentialityPending] = useState(false)
   const [liveTimelinePending, setLiveTimelinePending] = useState(false)
   const [orchestratedPending, setOrchestratedPending] = useState(false)
-  const [summaryPending, setSummaryPending] = useState(false)
   const [qualityTiers, setQualityTiers] = useState<QualityTierInfo[]>([])
   const [providers, setProviders] = useState<ProviderInfo[]>([])
   const providersRef = useRef(providers)
@@ -1294,22 +1293,11 @@ export function ChatView({
   const effective = activeDiscussion ? effectiveBehaviours(activeDiscussion, agentHasHeartbeat) : null
   const summaryView = activeDiscussion && !activeDiscussion.confidential ? disc.summaryViews[activeDiscussion.id] : undefined
   const activeSummary = isStreaming ? null : currentDiscussionSummary(activeDiscussion, summaryView)
-  // The chip says what the row's square says, through the same function.
+  // The activity row's state square says what the list row's square says, through the same function.
   const activeState = activeDiscussion ? discussionStateResolver({
     delegationActivity, backgroundTasks: backgroundTasksByDiscussion, summaryViews: disc.summaryViews, heartbeatAgents,
     awaitingAnswer: { [activeDiscussion.id]: !!pendingQuestion || !!awaitingAnswerByDiscussion[activeDiscussion.id] },
   })(activeDiscussion) : null
-  const setSummaryOverride = async (enabled: boolean | null) => {
-    if (!activeDiscussion || summaryPending) return
-    setSummaryPending(true)
-    try {
-      await disc.setSummaryOverride(activeDiscussion.id, enabled)
-    } catch {
-      toast({ variant: "error", title: "Could not change Auto-summary" })
-    } finally {
-      setSummaryPending(false)
-    }
-  }
   const behaviours: BehaviourItem[] = !activeDiscussion || !effective ? [] : [
     ...(hasIntrinsicBehaviours(activeDiscussion) ? [] : [{
       key: "orchestrated",
@@ -1337,17 +1325,6 @@ export function ChatView({
       settingPath: "discussion.liveTimeline",
       onChange: handleLiveTimelineToggle,
     },
-    ...(summaryView ? [{
-      key: "autoSummary",
-      icon: "ph-bold ph-list-bullets",
-      title: "Auto-summary",
-      accent: "var(--primary)",
-      description: summaryView.override === null ? "Follows the Nova default" : "Override for this discussion",
-      checked: summaryView.enabled,
-      pending: summaryPending,
-      settingPath: "discussion.autoSummary",
-      onChange: (enabled: boolean) => { void setSummaryOverride(enabled) },
-    }] : []),
     {
       key: "confidential",
       icon: BEHAVIOUR_ICONS.confidential,
@@ -1360,15 +1337,7 @@ export function ChatView({
       onChange: handleConfidentialToggle,
     },
   ]
-  const sessionInfoContent = activeDiscussion && (
-    <>
-      <DiscussionBehaviourList items={behaviours} closed={discussionClosed} />
-      {summaryView?.override != null && !discussionClosed && (
-        <button type="button" className="mt-1 rounded px-2 py-1 text-xs text-text-muted hover:bg-overlay-6 hover:text-contrast"
-          disabled={summaryPending} onClick={() => { void setSummaryOverride(null) }}>Use Nova default</button>
-      )}
-    </>
-  )
+  const sessionInfoContent = activeDiscussion && <DiscussionBehaviourList items={behaviours} closed={discussionClosed} />
 
   const chatHeader = activeDiscussion && (
     <>
@@ -1640,14 +1609,11 @@ export function ChatView({
   // Delegations are host work in the chat's one activity row, after the
   // session, its agents and its background tasks.
   const delegationRowActivity = useMemo(() => delegationActivityGroup(activeDelegations), [activeDelegations])
-  // An Orchestrated discussion says so last, in the same row: "Orchestrated · in progress" or "· paused until you write".
-  // Waiting on another discussion, it names it, from the Heartbeat's decision (the current summary).
+  // An Orchestrated discussion waiting on another names it, from the Heartbeat's decision (the current summary).
   const discussionTitle = useCallback((id: string) => {
     const waitedOn = discussions.find(candidate => candidate.id === id)
     return waitedOn ? createDiscussionTitleResolver(discussions)(waitedOn) : null
   }, [discussions])
-  const hostRowActivity = useMemo(() => withOrchestrationActivity(withWaitingActivity(delegationRowActivity, pendingQuestion), activeDiscussion, agentHasHeartbeat, activeSummary, discussionTitle),
-    [delegationRowActivity, pendingQuestion, activeDiscussion, agentHasHeartbeat, activeSummary, discussionTitle])
   const handleStopBackgroundTask = useCallback((taskId: string) =>
     activeDiscussionId ? stopBackgroundTask(activeDiscussionId, taskId) : undefined,
   [activeDiscussionId, stopBackgroundTask])
@@ -1699,6 +1665,17 @@ export function ChatView({
     }
   }, [archivedDiscussions, discussions])
   const summaryDiscussionTitle = useCallback((id: string) => resolveNoteDiscussion(id)?.title ?? null, [resolveNoteDiscussion])
+  // The discussion's state leads the chat's one activity row, as the list row's square: its words are the row's text
+  // when nothing above it has words, and the square and the text open its Status details (the summary, the
+  // orchestration). The waiting entry and the delegations follow it, as separate work.
+  const hostRowActivity = useMemo(() => withDiscussionStateActivity(withWaitingActivity(delegationRowActivity, pendingQuestion), {
+    discussion: activeDiscussion, state: activeState, agentHasHeartbeat, summary: activeSummary, titleOf: discussionTitle,
+    sessionWorking: isStreaming,
+    renderDetails: (close, words) => activeDiscussion && activeState && (
+      <DiscussionStateDetails discussion={activeDiscussion} state={activeState} words={words} summary={activeSummary} view={summaryView}
+        titleOf={summaryDiscussionTitle} onOpenDiscussion={id => { close(); handleSelectDiscussion(id) }} />
+    ),
+  }), [delegationRowActivity, pendingQuestion, activeDiscussion, activeState, agentHasHeartbeat, activeSummary, discussionTitle, isStreaming, summaryView, summaryDiscussionTitle, handleSelectDiscussion])
 
   // A note held for the session's next turn is in the discussion but not in the conversation yet.
   const resolveHeldEvent = useCallback<ResolveEventQueueStatus>(part => {
@@ -2147,13 +2124,6 @@ export function ChatView({
                     <i aria-hidden="true" className={`ph-bold ${reopenPending ? "ph-spinner animate-spin" : "ph-arrow-counter-clockwise"}`} />
                     {activeDiscussion.status === "archiving" ? "Finalizing…" : reopenPending ? "Reopening…" : "Reopen"}
                   </button>
-                </div>
-              </div>
-            ) : activeSummary && activeState ? (
-              <div className="shrink-0 px-4 pt-2" data-slot="discussion-status-bar">
-                <div className="mx-auto flex max-w-3xl">
-                  <DiscussionStatusChip key={activeDiscussion.id} summary={activeSummary} state={activeState} view={summaryView}
-                    titleOf={summaryDiscussionTitle} onOpenDiscussion={handleSelectDiscussion} />
                 </div>
               </div>
             ) : null}

@@ -150,7 +150,7 @@ export function NovaSettingsPanel() {
         </div>
       </SettingRow>
       <FriezeMarkerSettings />
-      <SettingRow label="Auto-summary by default" hint="Discussions can override this in Info → Behaviour. Fast summarizes after three minutes idle if Heartbeat hasn’t resumed the work.">
+      <SettingRow label="Auto-summary by default" hint="Applies to every discussion. Fast summarizes after three minutes idle if Heartbeat hasn’t resumed the work.">
         <Switch checked={summaryDefault === true} disabled={summaryDefault === null || summarySaving}
           onCheckedChange={changeSummaryDefault} aria-label="Auto-summary by default" />
       </SettingRow>

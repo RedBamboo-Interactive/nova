@@ -30,10 +30,5 @@ export function useDiscussionSummaries(browserWindow: Window) {
     }
   }, [browserWindow, refresh])
 
-  const setOverride = useCallback(async (id: string, enabled: boolean | null) => {
-    await api.put(`/api/apps/nova/discussions/${encodeURIComponent(id)}/summary/preference`, { enabled })
-    await refresh()
-  }, [refresh])
-
-  return { views, refresh, setOverride }
+  return { views, refresh }
 }

@@ -18,7 +18,7 @@ const needsYou: DiscussionSummary = {
   source: "fast", updatedAt: "2026-11-28T09:04:00Z", sessionId: "s-a", basisActivity: "2026-11-28T09:00:00Z",
 }
 const resolvedView: DiscussionSummaryView = {
-  discussionId: "a", enabled: true, override: null, version: "x", stale: false, summary: needsYou,
+  discussionId: "a", enabled: true, version: "x", stale: false, summary: needsYou,
   via: { discussionId: "orbit-b", title: "Orbit", label: "Launch approval", userAction: "Approve the Sandbox launch", updatedAt: "2026-11-28T09:03:00Z" },
 }
 
@@ -34,7 +34,10 @@ async function render(build: (components: Record<string, any>, h: typeof import(
     ssr: { external: ["react", "react-dom"] },
   })
   try {
-    const components = await server.ssrLoadModule("/src/components/discussion/discussion-summary.tsx")
+    const components = {
+      ...await server.ssrLoadModule("/src/components/discussion/discussion-summary.tsx"),
+      ...await server.ssrLoadModule("/src/lib/discussion-state-activity.ts"),
+    }
     const React = await import("react")
     const { renderToStaticMarkup } = await import("react-dom/server")
     return renderToStaticMarkup(build(components, React.createElement) as any)
@@ -46,50 +49,26 @@ async function render(build: (components: Record<string, any>, h: typeof import(
 const red = { colour: "red", moving: false, label: "Needs you: approve the Sandbox launch", word: "Needs you" } as const
 const stoppedRed = { colour: "red", moving: false, label: "Needs you: stopped before it finished: tell it to continue, or close it", word: "Needs you" } as const
 
+const discussionBase = {
+  id: "a", entityId: "a", title: "Orbit", titleSource: null, sessionId: "s-a", status: "idle", type: "chat",
+  createdAt: "", lastActivity: "2026-11-28T09:00:00Z", messageCount: 1, lastReadAt: null, conversationRevision: 1, readConversationRevision: 1, agentId: "nova",
+}
+
 test("the list row no longer carries a summary glyph: the square is its only state signal", () => {
   assert.doesNotMatch(summarySource, /SummaryStatusIcon|discussion-summary-status/)
   assert.doesNotMatch(sidebarSource, /SummaryStatusIcon|currentDiscussionSummary|summary\.text/)
 })
 
-test("inside a discussion the chip wears the row's colour and short word, and opens the summary", async () => {
-  const chip = await render(({ StatusChipButton }, h) => h(StatusChipButton, { state: red, expanded: false, onClick: () => {} }))
-  assert.match(chip, /<button type="button" aria-haspopup="dialog" aria-expanded="false" aria-label="Status: Needs you: approve the Sandbox launch\. Show summary"/)
-  assert.equal(chip.replace(/<[^>]+>/g, "").trim(), "Needs you")
-  assert.match(chip, /data-state-colour="red"/)
-  assert.match(chip, /border-accent-red-a30 bg-accent-red-a10 text-accent-red font-semibold/)
-  // The row's square, at the chip's size, in the same colour: no icon glyph.
-  assert.match(chip, /data-slot="discussion-state-square" data-state-colour="red"/)
-  assert.match(chip, /--morph-color:var\(--color-accent-red\)/)
-  assert.doesNotMatch(chip, /<i |accent-gold|amber|text-primary|domain-presence/)
-  // Closed, the modal's content is not on the page.
-  assert.doesNotMatch(chip, /Approve the Sandbox launch/)
-  assert.doesNotMatch(chip, /The eval is ready/)
+test("the status pill is gone: the discussion's state lives in the chat activity row", () => {
+  assert.doesNotMatch(summarySource, /StatusChipButton|DiscussionStatusChip|discussion-status-chip|<Dialog\b|useState/)
+  assert.doesNotMatch(chatViewSource, /DiscussionStatusChip|discussion-status-bar/)
+  // The activity row's Status details use the state discussionState gives the list row.
+  assert.match(chatViewSource, /const activeState = activeDiscussion \? discussionStateResolver\(/)
+  assert.match(chatViewSource, /onOpenDiscussion=\{id => \{ close\(\); handleSelectDiscussion\(id\) \}\}/)
+  assert.doesNotMatch(chatViewSource, /DiscussionSummaryCard/)
+})
 
-  const words: [string, string, string][] = [
-    ["gold", "Working", "var(--color-accent-gold)"],
-    ["magenta", "In progress", "var(--color-accent-magenta, rgb(236 72 153))"],
-    ["teal", "Idle", "var(--color-accent-teal)"],
-    ["teal", "Done", "var(--color-accent-teal)"],
-    ["grey", "Sleeping", "var(--color-text-disabled)"],
-  ]
-  for (const [colour, word, css] of words) {
-    const html = await render(({ StatusChipButton }, h) => h(StatusChipButton, {
-      state: { colour, moving: colour === "gold", label: word, word }, expanded: true, onClick: () => {},
-    }))
-    assert.equal(html.replace(/<[^>]+>/g, "").trim(), word)
-    assert.match(html, new RegExp(`data-state-colour="${colour}"`))
-    assert.ok(html.includes(`--morph-color:${css}`), word)
-    assert.equal(/animation-play-state:paused/.test(html), colour !== "gold", word)
-    assert.doesNotMatch(html, /accent-red|amber|domain-presence/)
-  }
-
-  // Clicking opens the shared Dialog (base-ui; exercised in the browser) with the details below.
-  assert.match(summarySource, /<StatusChipButton state=\{state\} expanded=\{open\} onClick=\{\(\) => setOpen\(true\)\} \/>/)
-  assert.match(summarySource, /<Dialog open=\{open\} onOpenChange=\{setOpen\}>/)
-  assert.match(summarySource, /import \{ Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, cn \} from "@redbamboo\/ui"/)
-  assert.match(summarySource, /w-\[calc\(100vw-2rem\)\] max-w-md/)
-  assert.match(summarySource, /<StateSquare state=\{state\} \/>\s*\{state\.word\}/)
-
+test("the summary details: what you need to do, where, overview, what's next, updated", async () => {
   const details = await render(({ DiscussionSummaryDetails }, h) => h(DiscussionSummaryDetails, {
     summary: needsYou, state: red, view: resolvedView, onOpenDiscussion: () => {},
   }))
@@ -98,7 +77,7 @@ test("inside a discussion the chip wears the row's colour and short word, and op
     assert.ok(details.includes(text), text)
   assert.match(details, /data-slot="discussion-summary-open-via"/)
   assert.match(details, /<time dateTime="2026-11-28T09:04:00Z">/)
-  // The action block wears the chip's red, never amber, the brand or magenta.
+  // The action block wears the state's red, never amber, the brand or magenta.
   assert.match(details, /data-slot="discussion-summary-action" class="rounded-lg border border-accent-red-a30 bg-accent-red-a10 /)
   assert.match(details, /class="mb-1 text-xs font-semibold text-accent-red">What you need to do/)
   assert.doesNotMatch(details, /text-primary|primary-a|domain-presence|accent-gold|amber/)
@@ -115,10 +94,65 @@ test("inside a discussion the chip wears the row's colour and short word, and op
     state: { colour: "teal", moving: false, label: "Done · idle", word: "Done" },
   }))
   assert.doesNotMatch(complete, /What you need to do/)
+})
 
-  // ChatView shows the chip with the state discussionState gives it, not the old card.
-  assert.match(chatViewSource, /<DiscussionStatusChip key=\{activeDiscussion\.id\} summary=\{activeSummary\} state=\{activeState\} view=\{summaryView\}/)
-  assert.match(chatViewSource, /const activeState = activeDiscussion \? discussionStateResolver\(/)
-  assert.match(chatViewSource, /onOpenDiscussion=\{handleSelectDiscussion\}/)
-  assert.doesNotMatch(chatViewSource, /DiscussionSummaryCard/)
+test("the state square's details render the summary, through the row's own item", async () => {
+  // Composed as ChatView composes it: the row's item renders DiscussionStateDetails with the words it was given.
+  const html = await render(({ withDiscussionStateActivity, DiscussionStateDetails }, h) => {
+    const group = withDiscussionStateActivity(null, {
+      discussion: discussionBase, state: red, agentHasHeartbeat: false, summary: needsYou,
+      renderDetails: (close: () => void, words: unknown) => h(DiscussionStateDetails,
+        { discussion: discussionBase, state: red, words, summary: needsYou, view: resolvedView, onOpenDiscussion: () => close() }),
+    })
+    assert.equal(group.items[0].title, "Status")
+    return group.items[0].renderDetails(() => {})
+  })
+  assert.match(html, /data-slot="discussion-state-details" data-state-colour="red"/)
+  // The row's dialog draws the square beside "Status"; the body says the state, once.
+  assert.match(html, /<p data-slot="discussion-state-text" class="font-medium text-contrast">Needs you: approve the Sandbox launch<\/p>/)
+  assert.doesNotMatch(html, /discussion-state-square|--morph-color/)
+  for (const text of ["What you need to do", "Approve the Sandbox launch", "Overview", "The eval is ready to launch in the Sandbox.",
+    "What’s next", "The eval runs once approved.", "Summary: Needs you", "Updated", "Orbit"])
+    assert.ok(html.includes(text), text)
+  assert.doesNotMatch(html, /Orchestrated|No summary yet/)
+  assert.doesNotMatch(html, /accent-gold|amber|domain-presence|<i /)
+})
+
+test("orchestrated: the details carry its state and next Heartbeat check, then the Heartbeat's decision", async () => {
+  const dueAt = "2026-11-28T17:05:00.000Z"
+  const orchestrated = { ...discussionBase, orchestrated: true, orchestration: { state: "ongoing", dueAt, chain: 2 } }
+  const decision: DiscussionSummary = {
+    ...needsYou, source: "agent",
+    text: { status: "waiting", label: "Waits on the launch", overview: "Paused until the launch plan lands.", nextStep: "Launch plan needs budget figures", userAction: null, waitingOn: "discussion:launch" },
+  }
+  const magenta = { colour: "magenta", moving: true, label: "Orchestrated · in progress", word: "In progress" } as const
+  const html = await render(({ withDiscussionStateActivity, DiscussionStateDetails }, h) => {
+    const group = withDiscussionStateActivity(null, {
+      discussion: orchestrated, state: magenta, agentHasHeartbeat: true, summary: decision, titleOf: () => "Launch plan",
+      renderDetails: (_close: () => void, words: unknown) => h(DiscussionStateDetails, { discussion: orchestrated, state: magenta, words, summary: decision, titleOf: () => "Launch plan" }),
+    })
+    assert.equal(group.label, "In progress · Orchestrated · waiting on Launch plan")
+    return group.items[0].renderDetails(() => {})
+  })
+  assert.ok(html.includes(">In progress · Orchestrated · waiting on Launch plan</p>"))
+  assert.match(html, /data-slot="discussion-state-orchestration"/)
+  assert.ok(html.includes("Ongoing · the Heartbeat keeps it moving · 2 steps since you last wrote"))
+  assert.match(html, /Next Heartbeat check <time dateTime="2026-11-28T17:05:00.000Z">/)
+  for (const text of ["Paused until the launch plan lands.", "Launch plan needs budget figures", "Summary: Waiting"])
+    assert.ok(html.includes(text), text)
+  assert.match(html, /data-slot="discussion-state-details" data-state-colour="magenta"/)
+})
+
+test("without a summary, the details still say the state and what to do", async () => {
+  const asked = { colour: "red", moving: false, label: "Needs you: waiting for your answer", word: "Needs you" } as const
+  const words = { label: asked.label, text: asked.label, detail: null, orchestration: null }
+  const html = await render(({ DiscussionStateDetails }, h) => h(DiscussionStateDetails, { discussion: discussionBase, state: asked, words, summary: null }))
+  assert.match(html, /What you need to do<\/h3><p class="font-medium text-contrast">Waiting for your answer<\/p>/)
+  assert.ok(html.includes("No summary yet."))
+  const idle = { colour: "teal", moving: false, label: "Idle", word: "Idle" } as const
+  const confidential = await render(({ DiscussionStateDetails }, h) => h(DiscussionStateDetails, {
+    discussion: { ...discussionBase, confidential: true }, state: idle, words: { label: "Idle", text: "Idle", detail: null, orchestration: null },
+  }))
+  assert.ok(confidential.includes("Confidential discussions are not summarised."))
+  assert.doesNotMatch(confidential, /What you need to do/)
 })

@@ -211,7 +211,7 @@ export function useDiscussions(eventResolver?: EventResolver) {
     getArchiveDiscussionState,
   )
   const setDiscussions = setDiscussionList
-  const { views: summaryViews, refresh: refreshSummaries, setOverride: setSummaryOverride } = useDiscussionSummaries(environment.window)
+  const { views: summaryViews, refresh: refreshSummaries } = useDiscussionSummaries(environment.window)
   const [delegationActivity, setDelegationActivity] = useState<DelegationActivitySnapshot>({})
   const delegationActivityRef = useRef(delegationActivity)
   delegationActivityRef.current = delegationActivity
@@ -2405,7 +2405,6 @@ export function useDiscussions(eventResolver?: EventResolver) {
     delegationActivity,
     refreshDelegationActivity,
     summaryViews,
-    setSummaryOverride,
     syncAndRefresh,
     reloadActiveMessages,
     retryHistoryLoad,

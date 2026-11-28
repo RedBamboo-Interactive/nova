@@ -1,24 +1,19 @@
-import { useState } from "react"
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, cn } from "@redbamboo/ui"
-import { MorphSpinner } from "@redbamboo/chat"
+import type { DiscussionInfo } from "../../lib/types"
 import {
   summaryDetails,
   type DiscussionSummary, type DiscussionSummaryView,
 } from "../../lib/discussion-summaries"
-import { STATE_COLOURS, type DiscussionState } from "../../lib/discussion-state"
-
-/** The row's square, at the chip's size: the same colour, moving only while the row's does. */
-function StateSquare({ state }: { state: DiscussionState }) {
-  return (
-    <span aria-hidden="true" data-slot="discussion-state-square" data-state-colour={state.colour}
-      className="inline-flex shrink-0 origin-center scale-75">
-      <MorphSpinner color={STATE_COLOURS[state.colour]} paused={!state.moving} />
-    </span>
-  )
-}
+import type { DiscussionState } from "../../lib/discussion-state"
+import { orchestrationStatusText } from "../../lib/discussion-behaviours"
+import type { DiscussionStateWords } from "../../lib/discussion-state-activity"
 
 function capitalise(text: string) {
   return text ? text[0].toUpperCase() + text.slice(1) : text
+}
+
+/** Red without a summarised action (stopped before it finished, or a pending answer): the state says what to do. */
+function stateAction(state: DiscussionState) {
+  return state.colour === "red" ? capitalise(state.label.replace(/^Needs you: /, "")) : null
 }
 
 function formatUpdated(iso: string) {
@@ -30,41 +25,53 @@ function formatUpdated(iso: string) {
     : at.toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })
 }
 
-/** The modal's body: what is going on, what comes next, and what the reader has to do, if anything. */
+function formatCheck(iso: string) {
+  const at = new Date(iso)
+  return Number.isNaN(at.getTime()) ? null : at.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })
+}
+
+/** What the reader has to do, and in which discussion when it is another one this one waits on. */
+function ActionSection({ action, actionIn, onOpenDiscussion }: {
+  action: string
+  actionIn?: { discussionId: string; title: string } | null
+  onOpenDiscussion?: (discussionId: string) => void
+}) {
+  return (
+    <section aria-labelledby="summary-action" data-slot="discussion-summary-action"
+      className="rounded-lg border border-accent-red-a30 bg-accent-red-a10 px-3 py-2.5">
+      <h3 id="summary-action" className="mb-1 text-xs font-semibold text-accent-red">What you need to do</h3>
+      <p className="font-medium text-contrast">{action}</p>
+      {actionIn && (
+        <p className="mt-1.5 text-xs text-text-muted">
+          In{" "}
+          {onOpenDiscussion ? (
+            <button type="button" data-slot="discussion-summary-open-via"
+              onClick={() => onOpenDiscussion(actionIn.discussionId)}
+              className="font-medium text-contrast underline underline-offset-2 hover:text-accent-red focus-visible:outline-2 focus-visible:outline-primary rounded-sm">
+              {actionIn.title}
+            </button>
+          ) : <span className="font-medium text-contrast">{actionIn.title}</span>}
+          , which this discussion is waiting on.
+        </p>
+      )}
+    </section>
+  )
+}
+
+/** The summary: what is going on, what comes next, and what the reader has to do, if anything. */
 export function DiscussionSummaryDetails({ summary, state, view, titleOf, onOpenDiscussion }: {
   summary: DiscussionSummary
-  /** The discussion's state, as its row and chip show it. */
+  /** The discussion's state, as its row and its activity row show it. */
   state: DiscussionState
   view?: DiscussionSummaryView | null
   titleOf?: (discussionId: string) => string | null | undefined
   onOpenDiscussion?: (discussionId: string) => void
 }) {
   const details = summaryDetails(summary, view, titleOf)
-  // Red without a summarised action (stopped before it finished, or a pending answer): the state says what to do.
-  const action = details.userAction
-    ?? (state.colour === "red" ? capitalise(state.label.replace(/^Needs you: /, "")) : null)
+  const action = details.userAction ?? stateAction(state)
   return (
     <div data-slot="discussion-summary-details" className="flex flex-col gap-4 text-sm">
-      {action && (
-        <section aria-labelledby="summary-action" data-slot="discussion-summary-action"
-          className="rounded-lg border border-accent-red-a30 bg-accent-red-a10 px-3 py-2.5">
-          <h3 id="summary-action" className="mb-1 text-xs font-semibold text-accent-red">What you need to do</h3>
-          <p className="font-medium text-contrast">{action}</p>
-          {details.actionIn && (
-            <p className="mt-1.5 text-xs text-text-muted">
-              In{" "}
-              {onOpenDiscussion ? (
-                <button type="button" data-slot="discussion-summary-open-via"
-                  onClick={() => onOpenDiscussion(details.actionIn!.discussionId)}
-                  className="font-medium text-contrast underline underline-offset-2 hover:text-accent-red focus-visible:outline-2 focus-visible:outline-primary rounded-sm">
-                  {details.actionIn.title}
-                </button>
-              ) : <span className="font-medium text-contrast">{details.actionIn.title}</span>}
-              , which this discussion is waiting on.
-            </p>
-          )}
-        </section>
-      )}
+      {action && <ActionSection action={action} actionIn={details.actionIn} onOpenDiscussion={onOpenDiscussion} />}
       <section aria-labelledby="summary-overview">
         <h3 id="summary-overview" className="mb-1 text-xs font-medium text-text-muted">Overview</h3>
         <p className="text-contrast">{details.overview}</p>
@@ -86,65 +93,46 @@ export function DiscussionSummaryDetails({ summary, state, view, titleOf, onOpen
   )
 }
 
-/** Text colour of the chip's word, the same colour as its square. Red is the only one that asks for attention. */
-const chipTone: Record<DiscussionState["colour"], string> = {
-  red: "border-accent-red-a30 bg-accent-red-a10 text-accent-red font-semibold",
-  gold: "border-overlay-6 bg-overlay-3 text-accent-gold",
-  magenta: "border-overlay-6 bg-overlay-3 text-[color:var(--color-accent-magenta,rgb(236_72_153))]",
-  teal: "border-overlay-6 bg-overlay-3 text-accent-teal",
-  grey: "border-overlay-6 bg-overlay-3 text-text-muted",
-}
-
-/** The chip itself: the row's square and its short word, announced as opening the summary. */
-export function StatusChipButton({ state, expanded, onClick }: { state: DiscussionState; expanded: boolean; onClick: () => void }) {
-  return (
-    <button
-      type="button"
-      aria-haspopup="dialog"
-      aria-expanded={expanded}
-      aria-label={`Status: ${state.label}. Show summary`}
-      title="Show summary"
-      data-slot="discussion-status-chip"
-      data-state-colour={state.colour}
-      onClick={onClick}
-      className={cn(
-        "inline-flex h-6 max-w-full items-center gap-1.5 rounded-full border px-2.5 text-xs transition-colors",
-        "hover:bg-overlay-6 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
-        chipTone[state.colour],
-      )}
-    >
-      <StateSquare state={state} />
-      <span>{state.word}</span>
-    </button>
-  )
-}
-
-/** Inside a discussion: one compact chip in the row's colour; the full summary opens in a modal. */
-export function DiscussionStatusChip({ summary, state, view, titleOf, onOpenDiscussion }: {
-  summary: DiscussionSummary
+/**
+ * The activity row's Status details, opened from its state square or its text: the state in words, the orchestration
+ * when there is one (its state and the next Heartbeat check), then the summary: what you need to do, where, the
+ * overview, what's next and when it was updated.
+ */
+export function DiscussionStateDetails({ discussion, state, words, summary, view, titleOf, onOpenDiscussion }: {
+  discussion: DiscussionInfo
   state: DiscussionState
+  words: DiscussionStateWords
+  summary?: DiscussionSummary | null
   view?: DiscussionSummaryView | null
   titleOf?: (discussionId: string) => string | null | undefined
   onOpenDiscussion?: (discussionId: string) => void
 }) {
-  const [open, setOpen] = useState(false)
+  const dueAt = words.orchestration === "ongoing" ? discussion.orchestration?.dueAt ?? null : null
+  const check = dueAt ? formatCheck(dueAt) : null
+  const action = summary ? null : stateAction(state)
   return (
-    <>
-      <StatusChipButton state={state} expanded={open} onClick={() => setOpen(true)} />
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent motion="snappy" className="max-h-[85dvh] w-[calc(100vw-2rem)] max-w-md overflow-y-auto"
-          data-slot="discussion-summary-dialog">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2" data-state-colour={state.colour}>
-              <StateSquare state={state} />
-              {state.word}
-            </DialogTitle>
-            <DialogDescription>{summary.text.label}</DialogDescription>
-          </DialogHeader>
-          <DiscussionSummaryDetails summary={summary} state={state} view={view} titleOf={titleOf}
-            onOpenDiscussion={onOpenDiscussion ? id => { setOpen(false); onOpenDiscussion(id) } : undefined} />
-        </DialogContent>
-      </Dialog>
-    </>
+    <div data-slot="discussion-state-details" data-state-colour={state.colour} className="flex flex-col gap-4 text-sm">
+      {/* The dialog's header already wears the state square, beside "Status". */}
+      <p data-slot="discussion-state-text" className="font-medium text-contrast">{words.text}</p>
+      {words.orchestration && (
+        <section aria-labelledby="state-orchestration" data-slot="discussion-state-orchestration">
+          <h3 id="state-orchestration" className="mb-1 text-xs font-medium text-text-muted">Orchestrated</h3>
+          <p className="text-contrast">{orchestrationStatusText(discussion)}</p>
+          {check && dueAt && (
+            <p className="mt-1 text-xs text-text-muted">Next Heartbeat check <time dateTime={dueAt}>{check}</time></p>
+          )}
+        </section>
+      )}
+      {summary ? (
+        <DiscussionSummaryDetails summary={summary} state={state} view={view} titleOf={titleOf} onOpenDiscussion={onOpenDiscussion} />
+      ) : (
+        <>
+          {action && <ActionSection action={action} />}
+          <p className="text-xs text-text-muted">
+            {discussion.confidential ? "Confidential discussions are not summarised." : "No summary yet."}
+          </p>
+        </>
+      )}
+    </div>
   )
 }

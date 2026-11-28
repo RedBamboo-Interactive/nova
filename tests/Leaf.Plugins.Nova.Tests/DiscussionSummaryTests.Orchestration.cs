@@ -147,7 +147,7 @@ public sealed partial class DiscussionSummaryTests
         Assert.Null(Reason(Discussion("a", Complete, stale: true)));                 // stale: a newer turn decides
         Assert.Null(Reason(Discussion("a", Complete, status: "thinking")));          // running: not settled
         Assert.Null(Reason(Discussion("a", Complete) with { SessionId = "other" })); // another session's summary
-        Assert.Null(Reason(Discussion("a", Complete) with { AutoSummaryOverride = false }));
+        Assert.Null(DiscussionSummaries.SettlingReason(Discussion("a", Complete), DiscussionSummaries.View(Discussion("a", Complete), false)));
 
         // Waiting on a discussion of the same owner that needs them resolves to needs_you, and settles.
         var b = Discussion("b", needsYou);
@@ -240,9 +240,21 @@ public sealed partial class DiscussionSummaryTests
         Assert.Equal(h.Clock.Now, State(h).DueAt);
     }
 
+    [Fact]
+    public async Task Wait_on_a_running_discussion_stored_with_the_retired_opt_out_is_accepted()
+    {
+        using var h = await OrchestratedAsync(owner => [OrbitB(owner, status: "thinking")]);
+        h.F.Gateway.SessionStatuses["b-session"] = "Active";
+        await h.F.Store.PatchAsync((await h.F.Store.GetAsync("orbit-b"))!.EntityId, new JsonObject { ["auto_summary_override"] = false });
+
+        Assert.Equal(200, Code(await DecideAsync(h, new("wait", "Waits on Orbit B", "You get the report once Orbit B's benchmark ends.",
+            NextStep: "Orbit B must finish the benchmark run; the report quotes its numbers", On: "discussion:orbit-b"))));
+        Assert.Equal("discussion:orbit-b", State(h).WaitingOn);
+    }
+
     [Theory]
     [InlineData("discussion:orbit-b", "idle", "is not driven")]                    // idle and not Orchestrated
-    [InlineData("discussion:orbit-b", "running-no-summary", "Auto-summary is off")] // nothing would report its turn
+    [InlineData("discussion:orbit-b", "running-no-summary", "gets no summaries")] // nothing would report its turn
     [InlineData("discussion:target", "idle", "cannot wait on itself")]
     [InlineData("discussion:nowhere", "idle", "not one of its person's open discussions")]
     [InlineData("discussion:orbit-b", "waits-on-target", "already waits on this one")]
@@ -254,7 +266,7 @@ public sealed partial class DiscussionSummaryTests
         if (orbit == "running-no-summary")
         {
             h.F.Gateway.SessionStatuses["b-session"] = "Active";
-            await h.F.Store.PatchAsync(b.EntityId, new JsonObject { [DiscussionSummary.OverrideKey] = false });
+            await h.F.Store.PatchAsync(b.EntityId, new JsonObject { ["confidential"] = true });
         }
         if (orbit == "waits-on-target")
         {

@@ -51,7 +51,8 @@ public sealed record DiscussionSummary(
     long? ThroughSequence = null, Guid? JobId = null, string[]? EvidenceMessageUids = null)
 {
     internal const string DataKey = "auto_summary";
-    internal const string OverrideKey = "auto_summary_override";
+    // Old discussions may still carry "auto_summary_override", a retired per-discussion switch: it is never read
+    // or written. A discussion's summary is its status, so nothing per discussion turns it off.
 
     internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
@@ -74,7 +75,7 @@ public sealed record SummaryVia(string DiscussionId, string? Title, string Label
 /// names the other discussion. The stored record is unchanged; <see cref="Version"/> still guards writes.
 /// </summary>
 public sealed record DiscussionSummaryView(
-    string DiscussionId, bool Enabled, bool? Override, string Version, bool Stale, DiscussionSummary? Summary,
+    string DiscussionId, bool Enabled, string Version, bool Stale, DiscussionSummary? Summary,
     SummaryVia? Via = null);
 
 public sealed class DiscussionSummaries(
@@ -110,8 +111,6 @@ public sealed class DiscussionSummaries(
             && string.Equals(d.OwnerId, Subject(ctx), StringComparison.OrdinalIgnoreCase)
             && DiscussionAccessPolicy.CanManageDiscussionProjection(d, ctx);
 
-    public static bool Effective(bool? choice, bool defaultEnabled) => choice ?? defaultEnabled;
-
     private async Task<bool?> ReadDefaultPreferenceAsync(string owner, CancellationToken ct)
     {
         var latest = (await records.QueryAsync(PreferenceStream,
@@ -140,10 +139,10 @@ public sealed class DiscussionSummaries(
     /// </summary>
     public static DiscussionSummaryView View(DiscussionRead d, bool defaultEnabled, Func<string, DiscussionRead?>? lookup = null)
     {
-        // An Orchestrated discussion's Heartbeat decisions are its summary: they show whatever the preference.
-        var enabled = Effective(d.AutoSummaryOverride, defaultEnabled) || DiscussionOrchestration.IsActive(d);
+        // An Orchestrated discussion's Heartbeat decisions are its summary: they show whatever the Nova default.
+        var enabled = defaultEnabled || DiscussionOrchestration.IsActive(d);
         var summary = enabled && d.AutoSummary?.SessionId == d.SessionId ? d.AutoSummary : null;
-        var view = new DiscussionSummaryView(d.Id, enabled, d.AutoSummaryOverride, Version(d),
+        var view = new DiscussionSummaryView(d.Id, enabled, Version(d),
             summary is not null && summary.BasisActivity != d.LastActivity, summary);
         if (lookup is null
             || view is not { Stale: false, Summary: { Text: { Status: "waiting", WaitingDiscussion: { } otherId } text } current }
@@ -223,24 +222,7 @@ public sealed class DiscussionSummaries(
     }
 
     internal static string Version(DiscussionRead d) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
-        $"{d.SessionId}|{d.LastActivity.Ticks}|{d.ConversationRevision}|{d.AutoSummaryOverride}|{d.AutoSummary?.Version}")));
-
-    public async Task<DiscussionSummaryView?> SetOverrideAsync(DiscussionRead discussion, HttpContext ctx, bool? choice)
-    {
-        var ct = ctx.RequestAborted;
-        var result = await DiscussionEntityGate.RunAsync<DiscussionRead?>(discussion.EntityId, async () =>
-        {
-            var current = await store.GetAsync(discussion.EntityId, ct);
-            if (current is null || !CanAccess(current, ctx)) return null;
-            if (current.AutoSummaryOverride == choice) return current;
-            var patch = new JsonObject { [DiscussionSummary.OverrideKey] = choice };
-            if (choice == false) patch[DiscussionSummary.DataKey] = null;
-            return DiscussionStore.Map(await entities.PatchAsync(current.EntityId, patch, ct: ct));
-        }, ct);
-        if (result is null) return null;
-        await PublishAsync(result.Id, ct);
-        return View(result, await DefaultAsync(Subject(ctx)!, ct));
-    }
+        $"{d.SessionId}|{d.LastActivity.Ticks}|{d.ConversationRevision}|{d.AutoSummary?.Version}")));
 
     public async Task<(int Status, DiscussionSummaryView? View)> AuthorAsync(
         DiscussionRead d, HttpContext ctx, string? expectedVersion, SummaryText? text)
@@ -384,7 +366,7 @@ public sealed class DiscussionSummaries(
 
     internal async Task SweepAsync(IReadOnlyList<DiscussionRead> open, CancellationToken ct)
     {
-        var candidates = open.Where(d => Eligible(d) && d.SessionId is not null && d.AutoSummaryOverride != false).ToArray();
+        var candidates = open.Where(d => Eligible(d) && d.SessionId is not null).ToArray();
         var ids = candidates.Select(d => d.EntityId).ToHashSet();
         foreach (var id in nextChecks.Keys.Where(id => !ids.Contains(id)).ToArray())
         {
@@ -404,12 +386,9 @@ public sealed class DiscussionSummaries(
             if (nextChecks.TryGetValue(d.EntityId, out var next) && next.Activity == d.LastActivity
                 && next.Session == d.SessionId && next.Due > now)
                 continue;
-            if (d.AutoSummaryOverride is null)
-            {
-                if (!defaults.TryGetValue(d.OwnerId!, out var on))
-                    defaults[d.OwnerId!] = on = await DefaultAsync(d.OwnerId!, ct);
-                if (!on) continue;
-            }
+            if (!defaults.TryGetValue(d.OwnerId!, out var on))
+                defaults[d.OwnerId!] = on = await DefaultAsync(d.OwnerId!, ct);
+            if (!on) continue;
             probes++;
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
             deadline.CancelAfter(TimeSpan.FromSeconds(60));
@@ -429,7 +408,7 @@ public sealed class DiscussionSummaries(
     private async Task<bool> TryGenerateAsync(DiscussionRead d, IReadOnlyList<DiscussionRead> open, DateTimeOffset now, CancellationToken ct)
     {
         if (await store.GetAsync(d.EntityId, ct) is not { } current || !Eligible(current)
-            || current.SessionId is null || !Effective(current.AutoSummaryOverride, await DefaultAsync(current.OwnerId!, ct)))
+            || current.SessionId is null || !await DefaultAsync(current.OwnerId!, ct))
             return false;
         d = current;
         if (await agents.GetAgentAsync(d.AgentId!, ct) is not { } agent
@@ -818,7 +797,7 @@ public sealed class DiscussionSummaries(
         var current = await store.GetAsync(expected.EntityId, ct);
         return current is not null && Eligible(current) && current.OwnerId == expected.OwnerId && current.AgentId == expected.AgentId
             && Version(current) == Version(expected)
-            && Effective(current.AutoSummaryOverride, await DefaultAsync(current.OwnerId!, ct))
+            && await DefaultAsync(current.OwnerId!, ct)
             && await ReadTurnAsync(current, provenance, ct) == turn;
     }
 

@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -17,13 +16,11 @@ public static class DiscussionSummaryEndpoints
         group.MapGet("/discussion-summaries/settings", GetSettingsAsync)
             .WithSummary("Read the signed beneficiary's Nova auto-summary default. On unless the person has saved an opt-out.");
         group.MapPut("/discussion-summaries/settings", PutSettingsAsync)
-            .WithSummary("Owner-only. Persist the Nova default for discussions without an override. Body {enabled: boolean}.");
+            .WithSummary("Owner-only. Persist the signed beneficiary's Nova auto-summary default for their discussions. Body {enabled: boolean}.");
         group.MapGet("/discussions/{id}/summary", ReadAsync)
-            .WithSummary("Read this authorized discussion's derived work status, next step, user action, waitingOn (you, discussion:<id>, external or null), source, evidence, effective preference, freshness and write version. When it waits on another discussion of the same owner whose current summary needs the owner, summary presents as needs_you with that action and via names the other discussion (one hop). No inference.");
+            .WithSummary("Read this authorized discussion's derived work status, next step, user action, waitingOn (you, discussion:<id>, external or null), source, evidence, whether summaries are enabled (the Nova default, always for an Orchestrated discussion), freshness and write version. When it waits on another discussion of the same owner whose current summary needs the owner, summary presents as needs_you with that action and via names the other discussion (one hop). No inference.");
         group.MapPut("/discussions/{id}/summary", AuthorAsync)
             .WithSummary("The person or owning signed Agent can correct the enabled summary. Body {expectedVersion, text:{status,label,overview,nextStep,userAction,waitingOn}}. waitingOn: you (needs_you only), external or discussion:<id> of another discussion of the same owner (waiting only), or null. Read GET first. Status: waiting, needs_you, in_progress, complete, unclear. A stale write returns 409 with current state. No transcript or work mutation.");
-        group.MapPut("/discussions/{id}/summary/preference", OverrideAsync)
-            .WithSummary("Set the per-discussion Auto-summary override as the person or owning signed Agent. Body {enabled:true|false|null}. Null follows the Nova default. No immediate inference or new turn.");
     }
 
     private static async Task<IResult> ListAsync(HttpContext ctx, DiscussionStore store, DiscussionSummaries summaries)
@@ -59,17 +56,6 @@ public static class DiscussionSummaryEndpoints
         => await AuthorizedAsync(id, ctx, store) is { } d
             ? Results.Ok(await summaries.ViewAsync(d, ctx.RequestAborted))
             : Results.NotFound();
-
-    private static async Task<IResult> OverrideAsync(string id, HttpContext ctx, DiscussionStore store, DiscussionSummaries summaries,
-        JsonElement change)
-    {
-        if (await AuthorizedAsync(id, ctx, store) is not { } d) return Results.NotFound();
-        if (change.ValueKind != JsonValueKind.Object || !change.TryGetProperty("enabled", out var enabled)
-            || enabled.ValueKind is not (JsonValueKind.True or JsonValueKind.False or JsonValueKind.Null))
-            return Results.BadRequest(new { error = "invalid_summary_preference" });
-        return await summaries.SetOverrideAsync(d, ctx, enabled.ValueKind == JsonValueKind.Null ? null : enabled.GetBoolean()) is { } view
-            ? Results.Ok(view) : Results.NotFound();
-    }
 
     private static async Task<IResult> AuthorAsync(string id, HttpContext ctx, DiscussionStore store, DiscussionSummaries summaries,
         SummaryChange change)

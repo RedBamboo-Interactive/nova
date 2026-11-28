@@ -301,7 +301,7 @@ public static class NovaContextBuilder
 
     // The opening tag, the neutralized body, any constant trusted text, the closing tag.
     private static string SummaryCapabilityHint(string id)
-        => $"Discussion status and next step: GET {ApiBase}/discussions/{id}/summary with your execution bearer. Discover versioned correction and preference routes in /discover/nova. Automatic summaries need no Agent update.";
+        => $"Discussion status and next step: GET {ApiBase}/discussions/{id}/summary with your execution bearer. Discover the versioned correction route in /discover/nova. Automatic summaries need no Agent update.";
 
     private static string Frame(StringBuilder body, DateTime now, ResolvedDevice device,
         string input, string currentId, string? agentName, string? messageUid = null, string? trusted = null)
