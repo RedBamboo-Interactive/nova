@@ -4,7 +4,7 @@ import type { ChatEvent, MessageBlock, QuestionState } from "@redbamboo/chat"
 import { processStreamEvent } from "../../../../redbamboo-packages/packages/chat/src/lib/process-stream-event.ts"
 import { abandonPermissions, answerableQuestion, closePermission, permissionPendingQuestion, readPermissionRequest, visibleApprovals } from "../../../../redbamboo-packages/packages/chat/src/lib/permission-approval.ts"
 import { resolveQuestionCardContent } from "../../../../redbamboo-packages/packages/chat/src/lib/question-card.ts"
-import { answeredQuestionState, clearedQuestionState, liveQuestionFields, permissionDecisionRequest, restoreApprovals, settleAcceptedDecision, type ApprovalLifecycle } from "./permission-approvals.ts"
+import { answeredQuestionState, clearedQuestionState, liveQuestionFields, permissionDecisionRequest, restoreApprovals, restorePendingQuestions, settleAcceptedDecision, type ApprovalLifecycle } from "./permission-approvals.ts"
 
 // The same shared lifecycle use-discussions passes in.
 const lifecycle: ApprovalLifecycle = {
@@ -327,4 +327,23 @@ test("a real AskUserQuestion is not taken for an approval with another requestId
   const both = restoreApprovals(lifecycle, asking, [snapshotQuestion, snapshotApproval])
   assert.equal(both.pending, asking.pending)
   assert.equal(questionPopup(both)?.question, "Which database?")
+})
+
+test("a parked Codex request returns with its original ID and choices", () => {
+  const entry = { ...snapshotQuestion, kind: "question", toolName: "requestUserInput", requestId: "codex-shape" }
+  const restored = restorePendingQuestions(lifecycle, undefined, [entry])
+  assert.equal(restored.pending?.requestId, "codex-shape")
+  assert.equal(restored.pending?.questions?.[0].options[0].label, "Postgres")
+  assert.equal(restorePendingQuestions(lifecycle, restored, [entry]), restored)
+  assert.deepEqual(restorePendingQuestions(lifecycle, restored, []), { pending: null, outcome: "unresolved" })
+})
+
+test("ordinary question recovery preserves a concurrent approval and reparks on it", () => {
+  const restored = restorePendingQuestions(lifecycle, undefined, [snapshotApproval, snapshotQuestion])
+  assert.equal(restored.pending?.requestId, snapshotQuestion.requestId)
+  assert.equal(drawn(restored).at(0)?.requestId, "req-perm")
+  const approvalStillOpen = restorePendingQuestions(lifecycle, restored, [snapshotApproval])
+  assert.equal(approvalStillOpen.pending?.requestId, "req-perm")
+  assert.equal(approvalStillOpen.pending?.kind, "permission")
+  assert.equal(approvalStillOpen.outcome, "unresolved")
 })

@@ -5,7 +5,7 @@ import type { QuestionState } from "@redbamboo/chat"
 import { processStreamEvent } from "../../../../redbamboo-packages/packages/chat/src/lib/process-stream-event.ts"
 import { abandonPermissions, closePermission, permissionPendingQuestion, readPermissionRequest, visibleApprovals } from "../../../../redbamboo-packages/packages/chat/src/lib/permission-approval.ts"
 import { historyRevalidationDirection, shouldCatchUpHistory } from "./discussion-history-page.ts"
-import { mayHoldPendingApproval, restoreApprovals, type ApprovalLifecycle } from "./permission-approvals.ts"
+import { mayHoldPendingControls, restoreApprovals, type ApprovalLifecycle } from "./permission-approvals.ts"
 
 const lifecycle: ApprovalLifecycle = {
   processStreamEvent, closePermission, abandonPermissions, readPermissionRequest, permissionPendingQuestion, visibleApprovals,
@@ -32,7 +32,7 @@ test("reconnect of a loaded v2 discussion walks forward, and that walk re-reads 
 
   // The client never saw the live event: no question state at all, session Active.
   const state: QuestionState | undefined = undefined
-  assert.equal(mayHoldPendingApproval("Active", state), true)
+  assert.equal(mayHoldPendingControls("Active", state), true)
   const restored = restoreApprovals(lifecycle, state, [snapshotApproval])
   const cards = visibleApprovals(restored.permissions, restored.pending)
   assert.equal(cards.length, 1)
@@ -49,13 +49,13 @@ test("the catch-up re-read heals a kind-less pending and dedupes a known approva
 })
 
 test("an idle session with no open approval is not re-read; an open approval always is", () => {
-  assert.equal(mayHoldPendingApproval("Idle", undefined), false)
-  assert.equal(mayHoldPendingApproval("Stopped", { pending: null, outcome: null }), false)
+  assert.equal(mayHoldPendingControls("Idle", undefined), false)
+  assert.equal(mayHoldPendingControls("Stopped", { pending: null, outcome: null }), false)
   const open = restoreApprovals(lifecycle, undefined, [snapshotApproval])
-  assert.equal(mayHoldPendingApproval("Idle", open), true)
+  assert.equal(mayHoldPendingControls("Idle", open), true)
 })
 
-test("every catch-up path in use-discussions reads the approvals", () => {
+test("every catch-up path in use-discussions checks pending controls", () => {
   const source = readFileSync(new URL("../hooks/use-discussions.ts", import.meta.url), "utf8")
   const between = (from: string, to: string) => {
     const start = source.indexOf(from)
@@ -63,6 +63,6 @@ test("every catch-up path in use-discussions reads the approvals", () => {
     return source.slice(start, source.indexOf(to, start))
   }
   // Forward catch-up (reconnect, reselect) and the sessions reconcile (visibility, reconnect).
-  assert.match(between("const catchUpMessages = useCallback(", "const loadEarlierMessages"), /readPendingApprovals\(id, pageSessionId\)/)
-  assert.match(between("const reconcileStreaming = useCallback(", "const onVisible"), /readPendingApprovals\(d\.id, read\.sessionId\)/)
+  assert.match(between("const catchUpMessages = useCallback(", "const loadEarlierMessages"), /readPendingQuestions\(id, pageSessionId\)/)
+  assert.match(between("const reconcileStreaming = useCallback(", "const onVisible"), /readPendingQuestions\(d\.id, read\.sessionId\)/)
 })

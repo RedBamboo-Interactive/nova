@@ -7,7 +7,7 @@ import type { DelegationActivitySnapshot, DiscussionHistoryOverlay, DiscussionHi
 import type { BackgroundTaskInfo, ChatInputPart, ChatQueueSummary, MessageBlock, MessagePart, PendingQuestion, PermissionApprovals, PermissionDecisionPayload, QuestionAnswerPayload, QuestionOutcome, QuestionState, ChatEvent, ImageAttachment, SendOptions, TranscriptCursor, UploadedAttachment } from "@redbamboo/chat"
 import { abandonPermissions, canonicalUserMessageUids, isTranscriptPageMetadata, toPersistedTranscriptPage, closePermission, DeferredInvalidationCoordinator, DurableTranscriptPager, isPermissionQuestion, permissionPendingQuestion, processStreamEvent, readPermissionRequest, rebuildBlocks, TranscriptAccumulator, visibleApprovals } from "@redbamboo/chat"
 import { addPermissionNotice, readPermissionNotice, type PermissionNotice } from "../lib/permission-notices"
-import { answeredQuestionState, clearedQuestionState, liveQuestionFields, mayHoldPendingApproval, permissionDecisionRequest, restoreApprovals, settleAcceptedDecision, type ApprovalLifecycle } from "../lib/permission-approvals"
+import { answeredQuestionState, clearedQuestionState, liveQuestionFields, mayHoldPendingControls, permissionDecisionRequest, restorePendingQuestions, settleAcceptedDecision, type ApprovalLifecycle } from "../lib/permission-approvals"
 
 /** The shared approval lifecycle; Nova only projects it. */
 const APPROVALS: ApprovalLifecycle = {
@@ -432,7 +432,11 @@ export function useDiscussions(eventResolver?: EventResolver) {
   const SEND_GRACE_MS = 10_000
   const lastSendAtRef = useRef<Record<string, number>>({})
   const connectionGenerationRef = useRef(0)
+  const runtimeReadOrderRef = useRef(0)
+  const appliedQuestionReadRef = useRef<Record<string, number>>({})
+  const lastQuestionFrameRef = useRef<Record<string, { sessionId: string; epoch: string; sequence: number }>>({})
   const captureRuntimeRead = useCallback((id: string) => ({
+    order: ++runtimeReadOrderRef.current,
     generation: runtimeReadGenerationRef.current[id] ?? 0,
     connection: connectionGenerationRef.current,
     sessionId: resolveKnownDiscussion(
@@ -482,37 +486,34 @@ export function useDiscussions(eventResolver?: EventResolver) {
   }, [clearStreamingLatch, latchStreaming, runtimeReadIsCurrent])
 
   /**
-   * Approvals the session is parked on, from a session read's
-   * `pendingQuestions`, so a reload or reconnect (every app switch on a phone)
-   * brings the card back with its server-minted requestId instead of letting
-   * it expire to deny. Kind permission only: AskUserQuestion recovery is
-   * untouched. `pendingQuestions` absent means the read said nothing; an empty
-   * list means nothing waits. Applied only while the read is current, so a
-   * snapshot older than a live event never overrides it.
+   * History does not carry actionable controls. Restore them from the current
+   * session snapshot. An absent list says nothing; an empty list clears a
+   * stale control. A live transition or a newer applied read wins each race.
    */
-  const hydratePendingApprovals = useCallback((id: string, sessionId: string, pendingQuestions: unknown, read: ReturnType<typeof captureRuntimeRead>) => {
-    if (!Array.isArray(pendingQuestions) || read.sessionId !== sessionId || !runtimeReadIsCurrent(id, read)) return
+  const hydratePendingQuestions = useCallback((id: string, sessionId: string, pendingQuestions: unknown, read: ReturnType<typeof captureRuntimeRead>) => {
+    if (!Array.isArray(pendingQuestions) || read.sessionId !== sessionId || !runtimeReadIsCurrent(id, read)
+      || read.order < (appliedQuestionReadRef.current[id] ?? 0)) return
+    appliedQuestionReadRef.current[id] = read.order
     const previous = questionStatesRef.current[id]
-    const next = restoreApprovals(APPROVALS, previous, pendingQuestions)
+    const next = restorePendingQuestions(APPROVALS, previous, pendingQuestions)
     if (next === (previous ?? null) || (!previous && !next.pending && !next.permissions)) return
     commitQuestionState(id, next)
-    // A restored approval parks the turn, as the live question event does.
-    if (isPermissionQuestion(next.pending) && !isPermissionQuestion(previous?.pending)) {
+    if (next.pending && streamingRef.current[id]) {
       streamingRef.current = { ...streamingRef.current, [id]: false }
       setStreaming(prev => ({ ...prev, [id]: false }))
     }
   }, [runtimeReadIsCurrent, commitQuestionState])
 
-  /** The light session read (one record) that carries `pendingQuestions`, for loads whose page doesn't. */
-  const readPendingApprovals = useCallback(async (id: string, sessionId: string) => {
+  /** The info-only session read supplies pending controls even if history is unavailable. */
+  const readPendingQuestions = useCallback(async (id: string, sessionId: string) => {
     const read = captureRuntimeRead(id)
     try {
-      const data = await api.get<{ pendingQuestions?: unknown }>(`/ai-session/sessions/${encodeURIComponent(sessionId)}?tail=1`)
-      hydratePendingApprovals(id, sessionId, data.pendingQuestions, read)
+      const data = await api.get<{ session?: { id: string }; pendingQuestions?: unknown }>(`/ai-session/sessions/${encodeURIComponent(sessionId)}?tail=0`)
+      if (data.session?.id === sessionId) hydratePendingQuestions(id, data.session.id, data.pendingQuestions, read)
     } catch {
-      // Nothing restored: the live stream still opens any new approval.
+      // The live stream can still open a new question or approval.
     }
-  }, [captureRuntimeRead, hydratePendingApprovals])
+  }, [captureRuntimeRead, hydratePendingQuestions])
 
   /**
    * Re-derive `streaming` from the server for anything still latched true.
@@ -541,12 +542,12 @@ export function useDiscussions(eventResolver?: EventResolver) {
         // reconnect run this, so an Active session of the open discussion (or
         // any with an approval still shown open) is re-read for its approvals.
         if (read.sessionId && !isClosed(d.status)
-          && (d.id === activeIdRef.current || mayHoldPendingApproval(undefined, questionStatesRef.current[d.id]))
-          && mayHoldPendingApproval(session.status, questionStatesRef.current[d.id]))
-          void readPendingApprovals(d.id, read.sessionId)
+          && (d.id === activeIdRef.current || mayHoldPendingControls(undefined, questionStatesRef.current[d.id]))
+          && mayHoldPendingControls(session.status, questionStatesRef.current[d.id]))
+          void readPendingQuestions(d.id, read.sessionId)
       }
     }
-  }, [captureRuntimeRead, hydrateRuntime, readPendingApprovals])
+  }, [captureRuntimeRead, hydrateRuntime, readPendingQuestions])
 
   // The two moments this client has reason to distrust its own event history:
   // coming back to a tab that may have been suspended, and a socket that just
@@ -946,12 +947,12 @@ export function useDiscussions(eventResolver?: EventResolver) {
             const commit = commitHistoryPage(id, generation, data, "newest", undefined, runtimeRead)
             if (commit !== "committed") loadedRef.current.delete(id)
             if (commit === "invalid") recordNewestFailure(INVALID_HISTORY_PAGE_FAILURE)
-            // The page carries no control state. An approval waits only on an
+            // The page carries no control state. A pending control waits only on an
             // active session; an open one here must also be checked against it.
             const pageSessionId = data.session?.id
             if (commit === "committed" && pageSessionId && !isClosed(data.discussion.status)
-              && mayHoldPendingApproval(data.session?.status, questionStatesRef.current[id]))
-              void readPendingApprovals(id, pageSessionId)
+              && mayHoldPendingControls(data.session?.status, questionStatesRef.current[id]))
+              void readPendingQuestions(id, pageSessionId)
             return
           }
         } catch (error) {
@@ -979,7 +980,7 @@ export function useDiscussions(eventResolver?: EventResolver) {
           const data = await api.get<{ session: { id: string; status?: string; stopReason?: string; title?: string }; messages: PersistedMessage[]; transcript?: TranscriptCursor; pendingQuestions?: unknown }>(`/ai-session/sessions/${disc.sessionId}?tail=${tail}`)
           if (isCurrentLoad()) {
             hydrateRuntime(id, data.session, runtimeRead)
-            hydratePendingApprovals(id, disc.sessionId, data.pendingQuestions, runtimeRead)
+            hydratePendingQuestions(id, data.session.id, data.pendingQuestions, runtimeRead)
           }
           if (data.messages?.length) {
             sessionMsgs = filterInternalBootstrapBlock(
@@ -1026,7 +1027,7 @@ export function useDiscussions(eventResolver?: EventResolver) {
               const session = await api.get<{ session: { id: string; status?: string; stopReason?: string; title?: string; supportsSteering?: boolean; supportsRollback?: boolean; backgroundTasks?: BackgroundTaskInfo[] }; messages: PersistedMessage[]; transcript?: TranscriptCursor; pendingQuestions?: unknown }>(`/ai-session/sessions/${disc.sessionId}?tail=${tail}`)
               if (isCurrentLoad()) {
                 hydrateRuntime(id, session.session, runtimeRead)
-                hydratePendingApprovals(id, disc.sessionId, session.pendingQuestions, runtimeRead)
+                hydratePendingQuestions(id, session.session.id, session.pendingQuestions, runtimeRead)
               }
               if (session.messages?.length) {
                 sessionMsgs = filterInternalBootstrapBlock(
@@ -1059,7 +1060,7 @@ export function useDiscussions(eventResolver?: EventResolver) {
           const data = await api.get<{ session: { id: string; status?: string; stopReason?: string; title?: string }; messages: PersistedMessage[]; transcript?: TranscriptCursor; pendingQuestions?: unknown }>(`/ai-session/sessions/${disc.sessionId}?tail=${tail}`)
           if (isCurrentLoad()) {
             hydrateRuntime(id, data.session, runtimeRead)
-            hydratePendingApprovals(id, disc.sessionId, data.pendingQuestions, runtimeRead)
+            hydratePendingQuestions(id, data.session.id, data.pendingQuestions, runtimeRead)
           }
           if (data.messages?.length) {
             const sessionMsgs = filterInternalBootstrapBlock(
@@ -1101,7 +1102,7 @@ export function useDiscussions(eventResolver?: EventResolver) {
     } finally {
       if (isCurrentLoad()) setLoadingDiscussionId((cur) => cur === id ? null : cur)
     }
-  }, [commitHistoryPage, durableTranscriptPager, eventResolver, transcriptAccumulator, hydratePendingApprovals, readPendingApprovals])
+  }, [commitHistoryPage, durableTranscriptPager, eventResolver, transcriptAccumulator, hydratePendingQuestions, readPendingQuestions])
 
   const loadMessages = useCallback((
     id: string,
@@ -1158,12 +1159,12 @@ export function useDiscussions(eventResolver?: EventResolver) {
           }
           const commit = commitHistoryPage(id, requestId, data, "after", expectedCursor, runtimeRead)
           // A forward catch-up carries no control state either: after a phone
-          // app switch the approval that parked meanwhile only shows in the
+          // app switch the question or approval that parked meanwhile only shows in the
           // session read, exactly as after a full reload.
           const pageSessionId = data.session?.id
           if (commit === "committed" && pageSessionId && !isClosed(data.discussion.status)
-            && mayHoldPendingApproval(data.session?.status, questionStatesRef.current[id]))
-            void readPendingApprovals(id, pageSessionId)
+            && mayHoldPendingControls(data.session?.status, questionStatesRef.current[id]))
+            void readPendingQuestions(id, pageSessionId)
           if (commit !== "committed") {
             loadedRef.current.delete(id)
             if (commit === "invalid") {
@@ -1187,7 +1188,7 @@ export function useDiscussions(eventResolver?: EventResolver) {
         }
       }
     }, true)
-  }, [commitHistoryPage, loadMessages, readPendingApprovals, resetHistoryPaging, transcriptAccumulator])
+  }, [commitHistoryPage, loadMessages, readPendingQuestions, resetHistoryPaging, transcriptAccumulator])
 
   const loadEarlierMessages = useCallback(async (id: string) => {
     if (!historyLifecycleRef.current.canRun(id)) return
@@ -1625,9 +1626,13 @@ export function useDiscussions(eventResolver?: EventResolver) {
     if (!disc?.sessionId) return
     // An approval is decided with its buttons (decidePermission), never with
     // typed or spoken text: posting that as an answer would be refused.
-    if (isPermissionQuestion(pendingQuestionsRef.current[discussionId])) return
-    const requestId = payload?.requestId ?? pendingQuestionsRef.current[discussionId]?.requestId ?? null
-    commitQuestionState(discussionId, answeredQuestionState(APPROVALS, questionStatesRef.current[discussionId], requestId))
+    const state = questionStatesRef.current[discussionId]
+    const pending = state?.pending
+    if (!pending || isPermissionQuestion(pending)) return
+    const requestId = payload?.requestId ?? pending.requestId ?? null
+    if (requestId !== (pending.requestId ?? null)) return
+    runtimeReadGenerationRef.current[discussionId] = (runtimeReadGenerationRef.current[discussionId] ?? 0) + 1
+    commitQuestionState(discussionId, answeredQuestionState(APPROVALS, state, requestId))
     lastSendAtRef.current[discussionId] = Date.now()
     activeObservedAfterSendRef.current[discussionId] = true
     setStreaming((prev) => ({ ...prev, [discussionId]: true }))
@@ -1652,8 +1657,9 @@ export function useDiscussions(eventResolver?: EventResolver) {
       // question_resolved event carries the real reason. Nothing to report.
       if (err instanceof ApiError && err.status === 409) return
       setStreaming((prev) => ({ ...prev, [discussionId]: false }))
+      void readPendingQuestions(discussionId, disc.sessionId)
     }
-  }, [discussions, commitQuestionState])
+  }, [discussions, commitQuestionState, readPendingQuestions])
 
   /**
    * A person's decision on a tool call waiting for approval. Posted to the same
@@ -2091,6 +2097,13 @@ export function useDiscussions(eventResolver?: EventResolver) {
       }
       const discId = sessionToDiscussion.get(sessionId)
       if (!discId) return
+      // The same native opening frame can arrive again after the answer. Its
+      // transcript identity stays the same, so it must not repark the turn.
+      if (evt.type === "question" && evt.kind !== "permission" && evt.epoch && evt.sequence != null) {
+        const last = lastQuestionFrameRef.current[discId]
+        if (last?.sessionId === sessionId && last.epoch === evt.epoch && evt.sequence <= last.sequence) return
+        lastQuestionFrameRef.current[discId] = { sessionId, epoch: evt.epoch, sequence: evt.sequence }
+      }
       // Background work streams while the main loop is idle: it says nothing about
       // the session's status, so it must not invalidate a runtime status read.
       if (!evt.parentToolUseId && evt.type !== "task")

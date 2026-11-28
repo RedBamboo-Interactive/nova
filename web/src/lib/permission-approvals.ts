@@ -165,9 +165,9 @@ function readSnapshotApproval(lifecycle: ApprovalLifecycle, entry: unknown): { r
  * and an approval this client still shows as open must be checked against the
  * session too, so one resolved while it wasn't listening settles.
  */
-export function mayHoldPendingApproval(sessionStatus: string | null | undefined, state: QuestionState | undefined): boolean {
-  if (sessionStatus === "Active") return true
-  return Object.values(state?.permissions ?? {}).some(approval => approval.outcome === null)
+export function mayHoldPendingControls(sessionStatus: string | null | undefined, state: QuestionState | undefined): boolean {
+  return sessionStatus === "Active" || sessionStatus === "Waiting" || !!state?.pending
+    || Object.values(state?.permissions ?? {}).some(approval => approval.outcome === null)
 }
 
 /**
@@ -226,4 +226,37 @@ export function restoreApprovals(
   // The newest restored approval parks the turn, as the newest live one does.
   if (restored && !next.pending) next = { ...next, pending: restored }
   return next
+}
+
+function readSnapshotQuestion(entry: unknown): { requestId: string; questions: unknown[] } | null {
+  if (!entry || typeof entry !== "object") return null
+  const record = entry as Record<string, unknown>
+  if (record.kind != null && record.kind !== "question") return null
+  const requestId = text(record.requestId)
+  if (!requestId || !Array.isArray(record.questions) || !record.questions.length) return null
+  return { requestId, questions: record.questions }
+}
+
+/** Apply a current session snapshot using the same question parser as a live frame. */
+export function restorePendingQuestions(
+  lifecycle: ApprovalLifecycle,
+  state: QuestionState | undefined,
+  pendingQuestions: readonly unknown[],
+): QuestionState {
+  const next = restoreApprovals(lifecycle, state, pendingQuestions)
+  const current = next.pending?.kind !== "permission" ? next.pending : null
+  const questions = pendingQuestions.map(readSnapshotQuestion).filter(question => question !== null)
+  if (current?.requestId && questions.some(question => question.requestId === current.requestId)) return next
+
+  const latest = questions.at(-1)
+  if (latest) {
+    return lifecycle.processStreamEvent(NO_MESSAGES, true, {
+      type: "question", kind: "question", requestId: latest.requestId, content: JSON.stringify(latest.questions),
+    }, false, next).question
+  }
+  // A legacy uncorrelated tool part is not represented by this server list.
+  if (!current?.requestId) return next
+  const approval = lifecycle.visibleApprovals(next.permissions, null).findLast(item => item.outcome === null)
+  const pending = approval ? lifecycle.permissionPendingQuestion(approval.request, approval.requestId) : null
+  return { ...next, pending, outcome: "unresolved" }
 }
