@@ -16,6 +16,22 @@ namespace Leaf.Plugins.Nova.Tests;
 public sealed class SessionQuestionCallbackTests
 {
     [Fact]
+    public void Synchronous_wait_matches_the_delivered_turn_and_excludes_permissions()
+    {
+        using var pending = JsonDocument.Parse("""
+            [
+              {"requestId":"permission","kind":"permission","inputMessageUid":"leader"},
+              {"requestId":"earlier","kind":"question","inputMessageUid":"older"},
+              {"requestId":"current","kind":"question","inputMessageUid":"leader"}
+            ]
+            """);
+        using var item = JsonDocument.Parse("""{"deliveredMessageUid":"leader"}""");
+        Assert.Null(AskEndpoints.MatchingQuestion(pending.RootElement, "queued", null));
+        var question = AskEndpoints.MatchingQuestion(pending.RootElement, "queued", item.RootElement);
+        Assert.Equal("current", question?.GetProperty("requestId").GetString());
+    }
+
+    [Fact]
     public async Task Non_loopback_callers_are_rejected_and_nothing_is_injected()
     {
         using var f = new CallbackDeliveryTests.Fixture();

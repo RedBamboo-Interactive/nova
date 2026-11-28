@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Leaf.Plugins.Nova.Endpoints;
 using Leaf.Sdk.Services;
 using Microsoft.Extensions.Logging;
 
@@ -59,7 +60,8 @@ public sealed class MessagePipeline(
         => _pendingSessions.TryGetValue(discussionId, out var pending) ? pending : null;
 
     /// <summary>Kick off background session creation for a fresh discussion.</summary>
-    public void BeginSessionCreation(DiscussionRead discussion, string? cause, string? callerSessionId = null)
+    public void BeginSessionCreation(DiscussionRead discussion, string? cause, string? callerSessionId = null,
+        string? questionDiscussionId = null)
     {
         if (discussion.SessionId is not null) return;
         var discId = discussion.Id;
@@ -72,7 +74,7 @@ public sealed class MessagePipeline(
                     discussionId: discussion.Id, confidential: discussion.Confidential,
                     keepResident: KeepsSessionResident(discussion), cause: cause,
                     unattended: StartsUnattended(discussion), callerSessionId: callerSessionId,
-                    runOnNodeId: discussion.RunOnNodeId);
+                    runOnNodeId: discussion.RunOnNodeId, questionDiscussionId: questionDiscussionId);
                 if (sessionId is null)
                 {
                     await store.TrySetStatusAsync(discussion.EntityId, DiscussionStatus.Stopped);
@@ -131,7 +133,7 @@ public sealed class MessagePipeline(
         string? modelOverride = null, string? effortOverride = null, bool keepResident = false,
         string? cause = null, bool unattended = false, string? maxAccessLevel = null,
         string? callerSessionId = null, bool deliveredAsOneMessage = false, string? runOnNodeId = null,
-        Action<SessionCreateRefusal>? refused = null)
+        Action<SessionCreateRefusal>? refused = null, string? questionDiscussionId = null)
     {
         var agent = agentId != null ? await agents.GetAgentAsync(agentId, ct) : null;
         if (agent == null)
@@ -201,6 +203,13 @@ public sealed class MessagePipeline(
             logger.LogWarning("RedCompute refused session creation for agent {AgentId} via {Provider}: {Reason}",
                 agent.Id, effectiveProvider ?? "default", refusal?.ToString() ?? "no reason given");
             if (refusal is not null) refused?.Invoke(refusal);
+        }
+        else if (questionDiscussionId is not null)
+        {
+            var (_, questionUrl) = DelegateEndpoints.CallbackUrls(Uri.EscapeDataString(questionDiscussionId));
+            if (!await redCompute.SubscribeToSessionQuestionsAsync(sessionId, questionUrl, provenance, ct))
+                logger.LogWarning("Could not subscribe discussion {DiscussionId} to questions from session {SessionId}",
+                    questionDiscussionId, sessionId);
         }
         return sessionId;
     }

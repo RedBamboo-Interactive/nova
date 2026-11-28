@@ -452,9 +452,18 @@ public static class DiscussionEndpoints
         // empty provider session. Create it on the first user reply instead,
         // when MessagePipeline can also replay the persisted assistant post.
         if (createReq?.DeferSession != true)
+        {
+            string? questionDiscussionId = null;
+            if (brief is not null && DiscussionAccessPolicy.ReadSignedActor(ctx.User) is { IsAgent: true, DiscussionId: { } callerId }
+                && callerId != discussion.Id && await store.GetAsync(callerId, ctx.RequestAborted) is { } caller
+                && DiscussionAccessPolicy.CanRead(caller, ctx)
+                && string.Equals(caller.OwnerId, discussion.OwnerId, StringComparison.Ordinal)
+                && (!discussion.Confidential || string.Equals(caller.AgentId, discussion.AgentId, StringComparison.Ordinal)))
+                questionDiscussionId = caller.Id;
             pipeline.BeginSessionCreation(discussion,
                 NovaComputeProvenance.RequestCause(ctx, discussion.OwnerId),
-                DelegateEndpoints.CallerSessionId(ctx.User));
+                DelegateEndpoints.CallerSessionId(ctx.User), questionDiscussionId);
+        }
 
         if (briefResult is null) return Results.Ok(DiscussionStore.ToInfo(discussion));
 

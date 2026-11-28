@@ -47,7 +47,8 @@ public sealed record SessionSnapshot(
     string? Status,
     string? StopReason,
     string? Title,
-    List<SessionMessage> Messages);
+    List<SessionMessage> Messages,
+    JsonElement? PendingQuestions = null);
 
 public sealed record InputAttachmentContent(byte[] Bytes, string MediaType);
 
@@ -581,6 +582,17 @@ public sealed class RedComputeClient(IComputeGateway gateway)
         return resp.IsSuccessStatusCode;
     }
 
+    public async Task<bool> SubscribeToSessionQuestionsAsync(
+        string sessionId, string questionUrl, ComputeProvenance provenance, CancellationToken ct)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"/ai-session/sessions/{sessionId}/callback")
+        {
+            Content = JsonContent.Create(new { questionOnly = true, questionUrl }, options: JsonOptions),
+        };
+        using var response = await gateway.SendAsync(request, provenance, ct);
+        return response.IsSuccessStatusCode;
+    }
+
     public async Task<bool> RemoveUnacceptedCallbackAsync(string sessionId, string callbackId, string promptMessageUid, CancellationToken ct = default)
     {
         using var request = new HttpRequestMessage(HttpMethod.Delete,
@@ -954,7 +966,9 @@ public sealed class RedComputeClient(IComputeGateway gateway)
             }
         }
 
-        return new SessionSnapshot(status, stopReason, title, messages);
+        var questions = doc.RootElement.TryGetProperty("pendingQuestions", out var pending)
+            && pending.ValueKind == JsonValueKind.Array ? pending.Clone() : (JsonElement?)null;
+        return new SessionSnapshot(status, stopReason, title, messages, questions);
     }
 
     public async Task<InputAttachmentContent?> GetInputAttachmentAsync(

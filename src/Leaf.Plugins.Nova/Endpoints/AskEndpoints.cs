@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using System.Text;
+using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -94,6 +95,31 @@ public static class AskEndpoints
                 var snapshot = await redCompute.GetSessionAsync(sessionId);
                 if (snapshot is null) continue; // transient RedCompute hiccup — keep waiting
 
+                if (snapshot.PendingQuestions is { } pending && pending.GetArrayLength() > 0)
+                {
+                    var question = MatchingQuestion(pending, outcome.MessageUid, outcome.Item);
+                    if (question is null && outcome.QueueItemId is { } queueItemId)
+                    {
+                        var receipt = await redCompute.ProxyInputQueueAsync(sessionId, HttpMethod.Get,
+                            "/" + Uri.EscapeDataString(queueItemId), ct: ctx.RequestAborted);
+                        if (receipt.StatusCode == StatusCodes.Status200OK)
+                        {
+                            using var item = JsonDocument.Parse(receipt.Content);
+                            question = MatchingQuestion(pending, outcome.MessageUid, item.RootElement);
+                        }
+                    }
+                    if (question is { } exact)
+                        return Results.Ok(new
+                        {
+                            ok = false,
+                            error = new { code = "awaiting_answer", message = "This turn is waiting for a question answer." },
+                            discussionId = discussion.Id, sessionId, messageUid = outcome.MessageUid, question = exact,
+                        });
+                    return AskError("session_awaiting_answer",
+                        "The session is waiting for an answer before it can continue this request.",
+                        discussion.Id, sessionId);
+                }
+
                 if (snapshot.Status is "Active" or "Starting")
                 {
                     sawRunning = true;
@@ -115,7 +141,7 @@ public static class AskEndpoints
                 $"poll GET /ai-session/sessions/{sessionId} or ask again with discussionId '{discussion.Id}'.",
                 discussion.Id, sessionId);
         })
-            .WithSummary("Sends content to Nova and waits for the reply, returning it in one response. Body: content (required), discussionId (omit to start a new discussion), timeoutSeconds (10 to 300, default 60); on timeout it returns ok false with the ids to follow up. From an Agent writing out of a discussion it arrives as a note the server attributes to that Agent, not as a person's message.");
+            .WithSummary("Sends content to Nova and waits for the reply, returning it in one response. Body: content (required), discussionId (omit to start a new discussion), timeoutSeconds (10 to 300, default 60); it returns awaiting_answer with the exact question if the submitted turn parks, or a timeout with the ids to follow up. From an Agent writing out of a discussion it arrives as a note the server attributes to that Agent, not as a person's message.");
     }
 
     /// <summary>
@@ -159,6 +185,20 @@ public static class AskEndpoints
 
         var current = await store.GetAsync(discussion.EntityId, ct);
         return new(true, current?.SessionId ?? discussion.SessionId, null, null, MessageUid: result.MessageUid);
+    }
+
+    internal static JsonElement? MatchingQuestion(JsonElement pending, string? messageUid, JsonElement? item)
+    {
+        if (item is { ValueKind: JsonValueKind.Object } delivered
+            && delivered.TryGetProperty("deliveredMessageUid", out var leader) && leader.ValueKind == JsonValueKind.String)
+            messageUid = leader.GetString();
+        if (messageUid is null) return null;
+        foreach (var question in pending.EnumerateArray())
+            if (question.TryGetProperty("inputMessageUid", out var input)
+                && input.ValueKind == JsonValueKind.String && input.ValueEquals(messageUid)
+                && (!question.TryGetProperty("kind", out var kind) || kind.ValueEquals("question")))
+                return question;
+        return null;
     }
 
     /// <summary>200 response with the error envelope plus the ids needed to follow up.</summary>
