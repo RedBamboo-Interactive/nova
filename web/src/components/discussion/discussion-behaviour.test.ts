@@ -76,6 +76,6 @@ test("the Info modal's Orchestrated row says the same thing in words", async () 
 
 test("no red remains on the Orchestrated status or its Info row, which keeps its magenta and grey icon", () => {
   assert.doesNotMatch(behaviourSource, /accent-red|checks in soon|Heartbeat check due/)
-  assert.match(behaviourSource, /export const ORCHESTRATION_ONGOING_COLOR = "var\(--color-domain-presence\)"/)
+  assert.match(behaviourSource, /export const ORCHESTRATION_ONGOING_COLOR = STATE_COLOURS\.magenta/)
   assert.match(chatViewSource, /key: "orchestrated",[\s\S]{0,200}accent: orchestrationAccent\(activeDiscussion\)/)
 })

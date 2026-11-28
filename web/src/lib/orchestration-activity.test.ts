@@ -27,7 +27,7 @@ test("alone, Orchestrated is the row's one quiet magenta line, still, with the h
     assert.equal(group?.label, label)
     assert.equal(group?.icon, "ph-bold ph-heartbeat")
     assert.deepEqual(group?.items.map(item => [item.key, item.label, item.color, item.shape, item.running]),
-      [["orchestration", label, "var(--color-domain-presence)", "circle", false]])
+      [["orchestration", label, "var(--color-accent-magenta, rgb(236 72 153))", "circle", false]])
   }
 })
 

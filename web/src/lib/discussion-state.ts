@@ -3,13 +3,14 @@ import type { DiscussionDelegationActivity, DiscussionInfo } from "./types.ts"
 import type { DiscussionSummary, DiscussionSummaryView } from "./discussion-summaries.ts"
 import { currentDiscussionSummary } from "./discussion-summaries.ts"
 import { behaviourMarks } from "./discussion-behaviours.ts"
+import { BUILTIN_EVENTS } from "./event-type-resolution.ts"
 
 /**
  * The one answer a discussion row gives to "will this move without me?", strongest first:
- * red, it stopped and needs you; orange, it is doing something now; magenta, it progresses without you
+ * red, it stopped and needs you; gold, it is doing something now; magenta, it progresses without you
  * (delegated work, an ongoing orchestration); teal, idle with its session alive; grey, its session sleeps.
  */
-export type DiscussionColour = "red" | "orange" | "magenta" | "teal" | "grey"
+export type DiscussionColour = "red" | "gold" | "magenta" | "teal" | "grey"
 
 export interface DiscussionState {
   colour: DiscussionColour
@@ -35,16 +36,22 @@ export interface DiscussionStateInput {
   agentHasHeartbeat?: boolean
 }
 
-/** The colours themselves, theme tokens where the theme has one. The theme has no orange: Tailwind's orange-400. */
+// Older hosts have no accent-magenta token: fall back to the established delegation event colour.
+const DELEGATION_MAGENTA = `var(--color-accent-magenta, ${BUILTIN_EVENTS.delegation!.color})`
+
+/**
+ * The colours themselves: the design system's established activity colours, the same the square always used.
+ * Gold is the theme's working colour; magenta is the chat activity row's delegation colour.
+ */
 export const STATE_COLOURS: Record<DiscussionColour, string> = {
   red: "var(--color-accent-red)",
-  orange: "var(--color-orange-400, #ff8904)",
-  magenta: "var(--color-domain-presence)",
+  gold: "var(--color-accent-gold)",
+  magenta: DELEGATION_MAGENTA,
   teal: "var(--color-accent-teal)",
   grey: "var(--color-text-disabled)",
 }
 
-const RANK: Record<DiscussionColour, number> = { red: 4, orange: 3, magenta: 2, teal: 1, grey: 0 }
+const RANK: Record<DiscussionColour, number> = { red: 4, gold: 3, magenta: 2, teal: 1, grey: 0 }
 
 export const STOPPED_BEFORE_FINISHED = "stopped before it finished: tell it to continue, or close it"
 
@@ -84,9 +91,9 @@ export function discussionState({ discussion, delegations, backgroundTasks, awai
   if ((summary?.text.status === "in_progress" || summary?.text.status === "waiting") && !driven)
     return needsYou(STOPPED_BEFORE_FINISHED)
 
-  // orange: the session itself, or its own background work.
-  if (working) return { colour: "orange", moving: true, label: "Working", word: "Working" }
-  if (tasks > 0) return { colour: "orange", moving: true, label: `Working · ${plural(tasks, "background task", "background tasks")} running`, word: "Working" }
+  // gold: the session itself, or its own background work.
+  if (working) return { colour: "gold", moving: true, label: "Working", word: "Working" }
+  if (tasks > 0) return { colour: "gold", moving: true, label: `Working · ${plural(tasks, "background task", "background tasks")} running`, word: "Working" }
 
   // magenta: progressing without the person, resting.
   if (delegated > 0) return { colour: "magenta", moving: false, label: "Delegated work running", word: "In progress" }

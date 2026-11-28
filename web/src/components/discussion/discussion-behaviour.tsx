@@ -2,14 +2,12 @@ import type { ReactNode } from "react"
 import { Switch, cn } from "@redbamboo/ui"
 import type { DiscussionInfo } from "../../lib/types"
 import { BEHAVIOUR_ICONS, behaviourMarks, orchestrationState } from "../../lib/discussion-behaviours"
+import { STATE_COLOURS } from "../../lib/discussion-state"
 
 const markClass = "text-[10px]"
 const quietMark = "text-text-muted opacity-60"
-/**
- * Ongoing orchestration wears Nova's magenta: --color-domain-presence is the shared token carrying it (#C74B7A,
- * the "Nova Magenta" colour). Not --primary: in the shell that resolves to the RedLeaf brand.
- */
-export const ORCHESTRATION_ONGOING_COLOR = "var(--color-domain-presence)"
+/** Ongoing orchestration wears the square's magenta, the chat activity row's delegation colour. */
+export const ORCHESTRATION_ONGOING_COLOR = STATE_COLOURS.magenta
 
 /** The Info modal's Orchestrated icon colour: magenta while ongoing, muted once settled. */
 export function orchestrationAccent(discussion: DiscussionInfo): string {

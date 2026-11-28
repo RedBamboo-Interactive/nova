@@ -61,14 +61,14 @@ const table: Row[] = [
   ["in_progress, Orchestrated but no Heartbeat to drive it", { discussion: discussion(ongoing), summaryView: view("in_progress"), agentHasHeartbeat: false }, "red", false, RED_STOPPED, "Needs you"],
   ["in_progress, with only unknown delegations", { discussion: discussion(), summaryView: view("in_progress"), delegations: unknownOnly }, "red", false, RED_STOPPED, "Needs you"],
 
-  // ── orange: doing stuff, animated ──
-  ["the session working", { discussion: discussion({ status: "thinking" }) }, "orange", true, "Working", "Working"],
+  // ── gold: doing stuff, animated ──
+  ["the session working", { discussion: discussion({ status: "thinking" }) }, "gold", true, "Working", "Working"],
   ["the session working beats delegations and orchestration",
-    { discussion: discussion({ status: "thinking", ...ongoing }), delegations: delegating, agentHasHeartbeat: true }, "orange", true, "Working", "Working"],
-  ["a working session hides its summary (the gating)", { discussion: discussion({ status: "thinking" }), summaryView: view("needs_you", "Approve it") }, "orange", true, "Working", "Working"],
-  ["its own background task", { discussion: discussion(), backgroundTasks: task }, "orange", true, "Working · 1 background task running", "Working"],
-  ["its own background task drives an in_progress summary", { discussion: discussion(), backgroundTasks: task, summaryView: view("in_progress") }, "orange", true, "Working · 1 background task running", "Working"],
-  ["its own background task beats a delegation", { discussion: discussion(), backgroundTasks: task, delegations: delegating }, "orange", true, "Working · 1 background task running", "Working"],
+    { discussion: discussion({ status: "thinking", ...ongoing }), delegations: delegating, agentHasHeartbeat: true }, "gold", true, "Working", "Working"],
+  ["a working session hides its summary (the gating)", { discussion: discussion({ status: "thinking" }), summaryView: view("needs_you", "Approve it") }, "gold", true, "Working", "Working"],
+  ["its own background task", { discussion: discussion(), backgroundTasks: task }, "gold", true, "Working · 1 background task running", "Working"],
+  ["its own background task drives an in_progress summary", { discussion: discussion(), backgroundTasks: task, summaryView: view("in_progress") }, "gold", true, "Working · 1 background task running", "Working"],
+  ["its own background task beats a delegation", { discussion: discussion(), backgroundTasks: task, delegations: delegating }, "gold", true, "Working · 1 background task running", "Working"],
 
   // ── magenta: progressing passively, still ──
   ["a running delegation", { discussion: discussion(), delegations: delegating }, "magenta", false, "Delegated work running", "In progress"],
@@ -110,26 +110,26 @@ for (const [name, input, colour, moving, label, word] of table) {
   })
 }
 
-test("only orange moves: every other colour is still", () => {
+test("only gold moves: every other colour is still", () => {
   for (const [, input] of table) {
     const state = discussionState(input)
-    assert.equal(state.moving, state.colour === "orange", state.label)
+    assert.equal(state.moving, state.colour === "gold", state.label)
   }
 })
 
 test("every colour is reachable from the table", () => {
-  assert.deepEqual(new Set(table.map(row => row.at(2))), new Set(["red", "orange", "magenta", "teal", "grey"]))
+  assert.deepEqual(new Set(table.map(row => row.at(2))), new Set(["red", "gold", "magenta", "teal", "grey"]))
 })
 
-test("priority is red > orange > magenta > teal > grey, one signal added at a time", () => {
+test("priority is red > gold > magenta > teal > grey, one signal added at a time", () => {
   // Start grey and add each signal in turn: the colour only ever rises.
   const steps: [DiscussionStateInput, DiscussionColour][] = [
     [{ discussion: discussion({ status: "stopped" }) }, "grey"],
     [{ discussion: discussion() }, "teal"],
     [{ discussion: discussion(ongoing), agentHasHeartbeat: true }, "magenta"],
     [{ discussion: discussion(ongoing), agentHasHeartbeat: true, delegations: delegating }, "magenta"],
-    [{ discussion: discussion(ongoing), agentHasHeartbeat: true, delegations: delegating, backgroundTasks: task }, "orange"],
-    [{ discussion: discussion({ status: "thinking", ...ongoing }), agentHasHeartbeat: true, delegations: delegating, backgroundTasks: task }, "orange"],
+    [{ discussion: discussion(ongoing), agentHasHeartbeat: true, delegations: delegating, backgroundTasks: task }, "gold"],
+    [{ discussion: discussion({ status: "thinking", ...ongoing }), agentHasHeartbeat: true, delegations: delegating, backgroundTasks: task }, "gold"],
     [{ discussion: discussion({ status: "thinking", ...ongoing }), agentHasHeartbeat: true, delegations: delegating, backgroundTasks: task, awaitingAnswer: true }, "red"],
   ]
   for (const [input, colour] of steps) assert.equal(discussionState(input).colour, colour)
@@ -142,7 +142,7 @@ test("a collapsed group takes its strongest state", () => {
     discussionState({ discussion: discussion({ status: "thinking" }) }),
     discussionState({ discussion: discussion(), delegations: delegating }),
   ]
-  assert.equal(strongestState(states)?.colour, "orange")
+  assert.equal(strongestState(states)?.colour, "gold")
   assert.equal(strongestState([...states, discussionState({ discussion: discussion(), awaitingAnswer: true })])?.colour, "red")
   assert.equal(strongestState(states.slice(0, 2))?.colour, "teal")
   assert.equal(strongestState([]), null)
@@ -155,23 +155,23 @@ test("the resolver reads each source by discussion id", () => {
   })
   assert.equal(stateOf(discussion({ id: "a" })).colour, "teal")
   assert.equal(stateOf(discussion({ id: "b" })).colour, "magenta")
-  assert.equal(stateOf(discussion({ id: "c" })).colour, "orange")
+  assert.equal(stateOf(discussion({ id: "c" })).colour, "gold")
   assert.equal(stateOf(discussion({ id: "d" })).colour, "red")
   assert.equal(stateOf(discussion({ id: "e" })).label, "Needs you: approve it")
   assert.equal(stateOf(discussion({ id: "f", ...ongoing })).colour, "magenta")
   assert.equal(stateOf(discussion({ id: "g", agentId: "ada", ...ongoing })).colour, "teal")
 })
 
-test("the colours: theme red and teal, Nova Magenta, a grey; no amber or gold anywhere", () => {
+test("the colours: the design system's activity tokens, the same the square always used; nothing ad hoc", () => {
   assert.deepEqual(STATE_COLOURS, {
     red: "var(--color-accent-red)",
-    orange: "var(--color-orange-400, #ff8904)",
-    magenta: "var(--color-domain-presence)",
+    gold: "var(--color-accent-gold)",
+    magenta: "var(--color-accent-magenta, rgb(236 72 153))",
     teal: "var(--color-accent-teal)",
     grey: "var(--color-text-disabled)",
   })
   const source = readFileSync(new URL("./discussion-state.ts", import.meta.url), "utf8")
-  assert.doesNotMatch(source, /amber|gold/)
+  assert.doesNotMatch(source, /amber|orange|domain-presence|#[0-9a-fA-F]{3,8}/)
 })
 
 test("the LIVE report's discussion links take the same state, with no Orchestrated mark of their own", () => {

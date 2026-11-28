@@ -89,8 +89,8 @@ export function DiscussionSummaryDetails({ summary, state, view, titleOf, onOpen
 /** Text colour of the chip's word, the same colour as its square. Red is the only one that asks for attention. */
 const chipTone: Record<DiscussionState["colour"], string> = {
   red: "border-accent-red-a30 bg-accent-red-a10 text-accent-red font-semibold",
-  orange: "border-overlay-6 bg-overlay-3 text-[color:var(--color-orange-400,#ff8904)]",
-  magenta: "border-overlay-6 bg-overlay-3 text-domain-presence",
+  gold: "border-overlay-6 bg-overlay-3 text-accent-gold",
+  magenta: "border-overlay-6 bg-overlay-3 text-[color:var(--color-accent-magenta,rgb(236_72_153))]",
   teal: "border-overlay-6 bg-overlay-3 text-accent-teal",
   grey: "border-overlay-6 bg-overlay-3 text-text-muted",
 }

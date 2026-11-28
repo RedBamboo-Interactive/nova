@@ -60,27 +60,27 @@ test("inside a discussion the chip wears the row's colour and short word, and op
   // The row's square, at the chip's size, in the same colour: no icon glyph.
   assert.match(chip, /data-slot="discussion-state-square" data-state-colour="red"/)
   assert.match(chip, /--morph-color:var\(--color-accent-red\)/)
-  assert.doesNotMatch(chip, /<i |gold|amber|text-primary|domain-presence/)
+  assert.doesNotMatch(chip, /<i |accent-gold|amber|text-primary|domain-presence/)
   // Closed, the modal's content is not on the page.
   assert.doesNotMatch(chip, /Approve the Sandbox launch/)
   assert.doesNotMatch(chip, /The eval is ready/)
 
   const words: [string, string, string][] = [
-    ["orange", "Working", "var(--color-orange-400, #ff8904)"],
-    ["magenta", "In progress", "var(--color-domain-presence)"],
+    ["gold", "Working", "var(--color-accent-gold)"],
+    ["magenta", "In progress", "var(--color-accent-magenta, rgb(236 72 153))"],
     ["teal", "Idle", "var(--color-accent-teal)"],
     ["teal", "Done", "var(--color-accent-teal)"],
     ["grey", "Sleeping", "var(--color-text-disabled)"],
   ]
   for (const [colour, word, css] of words) {
     const html = await render(({ StatusChipButton }, h) => h(StatusChipButton, {
-      state: { colour, moving: colour === "orange", label: word, word }, expanded: true, onClick: () => {},
+      state: { colour, moving: colour === "gold", label: word, word }, expanded: true, onClick: () => {},
     }))
     assert.equal(html.replace(/<[^>]+>/g, "").trim(), word)
     assert.match(html, new RegExp(`data-state-colour="${colour}"`))
     assert.ok(html.includes(`--morph-color:${css}`), word)
-    assert.equal(/animation-play-state:paused/.test(html), colour !== "orange", word)
-    assert.doesNotMatch(html, /accent-red|gold|amber/)
+    assert.equal(/animation-play-state:paused/.test(html), colour !== "gold", word)
+    assert.doesNotMatch(html, /accent-red|amber|domain-presence/)
   }
 
   // Clicking opens the shared Dialog (base-ui; exercised in the browser) with the details below.
@@ -101,7 +101,7 @@ test("inside a discussion the chip wears the row's colour and short word, and op
   // The action block wears the chip's red, never amber, the brand or magenta.
   assert.match(details, /data-slot="discussion-summary-action" class="rounded-lg border border-accent-red-a30 bg-accent-red-a10 /)
   assert.match(details, /class="mb-1 text-xs font-semibold text-accent-red">What you need to do/)
-  assert.doesNotMatch(details, /text-primary|primary-a|domain-presence|gold|amber/)
+  assert.doesNotMatch(details, /text-primary|primary-a|domain-presence|accent-gold|amber/)
 
   // Stopped before it finished: no summarised action, so the state says what to do.
   const stopped = await render(({ DiscussionSummaryDetails }, h) => h(DiscussionSummaryDetails, {
