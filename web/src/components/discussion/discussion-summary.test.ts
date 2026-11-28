@@ -43,67 +43,82 @@ async function render(build: (components: Record<string, any>, h: typeof import(
   }
 }
 
-test("the list row shows an icon only, with the status as its accessible name", async () => {
-  const html = await render(({ SummaryStatusIcon }, h) => h(SummaryStatusIcon, { status: "needs_you" }))
-  assert.match(html, /role="img"/)
-  assert.match(html, /aria-label="Needs you"/)
-  assert.match(html, /title="Needs you"/)
-  assert.match(html, /data-summary-status="needs_you"/)
-  assert.match(html, /<i aria-hidden="true" class="ph-fill ph-hand-palm"><\/i>/)
-  // No visible text: the label lives only in the accessible name and tooltip.
-  assert.equal(html.replace(/<[^>]+>/g, "").trim(), "")
-  // Not a dot: the unread dot is a filled circle span with no glyph.
-  assert.doesNotMatch(html, /rounded-full/)
+const red = { colour: "red", moving: false, label: "Needs you: approve the Sandbox launch", word: "Needs you" } as const
+const stoppedRed = { colour: "red", moving: false, label: "Needs you: stopped before it finished: tell it to continue, or close it", word: "Needs you" } as const
 
-  // The row renders that icon in place of the old "· status · label" text.
-  assert.match(sidebarSource, /\{summary && <SummaryStatusIcon status=\{summary\.text\.status\}/)
-  assert.doesNotMatch(sidebarSource, /summary\.text\.label/)
-  assert.doesNotMatch(sidebarSource, /status\.label/)
-  assert.doesNotMatch(sidebarSource, /discussion-summary-label/)
-  assert.match(sidebarSource, /const summary = currentDiscussionSummary\(discussion, summaryViews\?\.\[discussion\.id\]\)/)
+test("the list row no longer carries a summary glyph: the square is its only state signal", () => {
+  assert.doesNotMatch(summarySource, /SummaryStatusIcon|discussion-summary-status/)
+  assert.doesNotMatch(sidebarSource, /SummaryStatusIcon|currentDiscussionSummary|summary\.text/)
 })
 
-test("inside a discussion a compact chip opens the full summary in a modal", async () => {
-  const chip = await render(({ StatusChipButton }, h) => h(StatusChipButton, { status: "needs_you", expanded: false, onClick: () => {} }))
-  assert.match(chip, /<button type="button" aria-haspopup="dialog" aria-expanded="false" aria-label="Status: Needs you\. Show summary"/)
+test("inside a discussion the chip wears the row's colour and short word, and opens the summary", async () => {
+  const chip = await render(({ StatusChipButton }, h) => h(StatusChipButton, { state: red, expanded: false, onClick: () => {} }))
+  assert.match(chip, /<button type="button" aria-haspopup="dialog" aria-expanded="false" aria-label="Status: Needs you: approve the Sandbox launch\. Show summary"/)
   assert.equal(chip.replace(/<[^>]+>/g, "").trim(), "Needs you")
-  assert.match(chip, /border-accent-gold-a30 bg-accent-gold\/10 text-accent-gold font-semibold/)
-  assert.doesNotMatch(chip, /text-primary|domain-presence/)
+  assert.match(chip, /data-state-colour="red"/)
+  assert.match(chip, /border-accent-red-a30 bg-accent-red-a10 text-accent-red font-semibold/)
+  // The row's square, at the chip's size, in the same colour: no icon glyph.
+  assert.match(chip, /data-slot="discussion-state-square" data-state-colour="red"/)
+  assert.match(chip, /--morph-color:var\(--color-accent-red\)/)
+  assert.doesNotMatch(chip, /<i |gold|amber|text-primary|domain-presence/)
   // Closed, the modal's content is not on the page.
   assert.doesNotMatch(chip, /Approve the Sandbox launch/)
   assert.doesNotMatch(chip, /The eval is ready/)
 
-  const quiet = await render(({ StatusChipButton }, h) => h(StatusChipButton, { status: "waiting", expanded: true, onClick: () => {} }))
-  assert.match(quiet, /aria-expanded="true"/)
-  assert.match(quiet, /text-text-muted/)
-  assert.doesNotMatch(quiet, /text-primary|accent-gold/)
+  const words: [string, string, string][] = [
+    ["orange", "Working", "var(--color-orange-400, #ff8904)"],
+    ["magenta", "In progress", "var(--color-domain-presence)"],
+    ["teal", "Idle", "var(--color-accent-teal)"],
+    ["teal", "Done", "var(--color-accent-teal)"],
+    ["grey", "Sleeping", "var(--color-text-disabled)"],
+  ]
+  for (const [colour, word, css] of words) {
+    const html = await render(({ StatusChipButton }, h) => h(StatusChipButton, {
+      state: { colour, moving: colour === "orange", label: word, word }, expanded: true, onClick: () => {},
+    }))
+    assert.equal(html.replace(/<[^>]+>/g, "").trim(), word)
+    assert.match(html, new RegExp(`data-state-colour="${colour}"`))
+    assert.ok(html.includes(`--morph-color:${css}`), word)
+    assert.equal(/animation-play-state:paused/.test(html), colour !== "orange", word)
+    assert.doesNotMatch(html, /accent-red|gold|amber/)
+  }
 
   // Clicking opens the shared Dialog (base-ui; exercised in the browser) with the details below.
-  assert.match(summarySource, /<StatusChipButton status=\{summary\.text\.status\} expanded=\{open\} onClick=\{\(\) => setOpen\(true\)\} \/>/)
+  assert.match(summarySource, /<StatusChipButton state=\{state\} expanded=\{open\} onClick=\{\(\) => setOpen\(true\)\} \/>/)
   assert.match(summarySource, /<Dialog open=\{open\} onOpenChange=\{setOpen\}>/)
   assert.match(summarySource, /import \{ Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, cn \} from "@redbamboo\/ui"/)
   assert.match(summarySource, /w-\[calc\(100vw-2rem\)\] max-w-md/)
+  assert.match(summarySource, /<StateSquare state=\{state\} \/>\s*\{state\.word\}/)
 
   const details = await render(({ DiscussionSummaryDetails }, h) => h(DiscussionSummaryDetails, {
-    summary: needsYou, view: resolvedView, onOpenDiscussion: () => {},
+    summary: needsYou, state: red, view: resolvedView, onOpenDiscussion: () => {},
   }))
   for (const text of ["What you need to do", "Approve the Sandbox launch", "Overview", "The eval is ready to launch in the Sandbox.",
-    "What’s next", "The eval runs once approved.", "Updated", "Orbit"])
+    "What’s next", "The eval runs once approved.", "Updated", "Orbit", "Summary: Needs you"])
     assert.ok(details.includes(text), text)
   assert.match(details, /data-slot="discussion-summary-open-via"/)
   assert.match(details, /<time dateTime="2026-11-28T09:04:00Z">/)
-  // The action block wears the same amber as the chip, never the brand or magenta.
-  assert.match(details, /data-slot="discussion-summary-action" class="rounded-lg border border-accent-gold-a30 bg-accent-gold\/10 /)
-  assert.match(details, /class="mb-1 text-xs font-semibold text-accent-gold">What you need to do/)
-  assert.doesNotMatch(details, /text-primary|primary-a|domain-presence/)
+  // The action block wears the chip's red, never amber, the brand or magenta.
+  assert.match(details, /data-slot="discussion-summary-action" class="rounded-lg border border-accent-red-a30 bg-accent-red-a10 /)
+  assert.match(details, /class="mb-1 text-xs font-semibold text-accent-red">What you need to do/)
+  assert.doesNotMatch(details, /text-primary|primary-a|domain-presence|gold|amber/)
+
+  // Stopped before it finished: no summarised action, so the state says what to do.
+  const stopped = await render(({ DiscussionSummaryDetails }, h) => h(DiscussionSummaryDetails, {
+    summary: { ...needsYou, text: { ...needsYou.text, status: "in_progress", userAction: null, waitingOn: null } }, state: stoppedRed,
+  }))
+  assert.match(stopped, /What you need to do<\/h3><p class="font-medium text-contrast">Stopped before it finished: tell it to continue, or close it<\/p>/)
+  assert.ok(stopped.includes("Summary: In progress"))
 
   const complete = await render(({ DiscussionSummaryDetails }, h) => h(DiscussionSummaryDetails, {
     summary: { ...needsYou, text: { ...needsYou.text, status: "complete", userAction: null, waitingOn: null } },
+    state: { colour: "teal", moving: false, label: "Done · idle", word: "Done" },
   }))
   assert.doesNotMatch(complete, /What you need to do/)
 
-  // ChatView shows the chip, not the old card.
-  assert.match(chatViewSource, /<DiscussionStatusChip key=\{activeDiscussion\.id\} summary=\{activeSummary\} view=\{summaryView\}/)
+  // ChatView shows the chip with the state discussionState gives it, not the old card.
+  assert.match(chatViewSource, /<DiscussionStatusChip key=\{activeDiscussion\.id\} summary=\{activeSummary\} state=\{activeState\} view=\{summaryView\}/)
+  assert.match(chatViewSource, /const activeState = activeDiscussion \? discussionStateResolver\(/)
   assert.match(chatViewSource, /onOpenDiscussion=\{handleSelectDiscussion\}/)
   assert.doesNotMatch(chatViewSource, /DiscussionSummaryCard/)
 })

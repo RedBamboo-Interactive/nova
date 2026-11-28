@@ -10,6 +10,7 @@ import { delegationSessionPath } from "../../lib/delegation-session-link"
 import { api } from "../../lib/api"
 import { createDiscussionLookup, unlistedIds } from "../../lib/discussion-lookup"
 import type { DiscussionInfo } from "../../lib/types"
+import { STATE_COLOURS, discussionState, type DiscussionState } from "../../lib/discussion-state"
 import {
   groupLiveReport,
   liveReportAnswer,
@@ -29,6 +30,8 @@ export interface LiveReportHost {
   agent: string | null
   /** Sends an answer as the person's own message in the discussion showing the report. */
   reply?: (text: string) => void
+  /** Each discussion's state, decided as the sidebar decides it (discussionState). */
+  stateOf?: (discussion: DiscussionInfo) => DiscussionState
 }
 
 const LiveReportHostContext = createContext<LiveReportHost | null>(null)
@@ -126,16 +129,16 @@ const EMPTY_FOUND: ReadonlyMap<string, DiscussionInfo> = new Map()
 // ── Rows ──────────────────────────────────────────────────────────────────────
 
 function DiscussionLink({ id, discussion }: { id: string; discussion: DiscussionInfo | undefined }) {
+  const stateOf = useContext(LiveReportHostContext)?.stateOf
   if (!discussion) {
     return <span className="min-w-0 truncate font-mono text-[12px] text-text-muted" title="Not among your discussions">{id}</span>
   }
-  const working = discussion.status === "thinking"
-  const closed = discussion.status === "archived" || discussion.status === "archiving"
+  // The sidebar's state, in the sidebar's colour: no second rule, and no Orchestrated mark of its own.
+  const state = (stateOf ?? (d => discussionState({ discussion: d })))(discussion)
   return (
-    <Link to={discussionPath(id)} title={closed ? "Archived" : undefined} className="group/d inline-flex min-w-0 items-center gap-1.5 text-[13px] font-semibold text-contrast">
-      <span aria-hidden="true" className={cn("size-1.5 shrink-0 rounded-full", working ? "bg-accent-gold" : discussion.status === "idle" ? "bg-accent-teal" : "bg-text-disabled")} />
+    <Link to={discussionPath(id)} title={state.label} className="group/d inline-flex min-w-0 items-center gap-1.5 text-[13px] font-semibold text-contrast">
+      <span aria-hidden="true" data-state-colour={state.colour} className="size-1.5 shrink-0 rounded-full" style={{ background: STATE_COLOURS[state.colour] }} />
       <span className="min-w-0 truncate group-hover/d:underline">{discussion.title || id}</span>
-      {discussion.orchestrated && <i role="img" aria-label="Orchestrated" className="ph-bold ph-heartbeat shrink-0 text-[10px] text-text-muted opacity-60" />}
     </Link>
   )
 }

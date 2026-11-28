@@ -49,37 +49,18 @@ export interface DiscussionSummaryView {
   via?: DiscussionSummaryVia | null
 }
 
-/**
- * Only "Needs you" asks for attention, in amber (accent-gold): not the brand colour, which the shell makes RedLeaf
- * green, and not magenta, which means an Orchestrated discussion is ongoing. Complete is calm, everything else recedes.
- * `tone` colours the glyph; `chip` styles the in-discussion status chip.
- */
-export const summaryPresentation = {
-  needs_you: {
-    label: "Needs you", icon: "ph-fill ph-hand-palm", tone: "text-accent-gold", attention: true,
-    chip: "border-accent-gold-a30 bg-accent-gold/10 text-accent-gold font-semibold",
-  },
-  complete: {
-    label: "Complete", icon: "ph-bold ph-check-circle", tone: "text-accent-teal", attention: false,
-    chip: "border-overlay-6 bg-overlay-3 text-accent-teal",
-  },
-  waiting: {
-    label: "Waiting", icon: "ph-bold ph-hourglass-simple", tone: "text-text-muted", attention: false,
-    chip: "border-overlay-6 bg-overlay-3 text-text-muted",
-  },
-  in_progress: {
-    label: "In progress", icon: "ph-bold ph-arrow-right", tone: "text-text-muted", attention: false,
-    chip: "border-overlay-6 bg-overlay-3 text-text-muted",
-  },
-  unclear: {
-    label: "Unclear", icon: "ph-bold ph-question", tone: "text-text-disabled", attention: false,
-    chip: "border-overlay-6 bg-overlay-3 text-text-disabled",
-  },
-} as const satisfies Record<SummaryStatus, { label: string; icon: string; tone: string; attention: boolean; chip: string }>
+/** Each summary status in words, as the summary modal names what the summary said. */
+export const summaryStatusLabels: Record<SummaryStatus, string> = {
+  needs_you: "Needs you",
+  complete: "Complete",
+  waiting: "Waiting",
+  in_progress: "In progress",
+  unclear: "Unclear",
+}
 
 export function currentDiscussionSummary(discussion: DiscussionInfo | null | undefined, view: DiscussionSummaryView | undefined) {
   const summary = view?.summary
-  if (!discussion || discussion.confidential || discussion.status !== "idle" || !view?.enabled || view.stale || !summary
+  if (!discussion || discussion.confidential || (discussion.status !== "idle" && discussion.status !== "stopped") || !view?.enabled || view.stale || !summary
     || summary.sessionId !== discussion.sessionId
     || Date.parse(discussion.lastActivity) > Math.max(Date.parse(summary.basisActivity), Date.parse(summary.updatedAt))) return null
   return summary
@@ -115,7 +96,7 @@ export function summaryDetails(summary: DiscussionSummary, view?: DiscussionSumm
   const title = (id: string, fallback?: string | null) => titleOf?.(id) || fallback || "another discussion"
   return {
     status: text.status,
-    statusLabel: summaryPresentation[text.status].label,
+    statusLabel: summaryStatusLabels[text.status],
     overview: text.overview,
     nextStep: text.nextStep,
     userAction: text.status === "needs_you" ? text.userAction : null,

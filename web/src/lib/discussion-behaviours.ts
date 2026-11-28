@@ -1,6 +1,6 @@
 import type { DiscussionInfo, OrchestrationState } from "./types"
 
-/** Each behaviour's icon, shared by the Info modal's Behaviour list and the discussion list's marks. */
+/** Each behaviour's icon, shared by the Info modal's Behaviour list, the discussion list's marks and the activity row. */
 export const BEHAVIOUR_ICONS = {
   orchestrated: "ph-bold ph-heartbeat",
   liveTimeline: "ph-bold ph-broadcast",
@@ -38,28 +38,10 @@ export function orchestrationState(discussion: DiscussionInfo): OrchestrationSta
   return discussion.orchestration?.state === "settled" ? "settled" : "ongoing"
 }
 
-/** The heartbeat mark's accessible name and tooltip, in each state. */
-export const ORCHESTRATION_LABELS: Record<OrchestrationState, string> = {
-  ongoing: "Orchestrated · ongoing",
-  settled: "Orchestrated · settled until you write",
-}
-
 /**
- * Whether the list shows a discussion as alive (full title, unread shown) rather than dimmed. Archived is always
- * dimmed. Stopped is dimmed too, except an Orchestrated discussion whose orchestration is ongoing: its session was
- * only released while idle and the Heartbeat will resume it, so it wears the magenta heart and must not look dead.
- * Same rule as that heart, so the two never contradict. Visual only: actions keep their own status checks.
- */
-export function discussionLooksAlive(discussion: DiscussionInfo, agentHasHeartbeat: boolean): boolean {
-  if (discussion.status === "archived") return false
-  if (discussion.status !== "stopped") return true
-  return behaviourMarks(discussion, agentHasHeartbeat).orchestration === "ongoing"
-}
-
-/**
- * The marks after a discussion's title in the list: each behaviour switched on, except the
- * intrinsic LIVE timeline of LIVE and Heartbeat discussions, which isn't a choice. The heartbeat
- * says whether its orchestration is ongoing or settled.
+ * Each behaviour in effect, and whether an effective orchestration is ongoing or settled. The list marks only
+ * the LIVE timeline (when it is a choice) and Confidential; orchestration is read by discussionState (the row's
+ * square) and the open discussion's activity row, never as a mark of its own.
  */
 export function behaviourMarks(discussion: DiscussionInfo, agentHasHeartbeat: boolean) {
   const on = effectiveBehaviours(discussion, agentHasHeartbeat)

@@ -3,66 +3,34 @@ import type { ComponentProps } from "react"
 import { ItemList, ItemListRow, RowActionsMenu, ScrollArea, useContextTarget, type ContextMenuEntry } from "@redbamboo/ui"
 import { MorphSpinner } from "@redbamboo/chat"
 import type { BackgroundTaskInfo } from "@redbamboo/chat"
-import type { DelegationActivitySnapshot, DiscussionDelegationActivity, DiscussionInfo, AgentInfo } from "../../lib/types"
+import type { DelegationActivitySnapshot, DiscussionInfo, AgentInfo } from "../../lib/types"
 import type { DiscussionListLoadState } from "../../lib/discussion-list-store"
 import { resolveArchiveSearchEscape, type ArchiveDiscussionItem } from "../../lib/archive-discussion-store"
 
 import { resolveLiveSidebarSelection } from "../../lib/live-heartbeat"
 import { isDiscussionUnread } from "../../lib/discussion-unread"
-import { discussionActivityIndicator } from "../../lib/delegation-activity"
 import { discussionActionEntries } from "./discussion-actions"
 import { DiscussionBehaviourMarks } from "./discussion-behaviour"
-import { discussionLooksAlive } from "../../lib/discussion-behaviours"
 import { LiveQuotaBorder } from "./live-quota-ring"
 import { DiscussionThumbnail } from "./discussion-thumbnail"
 import { discussionLabel, discussionSections, groupingIcon, sidebarDiscussionTitle, type DiscussionGroupingSort, type DiscussionGroupingView } from "../../lib/discussion-grouping"
 import { formatOwningApp } from "../../lib/discussion-owner"
 import { createDiscussionTitleResolver } from "../../lib/discussion-display-title"
-import { currentDiscussionSummary, type DiscussionSummaryView } from "../../lib/discussion-summaries"
-import { SummaryStatusIcon } from "./discussion-summary"
+import type { DiscussionSummaryView } from "../../lib/discussion-summaries"
+import { STATE_COLOURS, discussionStateResolver, strongestState, type DiscussionState } from "../../lib/discussion-state"
 
 /** Row actions that act through the open discussion's header, so they open it first. */
 export type DiscussionRowAction = "voice" | "info" | "artifacts" | "rename" | "share"
 
-const statusColor: Record<string, string> = {
-  thinking: "var(--color-accent-gold)",
-  idle: "var(--color-accent-teal)",
-  stopped: "var(--color-text-disabled)",
-  archived: "var(--color-text-disabled)",
-}
-
-// Background work takes the chat activity row's colours: agents and
-// delegations pink, shells and other background tasks gold.
-const agentColor = "rgb(236 72 153)"
-const delegationColor = `var(--color-accent-magenta, ${agentColor})`
-const taskColor = "var(--color-accent-gold)"
-
-/** Ongoing delegations or running background tasks: work behind an otherwise idle discussion. */
-function hasBackgroundWork(discussion: DiscussionInfo, activity: DiscussionDelegationActivity | undefined, backgroundTasks: readonly BackgroundTaskInfo[] | undefined): boolean {
-  const source = discussionActivityIndicator(discussion.status, activity, backgroundTasks).source
-  return source !== "none" && source !== "session"
-}
-
 /**
- * One indicator per discussion, chosen by the chat activity row's priority:
- * the session working, then its agents, then other background tasks, then
- * its delegations, then its idle or stopped state.
+ * The row's one state signal: the square at the avatar's corner, colour only (discussionState decides it), animated
+ * only while something runs this instant. Its words live in the accessible name and tooltip.
  */
-function DiscussionStatusIcon({ discussion, activity, backgroundTasks, awaitingAnswer }: { discussion: DiscussionInfo; activity?: DiscussionDelegationActivity; backgroundTasks?: readonly BackgroundTaskInfo[]; awaitingAnswer?: boolean }) {
-  // Parked on a question or an approval: waiting on the person, whatever else runs.
-  if (awaitingAnswer && discussion.status !== "archived" && discussion.status !== "archiving") return (
-    <span data-slot="discussion-activity" data-activity-source="awaiting-answer" role="img" aria-label="Waiting for your answer" title="Waiting for your answer" className="inline-flex shrink-0">
-      <MorphSpinner color="var(--color-amber-300, #fcd34d)" paused />
-    </span>
-  )
-  const indicator = discussionActivityIndicator(discussion.status, activity, backgroundTasks)
-  if (indicator.source === "session" || indicator.source === "none") return (
-    <MorphSpinner color={statusColor[discussion.status] || "var(--color-text-disabled)"} paused={discussion.status !== "thinking"} />
-  )
-  const color = indicator.source === "agents" ? agentColor : indicator.source === "delegations" ? delegationColor : taskColor
+function DiscussionStateSquare({ state }: { state: DiscussionState }) {
   return (
-    <span data-slot="discussion-activity" data-activity-source={indicator.source} role="img" aria-label={indicator.label} title={indicator.label} className="inline-flex shrink-0">
-      <MorphSpinner color={color} paused={indicator.paused} />
+    <span data-slot="discussion-state" data-state-colour={state.colour} data-state-moving={state.moving || undefined}
+      role="img" aria-label={state.label} title={state.label} className="inline-flex shrink-0">
+      <MorphSpinner color={STATE_COLOURS[state.colour]} paused={!state.moving} />
     </span>
   )
 }
@@ -71,23 +39,19 @@ function DiscussionUnreadDot() {
   return <span aria-label="Unread" className="w-2 h-2 rounded-full bg-accent-teal shrink-0" />
 }
 
-function CollapsedGroupStatus({ discussions, delegationActivity, backgroundTasks, awaitingAnswer }: {
+/** A collapsed group: the strongest state among its open discussions, and the unread dot when any is unread. */
+function CollapsedGroupStatus({ discussions, stateOf }: {
   discussions: readonly DiscussionInfo[]
-  delegationActivity: DelegationActivitySnapshot
-  backgroundTasks: Props["backgroundTasks"]
-  awaitingAnswer: NonNullable<Props["awaitingAnswer"]>
+  stateOf: (discussion: DiscussionInfo) => DiscussionState
 }) {
   const open = discussions.filter(discussion => discussion.status !== "archived" && discussion.status !== "archiving")
-  const waiting = open.find(discussion => awaitingAnswer[discussion.id])
-  const unread = !waiting && open.some(isDiscussionUnread)
-  const activity = waiting || (!unread && open.find(discussion => discussion.status === "thinking" ||
-    hasBackgroundWork(discussion, delegationActivity[discussion.id], backgroundTasks[discussion.id])))
-  if (unread) return <DiscussionUnreadDot />
-  if (!activity) return null
-
+  const state = strongestState(open.map(stateOf))
+  const unread = open.some(isDiscussionUnread)
+  if (!state && !unread) return null
   return (
-    <span className="inline-flex shrink-0 scale-75">
-      <DiscussionStatusIcon discussion={activity} activity={delegationActivity[activity.id]} backgroundTasks={backgroundTasks[activity.id]} awaitingAnswer={awaitingAnswer[activity.id]} />
+    <span className="inline-flex shrink-0 items-center gap-1">
+      {state && <span className="inline-flex shrink-0 scale-75"><DiscussionStateSquare state={state} /></span>}
+      {unread && <DiscussionUnreadDot />}
     </span>
   )
 }
@@ -156,6 +120,9 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
     return { live, chat }
   }, [discussions])
   const titleOf = useMemo(() => createDiscussionTitleResolver(discussions), [discussions])
+  // Every row, chat or LIVE, and every collapsed group reads its state here and nowhere else.
+  const stateOf = useMemo(() => discussionStateResolver({ delegationActivity, backgroundTasks, awaitingAnswer, summaryViews, heartbeatAgents }),
+    [delegationActivity, backgroundTasks, awaitingAnswer, summaryViews, heartbeatAgents])
   const sections = useMemo(() => discussionSections(chat, grouping, groupSort), [chat, grouping, groupSort])
   const groupNames = useMemo(() => sections.flatMap(section => section.name === null ? [] : [section.name]), [sections])
   const draggedGroup = useRef<string | null>(null)
@@ -171,6 +138,7 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
 
   const renderLiveItem = useCallback((discussion: DiscussionInfo) => {
     const unread = isDiscussionUnread(discussion)
+    const state = stateOf(discussion)
     const agent = showAvatars ? getAgent?.(discussion.agentId) : undefined
     const entries = discussionActionEntries({
       showShortcuts: discussion.id === activeDiscussionId,
@@ -206,11 +174,11 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
                     onError={(e) => { e.currentTarget.style.display = "none" }}
                   />
                   <div className="absolute -bottom-1 right-0 origin-bottom-right scale-75">
-                    <DiscussionStatusIcon discussion={discussion} activity={delegationActivity[discussion.id]} backgroundTasks={backgroundTasks[discussion.id]} awaitingAnswer={awaitingAnswer[discussion.id]} />
+                    <DiscussionStateSquare state={state} />
                   </div>
                 </>
               ) : (
-                <DiscussionStatusIcon discussion={discussion} activity={delegationActivity[discussion.id]} backgroundTasks={backgroundTasks[discussion.id]} awaitingAnswer={awaitingAnswer[discussion.id]} />
+                <DiscussionStateSquare state={state} />
               )}
             </div>
           </LiveQuotaBorder>
@@ -238,15 +206,16 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
       />
       </DiscussionRowTarget>
     )
-  }, [sidebarSelectionId, activeDiscussionId, liveDividerAfter, onSelect, onRotate, onRowAction, onFloat, getAgent, showAvatars, delegationActivity, backgroundTasks, awaitingAnswer])
+  }, [sidebarSelectionId, activeDiscussionId, liveDividerAfter, onSelect, onRotate, onRowAction, onFloat, getAgent, showAvatars, stateOf])
 
   const renderChatItem = useCallback((discussion: DiscussionInfo) => {
     const label = discussionLabel(discussion, grouping)
     const visualCue = !!label && showAvatars
-    // Dimming is visual: an ongoing Orchestrated discussion stays lit while stopped. Stopping keeps the status rule.
-    const alive = discussionLooksAlive(discussion, heartbeatAgents.has(discussion.agentId))
+    // Only an archived row is dimmed: a stopped one says so with its grey square, the row's only state signal.
+    const archived = discussion.status === "archived"
     const stoppable = discussion.status !== "archived" && discussion.status !== "stopped"
-    const unread = alive && isDiscussionUnread(discussion)
+    const unread = !archived && isDiscussionUnread(discussion)
+    const state = stateOf(discussion)
     const agent = showAvatars ? getAgent?.(discussion.agentId) : undefined
     const entries: ContextMenuEntry[] = discussion.status === "archived"
       ? [{ id: "remove", label: "Remove from list", icon: "ph-bold ph-x", run: () => onDismiss(discussion.id) }]
@@ -270,7 +239,6 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
             onStop: onStop && stoppable && discussion.sessionId ? () => onStop(discussion.id) : undefined,
             onClose: () => onArchive(discussion.id),
           })
-    const summary = currentDiscussionSummary(discussion, summaryViews?.[discussion.id])
     return (
       <DiscussionRowTarget
         entries={entries}
@@ -295,23 +263,23 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
                   onError={(e) => { e.currentTarget.style.display = "none" }}
                 />}
                 <div className="absolute -bottom-1 right-0 origin-bottom-right scale-75">
-                  <DiscussionStatusIcon discussion={discussion} activity={delegationActivity[discussion.id]} backgroundTasks={backgroundTasks[discussion.id]} awaitingAnswer={awaitingAnswer[discussion.id]} />
+                  <DiscussionStateSquare state={state} />
                 </div>
               </>
             ) : (
-              <DiscussionStatusIcon discussion={discussion} activity={delegationActivity[discussion.id]} backgroundTasks={backgroundTasks[discussion.id]} awaitingAnswer={awaitingAnswer[discussion.id]} />
+              <DiscussionStateSquare state={state} />
             )}
           </div>
         }
         className={[
-          visualCue || agent || hasBackgroundWork(discussion, delegationActivity[discussion.id], backgroundTasks[discussion.id]) ? "[&_[data-slot=item-list-icon]]:relative [&_[data-slot=item-list-icon]]:overflow-visible" : "",
-          !alive ? "[&_[data-slot=item-list-title]]:opacity-50"
+          "[&_[data-slot=item-list-icon]]:relative [&_[data-slot=item-list-icon]]:overflow-visible",
+          archived ? "[&_[data-slot=item-list-title]]:opacity-50"
           : unread ? "[&_[data-slot=item-list-title]]:text-contrast [&_[data-slot=item-list-title]]:font-semibold"
           : "",
         ].filter(Boolean).join(" ")}
         title={sidebarDiscussionTitle(discussion, refineTitles ? label?.label : undefined)}
-        badge={<DiscussionBehaviourMarks discussion={discussion} agentHasHeartbeat={heartbeatAgents.has(discussion.agentId)} />}
-        subtitle={<span className="flex min-w-0 items-baseline gap-1.5"><span className="shrink-0">{formatRelative(discussion.lastActivity)}</span>{visualCue && agent && <span>· {agent.name}</span>}{discussion.ownedBy && <span>· {formatOwningApp(discussion.ownedBy.app)}</span>}{summary && <SummaryStatusIcon status={summary.text.status} className="self-center" />}</span>}
+        badge={<DiscussionBehaviourMarks discussion={discussion} />}
+        subtitle={<span className="flex min-w-0 items-baseline gap-1.5"><span className="shrink-0">{formatRelative(discussion.lastActivity)}</span>{visualCue && agent && <span>· {agent.name}</span>}{discussion.ownedBy && <span>· {formatOwningApp(discussion.ownedBy.app)}</span>}</span>}
         trailing={
           discussion.status !== "archived" ? (
             <div className="flex items-center gap-1.5">
@@ -327,7 +295,7 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
       />
       </DiscussionRowTarget>
     )
-  }, [activeDiscussionId, onSelect, onArchive, onDismiss, onRowAction, onUpdateTitle, onFloat, onStop, getAgent, showAvatars, delegationActivity, backgroundTasks, awaitingAnswer, summaryViews, grouping, refineTitles, useThumbnails, heartbeatAgents])
+  }, [activeDiscussionId, onSelect, onArchive, onDismiss, onRowAction, onUpdateTitle, onFloat, onStop, getAgent, showAvatars, stateOf, grouping, refineTitles, useThumbnails])
 
   const renderArchivedItem = useCallback((discussion: DiscussionInfo) => {
     const item = discussion as ArchiveDiscussionItem
@@ -521,8 +489,8 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
                                   {section.items.length}
                                   <span className="sr-only"> {section.items.length === 1 ? "discussion" : "discussions"}</span>
                                 </span>
-                                <span data-slot="discussion-group-status" className="inline-flex size-4 shrink-0 items-center justify-center">
-                                  <CollapsedGroupStatus discussions={section.items} delegationActivity={delegationActivity} backgroundTasks={backgroundTasks} awaitingAnswer={awaitingAnswer} />
+                                <span data-slot="discussion-group-status" className="inline-flex h-4 min-w-4 shrink-0 items-center justify-center">
+                                  <CollapsedGroupStatus discussions={section.items} stateOf={stateOf} />
                                 </span>
                               </span>
                             )}

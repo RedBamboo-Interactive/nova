@@ -1,7 +1,7 @@
 import type { ReactNode } from "react"
 import { Switch, cn } from "@redbamboo/ui"
 import type { DiscussionInfo } from "../../lib/types"
-import { BEHAVIOUR_ICONS, ORCHESTRATION_LABELS, behaviourMarks, orchestrationState } from "../../lib/discussion-behaviours"
+import { BEHAVIOUR_ICONS, behaviourMarks, orchestrationState } from "../../lib/discussion-behaviours"
 
 const markClass = "text-[10px]"
 const quietMark = "text-text-muted opacity-60"
@@ -10,32 +10,23 @@ const quietMark = "text-text-muted opacity-60"
  * the "Nova Magenta" colour). Not --primary: in the shell that resolves to the RedLeaf brand.
  */
 export const ORCHESTRATION_ONGOING_COLOR = "var(--color-domain-presence)"
-const ongoingMark = "text-domain-presence"
 
-/** The Info modal's Orchestrated icon colour: magenta while ongoing, muted once settled, as in the list. */
+/** The Info modal's Orchestrated icon colour: magenta while ongoing, muted once settled. */
 export function orchestrationAccent(discussion: DiscussionInfo): string {
   return orchestrationState(discussion) === "settled" ? "var(--color-text-muted)" : ORCHESTRATION_ONGOING_COLOR
 }
 
 /**
- * The discussion list's quiet marks beside a title (the row's badge slot, so a long title never hides them): the icon of each behaviour switched on, in the
- * Info modal's order. The heartbeat is magenta while its orchestration is ongoing, grey once settled. Intrinsic
- * behaviours (the LIVE timeline of LIVE and Heartbeat discussions) aren't marked: they aren't choices.
+ * The discussion list's quiet marks beside a title (the row's badge slot, so a long title never hides them): a chosen
+ * LIVE timeline and Confidential. They say what a discussion is, never what it is doing: that is the square's alone,
+ * so Orchestrated has no mark here (the Info modal shows it). Intrinsic behaviours (the LIVE timeline of LIVE and
+ * Heartbeat discussions) aren't marked: they aren't choices.
  */
-export function DiscussionBehaviourMarks({ discussion, agentHasHeartbeat }: { discussion: DiscussionInfo; agentHasHeartbeat: boolean }) {
-  const { orchestration, liveTimeline, confidential } = behaviourMarks(discussion, agentHasHeartbeat)
-  if (!orchestration && !liveTimeline && !confidential) return null
+export function DiscussionBehaviourMarks({ discussion }: { discussion: DiscussionInfo }) {
+  const { liveTimeline, confidential } = behaviourMarks(discussion, false)
+  if (!liveTimeline && !confidential) return null
   return (
     <span data-slot="discussion-behaviour-marks" className="inline-flex shrink-0 items-center gap-1">
-      {orchestration && (
-        <i
-          role="img"
-          data-orchestration={orchestration}
-          aria-label={ORCHESTRATION_LABELS[orchestration]}
-          title={ORCHESTRATION_LABELS[orchestration]}
-          className={cn(BEHAVIOUR_ICONS.orchestrated, markClass, orchestration === "ongoing" ? ongoingMark : quietMark)}
-        />
-      )}
       {liveTimeline && (
         <i role="img" aria-label="LIVE timeline" title="LIVE timeline" className={cn(BEHAVIOUR_ICONS.liveTimeline, markClass, quietMark)} />
       )}
@@ -123,7 +114,7 @@ export function orchestrationStatusText(discussion: DiscussionInfo): string {
   return parts.join(" · ")
 }
 
-/** What an Orchestrated discussion is doing, in words; its row's icon carries the same colour as the list mark. */
+/** What an Orchestrated discussion is doing, in words, in the Info modal's Orchestrated row. */
 export function OrchestrationStatus({ discussion }: { discussion: DiscussionInfo }) {
   const text = orchestrationStatusText(discussion)
   return <span data-orchestration={orchestrationState(discussion)} className="block truncate" title={text}>{text}</span>

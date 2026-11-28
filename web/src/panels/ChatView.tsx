@@ -20,6 +20,8 @@ import { TransitioningAgentAvatar } from "../components/transitioning-agent-avat
 import { NovaStatusLine } from "../components/nova-status-line"
 import { DelegationsInfo, delegationActivityGroup } from "../components/delegation-activity"
 import { withWaitingActivity } from "../lib/waiting-activity"
+import { withOrchestrationActivity } from "../lib/orchestration-activity"
+import { discussionStateResolver } from "../lib/discussion-state"
 import { PERMISSION_NOTICE_SUMMARY } from "../lib/permission-notices"
 import { WorktreeChips } from "../components/discussion/worktree-chips"
 import { DiscussionBehaviourList, OrchestrationStatus, orchestrationAccent, type BehaviourItem } from "../components/discussion/discussion-behaviour"
@@ -783,7 +785,11 @@ export function ChatView({
     },
     agent: null,
     reply: (text) => { void handleSend(text) },
-  }), [discussions, grouping.view, handleSend, settings.groupDiscussions])
+    stateOf: discussionStateResolver({
+      delegationActivity, backgroundTasks: backgroundTasksByDiscussion, awaitingAnswer: awaitingAnswerByDiscussion,
+      summaryViews: disc.summaryViews, heartbeatAgents,
+    }),
+  }), [discussions, grouping.view, handleSend, settings.groupDiscussions, delegationActivity, backgroundTasksByDiscussion, awaitingAnswerByDiscussion, disc.summaryViews, heartbeatAgents])
 
   const handleSendInput = useCallback((input: ChatInputPart[], attachments: UploadedAttachment[], options?: SendOptions) => {
     if (!activeDiscussionId) return
@@ -1288,6 +1294,11 @@ export function ChatView({
   const effective = activeDiscussion ? effectiveBehaviours(activeDiscussion, agentHasHeartbeat) : null
   const summaryView = activeDiscussion && !activeDiscussion.confidential ? disc.summaryViews[activeDiscussion.id] : undefined
   const activeSummary = isStreaming ? null : currentDiscussionSummary(activeDiscussion, summaryView)
+  // The chip says what the row's square says, through the same function.
+  const activeState = activeDiscussion ? discussionStateResolver({
+    delegationActivity, backgroundTasks: backgroundTasksByDiscussion, summaryViews: disc.summaryViews, heartbeatAgents,
+    awaitingAnswer: { [activeDiscussion.id]: !!pendingQuestion || !!awaitingAnswerByDiscussion[activeDiscussion.id] },
+  })(activeDiscussion) : null
   const setSummaryOverride = async (enabled: boolean | null) => {
     if (!activeDiscussion || summaryPending) return
     setSummaryPending(true)
@@ -1629,7 +1640,9 @@ export function ChatView({
   // Delegations are host work in the chat's one activity row, after the
   // session, its agents and its background tasks.
   const delegationRowActivity = useMemo(() => delegationActivityGroup(activeDelegations), [activeDelegations])
-  const hostRowActivity = useMemo(() => withWaitingActivity(delegationRowActivity, pendingQuestion), [delegationRowActivity, pendingQuestion])
+  // An Orchestrated discussion says so last, in the same row: "Orchestrated · in progress" or "· paused until you write".
+  const hostRowActivity = useMemo(() => withOrchestrationActivity(withWaitingActivity(delegationRowActivity, pendingQuestion), activeDiscussion, agentHasHeartbeat),
+    [delegationRowActivity, pendingQuestion, activeDiscussion, agentHasHeartbeat])
   const handleStopBackgroundTask = useCallback((taskId: string) =>
     activeDiscussionId ? stopBackgroundTask(activeDiscussionId, taskId) : undefined,
   [activeDiscussionId, stopBackgroundTask])
@@ -2131,10 +2144,10 @@ export function ChatView({
                   </button>
                 </div>
               </div>
-            ) : activeSummary ? (
+            ) : activeSummary && activeState ? (
               <div className="shrink-0 px-4 pt-2" data-slot="discussion-status-bar">
                 <div className="mx-auto flex max-w-3xl">
-                  <DiscussionStatusChip key={activeDiscussion.id} summary={activeSummary} view={summaryView}
+                  <DiscussionStatusChip key={activeDiscussion.id} summary={activeSummary} state={activeState} view={summaryView}
                     titleOf={summaryDiscussionTitle} onOpenDiscussion={handleSelectDiscussion} />
                 </div>
               </div>

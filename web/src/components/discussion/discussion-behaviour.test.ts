@@ -43,31 +43,18 @@ async function render(build: (components: Record<string, any>, h: typeof import(
   }
 }
 
-test("an ongoing orchestration is a magenta heartbeat named ongoing", async () => {
-  const html = await render(({ DiscussionBehaviourMarks }, h) => h(DiscussionBehaviourMarks, { discussion: ongoing, agentHasHeartbeat: true }))
-  assert.match(html, /role="img"/)
-  assert.match(html, /data-orchestration="ongoing"/)
-  assert.match(html, /aria-label="Orchestrated · ongoing"/)
-  assert.match(html, /title="Orchestrated · ongoing"/)
-  assert.match(html, /class="[^"]*ph-heartbeat[^"]*text-domain-presence/)
-  assert.doesNotMatch(html, /text-text-muted/)
-  assert.doesNotMatch(html, /accent-red/)
-})
-
-test("a settled orchestration is a grey heartbeat, settled until you write", async () => {
-  const html = await render(({ DiscussionBehaviourMarks }, h) => h(DiscussionBehaviourMarks, { discussion: settled, agentHasHeartbeat: true }))
-  assert.match(html, /data-orchestration="settled"/)
-  assert.match(html, /aria-label="Orchestrated · settled until you write"/)
-  assert.match(html, /title="Orchestrated · settled until you write"/)
-  assert.match(html, /class="[^"]*ph-heartbeat[^"]*text-text-muted opacity-60/)
-  assert.doesNotMatch(html, /domain-presence/)
-  assert.doesNotMatch(html, /accent-red/)
-})
-
-test("an older server's state, with no state field, reads as ongoing", async () => {
-  const html = await render(({ DiscussionBehaviourMarks }, h) =>
-    h(DiscussionBehaviourMarks, { discussion: discussion({ orchestration: { dueAt: null, chain: 0 } }), agentHasHeartbeat: true }))
-  assert.match(html, /aria-label="Orchestrated · ongoing"/)
+test("the list marks carry no Orchestrated heart, ongoing or settled: the square alone says what it is doing", async () => {
+  for (const d of [ongoing, settled, discussion({ orchestration: { dueAt: null, chain: 0 } })]) {
+    const html = await render(({ DiscussionBehaviourMarks }, h) => h(DiscussionBehaviourMarks, { discussion: d }))
+    assert.equal(html, "")
+  }
+  // What a discussion is stays marked, quietly: a chosen LIVE timeline and Confidential.
+  const marked = await render(({ DiscussionBehaviourMarks }, h) =>
+    h(DiscussionBehaviourMarks, { discussion: { ...ongoing, liveTimeline: true, liveTimelineSource: "explicit", confidential: true } }))
+  assert.match(marked, /aria-label="LIVE timeline"/)
+  assert.match(marked, /aria-label="Confidential"/)
+  assert.doesNotMatch(marked, /ph-heartbeat|data-orchestration|domain-presence/)
+  assert.doesNotMatch(behaviourSource, /ORCHESTRATION_LABELS|ongoingMark/)
 })
 
 test("the Info modal's Orchestrated row says the same thing in words", async () => {
@@ -87,7 +74,7 @@ test("the Info modal's Orchestrated row says the same thing in words", async () 
   assert.doesNotMatch(words, /Heartbeat checks|animate-ping|accent-red/)
 })
 
-test("no red remains on the Orchestrated mark, its status or its Info row", () => {
+test("no red remains on the Orchestrated status or its Info row, which keeps its magenta and grey icon", () => {
   assert.doesNotMatch(behaviourSource, /accent-red|checks in soon|Heartbeat check due/)
   assert.match(behaviourSource, /export const ORCHESTRATION_ONGOING_COLOR = "var\(--color-domain-presence\)"/)
   assert.match(chatViewSource, /key: "orchestrated",[\s\S]{0,200}accent: orchestrationAccent\(activeDiscussion\)/)

@@ -1,7 +1,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import {
-  currentDiscussionSummary, summaryDetails, summaryPresentation, waitingDiscussionId,
+  currentDiscussionSummary, summaryDetails, summaryStatusLabels, waitingDiscussionId,
   type DiscussionSummary, type DiscussionSummaryView,
 } from "./discussion-summaries.ts"
 import type { DiscussionInfo } from "./types.ts"
@@ -19,20 +19,8 @@ const view = (s: DiscussionSummary | null, extra: Partial<DiscussionSummaryView>
   discussionId: "a", enabled: true, override: null, version: "x", stale: false, summary: s, ...extra,
 })
 
-test("only Needs you asks for attention; the others recede", () => {
-  const attention = Object.entries(summaryPresentation).filter(([, p]) => p.attention).map(([status]) => status)
-  assert.deepEqual(attention, ["needs_you"])
-  // Amber: not the brand (RedLeaf green in the shell), not magenta (an ongoing Orchestrated discussion).
-  assert.equal(summaryPresentation.needs_you.tone, "text-accent-gold")
-  assert.equal(summaryPresentation.needs_you.chip, "border-accent-gold-a30 bg-accent-gold/10 text-accent-gold font-semibold")
-  assert.equal(summaryPresentation.complete.tone, "text-accent-teal")
-  for (const status of ["waiting", "in_progress"] as const) assert.equal(summaryPresentation[status].tone, "text-text-muted")
-  assert.equal(summaryPresentation.unclear.tone, "text-text-disabled")
-  // Gold is Needs you's alone: waiting and the rest stay quiet.
-  for (const [status, p] of Object.entries(summaryPresentation))
-    if (status !== "needs_you") assert.ok(!`${p.tone} ${p.chip}`.includes("gold"), status)
-  for (const p of Object.values(summaryPresentation))
-    assert.ok(!/primary|domain-presence|magenta/.test(`${p.tone} ${p.chip}`), p.label)
+test("each summary status has its words; colour belongs to discussionState alone", () => {
+  assert.deepEqual(summaryStatusLabels, { needs_you: "Needs you", complete: "Complete", waiting: "Waiting", in_progress: "In progress", unclear: "Unclear" })
 })
 
 test("old records without waitingOn read as waiting on nothing", () => {
@@ -69,6 +57,11 @@ test("nothing is shown without a current summary", () => {
   const s = summary({ status: "needs_you", userAction: "Approve it" })
   assert.equal(currentDiscussionSummary(discussion, view(s)), s)
   assert.equal(currentDiscussionSummary({ ...discussion, status: "thinking" }, view(s)), null)
+  // A session parked by its idle timeout is stopped with the same session and activity: its summary still holds.
+  assert.equal(currentDiscussionSummary({ ...discussion, status: "stopped" }, view(s)), s)
+  for (const status of ["archiving", "archived"] as const) assert.equal(currentDiscussionSummary({ ...discussion, status }, view(s)), null)
+  assert.equal(currentDiscussionSummary({ ...discussion, confidential: true }, view(s)), null)
+  assert.equal(currentDiscussionSummary({ ...discussion, lastActivity: "2026-11-28T09:10:00Z" }, view(s)), null)
   assert.equal(currentDiscussionSummary(discussion, view(s, { stale: true })), null)
   assert.equal(currentDiscussionSummary({ ...discussion, sessionId: "other" }, view(s)), null)
   assert.equal(currentDiscussionSummary(discussion, view(null)), null)
