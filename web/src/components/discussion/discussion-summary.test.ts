@@ -76,9 +76,13 @@ test("the summary details: what you need to do, where, overview, what's next, up
     summary: needsYou, state: red, view: resolvedView, onOpenDiscussion: () => {},
   }))
   for (const text of ["What you need to do", "Approve the Sandbox launch", "Overview", "The eval is ready to launch in the Sandbox.",
-    "What’s next", "The eval runs once approved.", "Updated", "Orbit", "Summary: Needs you"])
+    "What’s next", "The eval runs once approved.", "Updated", "Orbit"])
     assert.ok(details.includes(text), text)
-  assert.match(details, /data-slot="discussion-summary-open-via"/)
+  // The action and where it lives, in one line: the waited-on discussion is the link.
+  assert.match(details, /What you need to do<\/h3><p class="font-medium text-contrast">Approve the Sandbox launch, in <button type="button" data-slot="discussion-summary-open-via"[^>]*>Orbit<\/button><\/p>/)
+  assert.doesNotMatch(details, /which this discussion is waiting on|Summary: /)
+  // The footer only dates it.
+  assert.match(details, /<p class="text-xs text-text-muted">Updated <time dateTime="2026-11-28T09:04:00Z">/)
   assert.match(details, /<time dateTime="2026-11-28T09:04:00Z">/)
   // The action block wears the state's red, never amber, the brand or magenta.
   assert.match(details, /data-slot="discussion-summary-action" class="rounded-lg border border-accent-red-a30 bg-accent-red-a10 /)
@@ -90,7 +94,7 @@ test("the summary details: what you need to do, where, overview, what's next, up
     summary: { ...needsYou, text: { ...needsYou.text, status: "in_progress", userAction: null, waitingOn: null } }, state: stoppedRed,
   }))
   assert.match(stopped, /What you need to do<\/h3><p class="font-medium text-contrast">Stopped before it finished: tell it to continue, or close it<\/p>/)
-  assert.ok(stopped.includes("Summary: In progress"))
+  assert.doesNotMatch(stopped, /Summary: |In progress/)
 
   const complete = await render(({ DiscussionSummaryDetails }, h) => h(DiscussionSummaryDetails, {
     summary: { ...needsYou, text: { ...needsYou.text, status: "complete", userAction: null, waitingOn: null } },
@@ -113,9 +117,12 @@ test("the Status details: under the row's colour, icon and heading, the words fi
     return group.items[0].renderDetails(() => {})
   })
   assert.match(html, /data-slot="discussion-state-details" data-state-colour="red"/)
-  assert.match(html, /<p data-slot="discussion-state-text" class="font-medium text-contrast">Approve the Sandbox launch, in Orbit<\/p>/)
+  // Said once: the action block carries the action and where; no leading words line, no state in the footer.
+  assert.doesNotMatch(html, /data-slot="discussion-state-text"|Summary: /)
+  assert.equal(html.match(/Approve the Sandbox launch/g)?.length, 1)
+  assert.match(html, /What you need to do<\/h3><p class="font-medium text-contrast">Approve the Sandbox launch, in <button[^>]*>Orbit<\/button><\/p>/)
   for (const text of ["What you need to do", "Approve the Sandbox launch", "Overview", "The eval is ready to launch in the Sandbox.",
-    "What’s next", "The eval runs once approved.", "Summary: Needs you", "Updated", "Orbit"])
+    "What’s next", "The eval runs once approved.", "Updated", "Orbit"])
     assert.ok(html.includes(text), text)
   assert.doesNotMatch(html, /Orchestrated|No summary yet|discussion-state-square|--morph-color/)
   assert.doesNotMatch(html, /accent-gold|amber|domain-presence|<i /)
@@ -143,7 +150,10 @@ test("orchestrated: the details carry its state and next Heartbeat check, then t
   assert.match(html, /data-slot="discussion-state-orchestration"/)
   assert.ok(html.includes("Ongoing · the Heartbeat keeps it moving · 2 steps since you last wrote"))
   assert.match(html, /Next Heartbeat check <time dateTime="2026-11-28T17:05:00.000Z">/)
-  for (const text of ["Paused until the launch plan lands.", "Launch plan needs budget figures", "Summary: Waiting"])
+  // No action block here, so the words lead; the footer only dates it.
+  assert.match(html, /<p data-slot="discussion-state-text" class="font-medium text-contrast">Waiting on Launch plan<\/p>/)
+  assert.doesNotMatch(html, /Summary: |What you need to do|id="summary-waiting-on"/)
+  for (const text of ["Paused until the launch plan lands.", "Launch plan needs budget figures", "Updated"])
     assert.ok(html.includes(text), text)
   assert.match(html, /data-slot="discussion-state-details" data-state-colour="magenta"/)
 })
@@ -164,6 +174,7 @@ test("without a summary, the details still say the state and what to do", async 
   const asked = discussionState({ discussion: discussionBase, awaitingAnswer: "question" })
   const html = await render(({ DiscussionStateDetails }, h) => h(DiscussionStateDetails, { discussion: discussionBase, state: asked, summary: null }))
   assert.match(html, /What you need to do<\/h3><p class="font-medium text-contrast">Answer the question, in this discussion<\/p>/)
+  assert.equal(html.match(/Answer the question/g)?.length, 1)
   assert.ok(html.includes("No summary yet."))
   const confidential = await render(({ DiscussionStateDetails }, h) => h(DiscussionStateDetails, {
     discussion: { ...discussionBase, confidential: true }, state: discussionState({ discussion: discussionBase }),

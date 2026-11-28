@@ -2,14 +2,13 @@ import type { ReactNode } from "react"
 import type { DiscussionInfo, OrchestrationState } from "../../lib/types"
 import {
   summaryDetails,
-  type DiscussionSummary, type DiscussionSummaryView,
+  type DiscussionSummary, type DiscussionSummaryView, type SummaryDetails,
 } from "../../lib/discussion-summaries"
 import type { DiscussionState } from "../../lib/discussion-state"
 import { orchestrationStatusText } from "../../lib/discussion-behaviours"
 
-/** Red without a summarised action (stopped before it finished, or a pending answer): its words say what to do. */
-function stateAction(state: DiscussionState) {
-  return state.kind === "needs_you" ? state.words : null
+function capitalise(text: string) {
+  return text ? text[0].toUpperCase() + text.slice(1) : text
 }
 
 function formatUpdated(iso: string) {
@@ -26,30 +25,31 @@ function formatCheck(iso: string) {
   return Number.isNaN(at.getTime()) ? null : at.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })
 }
 
-/** What the reader has to do, and in which discussion when it is another one this one waits on. */
-function ActionSection({ action, actionIn, onOpenDiscussion }: {
-  action: string
-  actionIn?: { discussionId: string; title: string } | null
+/**
+ * What the reader has to do, and where, said once: the state's own words ("Approve the Sandbox launch, in this
+ * discussion"), or, when the action lives in the discussion this one waits on, the action and a link to that one.
+ */
+function ActionSection({ state, details, onOpenDiscussion }: {
+  state: DiscussionState
+  details?: SummaryDetails | null
   onOpenDiscussion?: (discussionId: string) => void
 }) {
+  const actionIn = details?.userAction ? details.actionIn : null
+  const where = actionIn && (onOpenDiscussion ? (
+    <button type="button" data-slot="discussion-summary-open-via"
+      onClick={() => onOpenDiscussion(actionIn.discussionId)}
+      className="underline underline-offset-2 hover:text-accent-red focus-visible:outline-2 focus-visible:outline-primary rounded-sm">
+      {actionIn.title}
+    </button>
+  ) : actionIn.title)
   return (
     <section aria-labelledby="summary-action" data-slot="discussion-summary-action"
       className="rounded-lg border border-accent-red-a30 bg-accent-red-a10 px-3 py-2.5">
       <h3 id="summary-action" className="mb-1 text-xs font-semibold text-accent-red">What you need to do</h3>
-      <p className="font-medium text-contrast">{action}</p>
-      {actionIn && (
-        <p className="mt-1.5 text-xs text-text-muted">
-          In{" "}
-          {onOpenDiscussion ? (
-            <button type="button" data-slot="discussion-summary-open-via"
-              onClick={() => onOpenDiscussion(actionIn.discussionId)}
-              className="font-medium text-contrast underline underline-offset-2 hover:text-accent-red focus-visible:outline-2 focus-visible:outline-primary rounded-sm">
-              {actionIn.title}
-            </button>
-          ) : <span className="font-medium text-contrast">{actionIn.title}</span>}
-          , which this discussion is waiting on.
-        </p>
-      )}
+      <p className="font-medium text-contrast">
+        {actionIn ? <>{capitalise(details!.userAction!.trim())}, in {where}</>
+          : state.kind === "needs_you" ? state.words : capitalise(details!.userAction!.trim())}
+      </p>
     </section>
   )
 }
@@ -64,15 +64,15 @@ export function DiscussionSummaryDetails({ summary, state, view, titleOf, onOpen
   onOpenDiscussion?: (discussionId: string) => void
 }) {
   const details = summaryDetails(summary, view, titleOf)
-  const action = details.userAction ?? stateAction(state)
   return (
     <div data-slot="discussion-summary-details" className="flex flex-col gap-4 text-sm">
-      {action && <ActionSection action={action} actionIn={details.actionIn} onOpenDiscussion={onOpenDiscussion} />}
+      {(state.kind === "needs_you" || details.userAction) && <ActionSection state={state} details={details} onOpenDiscussion={onOpenDiscussion} />}
       <section aria-labelledby="summary-overview">
         <h3 id="summary-overview" className="mb-1 text-xs font-medium text-text-muted">Overview</h3>
         <p className="text-contrast">{details.overview}</p>
       </section>
-      {details.waitingOnLabel && (
+      {/* An orchestration's words already name what it waits on. */}
+      {details.waitingOnLabel && state.kind !== "orchestrated" && (
         <section aria-labelledby="summary-waiting-on">
           <h3 id="summary-waiting-on" className="mb-1 text-xs font-medium text-text-muted">Waiting on</h3>
           <p className="text-contrast">{details.waitingOnLabel}</p>
@@ -82,8 +82,9 @@ export function DiscussionSummaryDetails({ summary, state, view, titleOf, onOpen
         <h3 id="summary-next" className="mb-1 text-xs font-medium text-text-muted">What’s next</h3>
         <p className="text-contrast">{details.nextStep ?? "Not confirmed yet."}</p>
       </section>
+      {/* The state is said above; the footer only dates it. */}
       <p className="text-xs text-text-muted">
-        Summary: {details.statusLabel} · Updated <time dateTime={details.updatedAt}>{formatUpdated(details.updatedAt)}</time>
+        Updated <time dateTime={details.updatedAt}>{formatUpdated(details.updatedAt)}</time>
       </p>
     </div>
   )
@@ -109,11 +110,12 @@ export function DiscussionStateDetails({ discussion, state, orchestration, summa
 }) {
   const dueAt = orchestration === "ongoing" ? discussion.orchestration?.dueAt ?? null : null
   const check = dueAt ? formatCheck(dueAt) : null
-  const action = summary ? null : stateAction(state)
+  // With something to do, the action block says it, with where; otherwise the state's words lead.
+  const acts = state.kind === "needs_you"
   return (
     <div data-slot="discussion-state-details" data-state-colour={state.colour} className="flex flex-col gap-4 text-sm">
       {/* The dialog's header wears the state's square, icon and heading; the words come first below it. */}
-      <p data-slot="discussion-state-text" className="font-medium text-contrast">{state.words}</p>
+      {!acts && <p data-slot="discussion-state-text" className="font-medium text-contrast">{state.words}</p>}
       {orchestration && (
         <section aria-labelledby="state-orchestration" data-slot="discussion-state-orchestration">
           <h3 id="state-orchestration" className="mb-1 text-xs font-medium text-text-muted">Heartbeat</h3>
@@ -128,7 +130,7 @@ export function DiscussionStateDetails({ discussion, state, orchestration, summa
         <DiscussionSummaryDetails summary={summary} state={state} view={view} titleOf={titleOf} onOpenDiscussion={onOpenDiscussion} />
       ) : (
         <>
-          {action && <ActionSection action={action} />}
+          {acts && <ActionSection state={state} />}
           <p className="text-xs text-text-muted">
             {discussion.confidential ? "Confidential discussions are not summarised." : "No summary yet."}
           </p>
