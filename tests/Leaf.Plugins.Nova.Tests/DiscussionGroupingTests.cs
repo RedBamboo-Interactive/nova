@@ -89,17 +89,41 @@ public sealed class DiscussionGroupingTests
     }
 
     [Fact]
-    public void Redundant_project_prefixes_are_removed_and_labels_can_improve_without_regrouping()
+    public void Redundant_project_prefixes_are_removed()
     {
         var first = DiscussionGroupingPolicy.Parse(Output.Replace("Inventory", "Lands of Lore: Inventory"), Inputs, null, Now);
         Assert.Equal("Inventory", first.Assignments.Single(a => a.DiscussionId == "a").Label);
-        var next = DiscussionGroupingPolicy.Parse(Output.Replace("Inventory", "HUD and inventory"), Inputs, first, Now);
-        Assert.Equal("HUD and inventory", next.Assignments.Single(a => a.DiscussionId == "a").Label);
-        Assert.All(next.Assignments, a => Assert.Equal("Lands of Lore", a.Group));
         var exact = DiscussionGroupingPolicy.Parse(Output.Replace("Inventory", "Lands of Lore"), Inputs, null, Now);
         Assert.Equal("Lands of Lore", exact.Assignments.Single(a => a.DiscussionId == "a").Label);
         var prefixWord = DiscussionGroupingPolicy.Parse(Output.Replace("Inventory", "Lands of Lorekeepers"), Inputs, null, Now);
         Assert.Equal("Lands of Lorekeepers", prefixWord.Assignments.Single(a => a.DiscussionId == "a").Label);
+    }
+
+    [Fact]
+    public void A_label_is_kept_while_its_canonical_title_is_unchanged()
+    {
+        var first = DiscussionGroupingPolicy.Parse(Output, Inputs, null, Now);
+        var reworded = DiscussionGroupingPolicy.Parse(Output.Replace("Inventory", "HUD and inventory").Replace("Icons", "Icon set"), Inputs, first, Now);
+        Assert.Equal("Inventory", reworded.Assignments.Single(a => a.DiscussionId == "a").Label);
+        Assert.Equal("Icons", reworded.Assignments.Single(a => a.DiscussionId == "b").Label);
+        Assert.All(reworded.Assignments, a => Assert.Equal("Lands of Lore", a.Group));
+
+        // A real title change frees the row for a new name; its neighbour keeps its own.
+        var renamed = new GroupingInput[] { Inputs[0] with { Title = "Lands of Lore HUD" }, Inputs[1] };
+        var relabelled = DiscussionGroupingPolicy.Parse(Output.Replace("Inventory", "HUD").Replace("Icons", "Icon set"), renamed, reworded, Now);
+        Assert.Equal("HUD", relabelled.Assignments.Single(a => a.DiscussionId == "a").Label);
+        Assert.Equal("Icons", relabelled.Assignments.Single(a => a.DiscussionId == "b").Label);
+    }
+
+    [Fact]
+    public void A_pinned_loose_label_is_compacted_when_the_row_joins_a_group()
+    {
+        var loose = DiscussionGroupingPolicy.Parse(Output.Replace("\"group\":\"Lands of Lore\",\"label\":\"Inventory\"", "\"group\":\"\",\"label\":\"Lands of Lore inventory\""), Inputs, null, Now);
+        Assert.Null(loose.Assignments.Single(a => a.DiscussionId == "a").Group);
+        var placed = DiscussionGroupingPolicy.Parse(Output.Replace("Inventory", "Inventory screens"), Inputs, loose, Now);
+        var row = placed.Assignments.Single(a => a.DiscussionId == "a");
+        Assert.Equal("Lands of Lore", row.Group);
+        Assert.Equal("inventory", row.Label);
     }
 
     [Fact]
@@ -430,6 +454,24 @@ public sealed class DiscussionGroupingTests
         Assert.NotEqual(refreshed.Fingerprint, refreshed.SourceFingerprint);
         Assert.Equal(["a", "b"], refreshed.Assignments.Select(a => a.DiscussionId).Order().ToArray());
         Assert.All(refreshed.Assignments, a => Assert.Equal("Lands of Lore", a.Group));
+    }
+
+    [Fact]
+    public async Task A_new_message_refreshes_placement_without_rewording_existing_labels()
+    {
+        var world = new World();
+        await world.Refresh();
+        world.AddMessage("a", "Another turn");
+        world.Gateway.Output = Output.Replace("Inventory", "Inventory screen work").Replace("Icons", "Icon pass");
+
+        var cached = await world.Read();
+        Assert.NotEqual(cached.Fingerprint, cached.SourceFingerprint);
+        var refreshed = await world.Refresh();
+
+        Assert.Equal(2, world.Records.Rows.Count);
+        Assert.Equal("Inventory", refreshed.Assignments.Single(a => a.DiscussionId == "a").Label);
+        Assert.Equal("Icons", refreshed.Assignments.Single(a => a.DiscussionId == "b").Label);
+        Assert.Equal(refreshed.Fingerprint, refreshed.SourceFingerprint);
     }
 
     [Fact]

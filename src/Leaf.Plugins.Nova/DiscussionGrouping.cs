@@ -238,6 +238,9 @@ public static class DiscussionGroupingPolicy
                 assignments[index] = assignment with
                 {
                     Group = old.Group ?? assignment.Group,
+                    // A row is named once per canonical title. Later passes, including those triggered by
+                    // new messages, only place loose rows; rewording an unchanged title made the list flicker.
+                    Label = old.Label,
                     ThumbnailTarget = reviewed.Contains(old.DiscussionId) ? assignment.ThumbnailTarget : old.ThumbnailTarget,
                 };
             }
