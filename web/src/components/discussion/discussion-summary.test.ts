@@ -3,6 +3,8 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import type { DiscussionSummary, DiscussionSummaryView } from "../../lib/discussion-summaries.ts"
+import { discussionState } from "../../lib/discussion-state.ts"
+import type { DiscussionDelegationActivity, DiscussionInfo } from "../../lib/types.ts"
 
 const sidebarSource = readFileSync(new URL("./discussion-sidebar.tsx", import.meta.url), "utf8")
 const summarySource = readFileSync(new URL("./discussion-summary.tsx", import.meta.url), "utf8")
@@ -46,13 +48,14 @@ async function render(build: (components: Record<string, any>, h: typeof import(
   }
 }
 
-const red = { colour: "red", moving: false, label: "Needs you: approve the Sandbox launch", word: "Needs you" } as const
-const stoppedRed = { colour: "red", moving: false, label: "Needs you: stopped before it finished: tell it to continue, or close it", word: "Needs you" } as const
-
 const discussionBase = {
   id: "a", entityId: "a", title: "Orbit", titleSource: null, sessionId: "s-a", status: "idle", type: "chat",
   createdAt: "", lastActivity: "2026-11-28T09:00:00Z", messageCount: 1, lastReadAt: null, conversationRevision: 1, readConversationRevision: 1, agentId: "nova",
-}
+} satisfies DiscussionInfo
+
+// The states the list and the row decide, through the one function.
+const red = discussionState({ discussion: discussionBase, summaryView: resolvedView })
+const stoppedRed = discussionState({ discussion: discussionBase, summaryView: { ...resolvedView, via: null, summary: { ...needsYou, text: { ...needsYou.text, status: "in_progress", userAction: null, waitingOn: null } } } })
 
 test("the list row no longer carries a summary glyph: the square is its only state signal", () => {
   assert.doesNotMatch(summarySource, /SummaryStatusIcon|discussion-summary-status/)
@@ -82,7 +85,7 @@ test("the summary details: what you need to do, where, overview, what's next, up
   assert.match(details, /class="mb-1 text-xs font-semibold text-accent-red">What you need to do/)
   assert.doesNotMatch(details, /text-primary|primary-a|domain-presence|accent-gold|amber/)
 
-  // Stopped before it finished: no summarised action, so the state says what to do.
+  // Stopped before it finished: no summarised action, so the state's words say what to do.
   const stopped = await render(({ DiscussionSummaryDetails }, h) => h(DiscussionSummaryDetails, {
     summary: { ...needsYou, text: { ...needsYou.text, status: "in_progress", userAction: null, waitingOn: null } }, state: stoppedRed,
   }))
@@ -91,50 +94,52 @@ test("the summary details: what you need to do, where, overview, what's next, up
 
   const complete = await render(({ DiscussionSummaryDetails }, h) => h(DiscussionSummaryDetails, {
     summary: { ...needsYou, text: { ...needsYou.text, status: "complete", userAction: null, waitingOn: null } },
-    state: { colour: "teal", moving: false, label: "Done · idle", word: "Done" },
+    state: discussionState({ discussion: discussionBase }),
   }))
   assert.doesNotMatch(complete, /What you need to do/)
 })
 
-test("the state square's details render the summary, through the row's own item", async () => {
-  // Composed as ChatView composes it: the row's item renders DiscussionStateDetails with the words it was given.
+test("the Status details: under the row's colour, icon and heading, the words first, then the summary", async () => {
+  // Composed as ChatView composes it: the row's item renders DiscussionStateDetails.
   const html = await render(({ withDiscussionStateActivity, DiscussionStateDetails }, h) => {
     const group = withDiscussionStateActivity(null, {
-      discussion: discussionBase, state: red, agentHasHeartbeat: false, summary: needsYou,
-      renderDetails: (close: () => void, words: unknown) => h(DiscussionStateDetails,
-        { discussion: discussionBase, state: red, words, summary: needsYou, view: resolvedView, onOpenDiscussion: () => close() }),
+      discussion: discussionBase, state: red, summary: needsYou,
+      renderDetails: (close: () => void) => h(DiscussionStateDetails,
+        { discussion: discussionBase, state: red, summary: needsYou, view: resolvedView, onOpenDiscussion: () => close() }),
     })
-    assert.equal(group.items[0].title, "Status")
+    // The dialog's header: the same square colour, icon and the state's heading.
+    assert.deepEqual([group.items[0].color, group.items[0].icon, group.items[0].title], ["var(--color-accent-red)", "ph-bold ph-hand-palm", "Needs you"])
+    assert.equal(group.icon, group.items[0].icon)
     return group.items[0].renderDetails(() => {})
   })
   assert.match(html, /data-slot="discussion-state-details" data-state-colour="red"/)
-  // The row's dialog draws the square beside "Status"; the body says the state, once.
-  assert.match(html, /<p data-slot="discussion-state-text" class="font-medium text-contrast">Needs you: approve the Sandbox launch<\/p>/)
-  assert.doesNotMatch(html, /discussion-state-square|--morph-color/)
+  assert.match(html, /<p data-slot="discussion-state-text" class="font-medium text-contrast">Approve the Sandbox launch, in Orbit<\/p>/)
   for (const text of ["What you need to do", "Approve the Sandbox launch", "Overview", "The eval is ready to launch in the Sandbox.",
     "What’s next", "The eval runs once approved.", "Summary: Needs you", "Updated", "Orbit"])
     assert.ok(html.includes(text), text)
-  assert.doesNotMatch(html, /Orchestrated|No summary yet/)
+  assert.doesNotMatch(html, /Orchestrated|No summary yet|discussion-state-square|--morph-color/)
   assert.doesNotMatch(html, /accent-gold|amber|domain-presence|<i /)
 })
 
 test("orchestrated: the details carry its state and next Heartbeat check, then the Heartbeat's decision", async () => {
   const dueAt = "2026-11-28T17:05:00.000Z"
-  const orchestrated = { ...discussionBase, orchestrated: true, orchestration: { state: "ongoing", dueAt, chain: 2 } }
+  const orchestrated = { ...discussionBase, orchestrated: true, orchestration: { state: "ongoing" as const, dueAt, chain: 2 } }
   const decision: DiscussionSummary = {
     ...needsYou, source: "agent",
     text: { status: "waiting", label: "Waits on the launch", overview: "Paused until the launch plan lands.", nextStep: "Launch plan needs budget figures", userAction: null, waitingOn: "discussion:launch" },
   }
-  const magenta = { colour: "magenta", moving: true, label: "Orchestrated · in progress", word: "In progress" } as const
+  const magenta = discussionState({ discussion: orchestrated, agentHasHeartbeat: true, titleOf: () => "Launch plan",
+    summaryView: { ...resolvedView, via: null, summary: decision } })
   const html = await render(({ withDiscussionStateActivity, DiscussionStateDetails }, h) => {
     const group = withDiscussionStateActivity(null, {
-      discussion: orchestrated, state: magenta, agentHasHeartbeat: true, summary: decision, titleOf: () => "Launch plan",
-      renderDetails: (_close: () => void, words: unknown) => h(DiscussionStateDetails, { discussion: orchestrated, state: magenta, words, summary: decision, titleOf: () => "Launch plan" }),
+      discussion: orchestrated, state: magenta, summary: decision,
+      renderDetails: () => h(DiscussionStateDetails, { discussion: orchestrated, state: magenta, orchestration: "ongoing", summary: decision, titleOf: () => "Launch plan" }),
     })
-    assert.equal(group.label, "In progress · Orchestrated · waiting on Launch plan")
+    assert.equal(group.label, "Waiting on Launch plan")
+    assert.deepEqual([group.icon, group.items[0].icon, group.items[0].title], ["ph-bold ph-heartbeat", "ph-bold ph-heartbeat", "Orchestrated"])
     return group.items[0].renderDetails(() => {})
   })
-  assert.ok(html.includes(">In progress · Orchestrated · waiting on Launch plan</p>"))
+  assert.ok(html.includes(">Waiting on Launch plan</p>"))
   assert.match(html, /data-slot="discussion-state-orchestration"/)
   assert.ok(html.includes("Ongoing · the Heartbeat keeps it moving · 2 steps since you last wrote"))
   assert.match(html, /Next Heartbeat check <time dateTime="2026-11-28T17:05:00.000Z">/)
@@ -143,15 +148,25 @@ test("orchestrated: the details carry its state and next Heartbeat check, then t
   assert.match(html, /data-slot="discussion-state-details" data-state-colour="magenta"/)
 })
 
+test("delegated: the details carry what the one square stands for", async () => {
+  const delegations: DiscussionDelegationActivity = {
+    ongoingCount: 1, available: true, unknownCount: 0, linkedSessionIds: ["c1"],
+    sessions: [{ sessionId: "c1", title: "Fix the flaky upload test", repositoryId: null, repository: null, status: "running", available: true }],
+  }
+  const state = discussionState({ discussion: discussionBase, delegations })
+  const html = await render(({ DiscussionStateDetails }, h) =>
+    h(DiscussionStateDetails, { discussion: discussionBase, state, summary: null }, h("section", { "data-slot": "delegations-info" }, "Fix the flaky upload test")))
+  assert.ok(html.includes(">1 delegation running…</p>"))
+  assert.match(html, /<section data-slot="delegations-info">Fix the flaky upload test<\/section>/)
+})
+
 test("without a summary, the details still say the state and what to do", async () => {
-  const asked = { colour: "red", moving: false, label: "Needs you: waiting for your answer", word: "Needs you" } as const
-  const words = { label: asked.label, text: asked.label, detail: null, orchestration: null }
-  const html = await render(({ DiscussionStateDetails }, h) => h(DiscussionStateDetails, { discussion: discussionBase, state: asked, words, summary: null }))
-  assert.match(html, /What you need to do<\/h3><p class="font-medium text-contrast">Waiting for your answer<\/p>/)
+  const asked = discussionState({ discussion: discussionBase, awaitingAnswer: "question" })
+  const html = await render(({ DiscussionStateDetails }, h) => h(DiscussionStateDetails, { discussion: discussionBase, state: asked, summary: null }))
+  assert.match(html, /What you need to do<\/h3><p class="font-medium text-contrast">Answer the question, in this discussion<\/p>/)
   assert.ok(html.includes("No summary yet."))
-  const idle = { colour: "teal", moving: false, label: "Idle", word: "Idle" } as const
   const confidential = await render(({ DiscussionStateDetails }, h) => h(DiscussionStateDetails, {
-    discussion: { ...discussionBase, confidential: true }, state: idle, words: { label: "Idle", text: "Idle", detail: null, orchestration: null },
+    discussion: { ...discussionBase, confidential: true }, state: discussionState({ discussion: discussionBase }),
   }))
   assert.ok(confidential.includes("Confidential discussions are not summarised."))
   assert.doesNotMatch(confidential, /What you need to do/)

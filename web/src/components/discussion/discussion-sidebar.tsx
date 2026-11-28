@@ -15,7 +15,7 @@ import { LiveQuotaBorder } from "./live-quota-ring"
 import { DiscussionThumbnail } from "./discussion-thumbnail"
 import { discussionLabel, discussionSections, groupingIcon, sidebarDiscussionTitle, type DiscussionGroupingSort, type DiscussionGroupingView } from "../../lib/discussion-grouping"
 import { formatOwningApp } from "../../lib/discussion-owner"
-import { createDiscussionTitleResolver } from "../../lib/discussion-display-title"
+import { createDiscussionTitleResolver, discussionTitleLookup } from "../../lib/discussion-display-title"
 import type { DiscussionSummaryView } from "../../lib/discussion-summaries"
 import { STATE_COLOURS, discussionStateResolver, strongestState, type DiscussionState } from "../../lib/discussion-state"
 
@@ -121,8 +121,9 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
   }, [discussions])
   const titleOf = useMemo(() => createDiscussionTitleResolver(discussions), [discussions])
   // Every row, chat or LIVE, and every collapsed group reads its state here and nowhere else.
-  const stateOf = useMemo(() => discussionStateResolver({ delegationActivity, backgroundTasks, awaitingAnswer, summaryViews, heartbeatAgents }),
-    [delegationActivity, backgroundTasks, awaitingAnswer, summaryViews, heartbeatAgents])
+  const stateOf = useMemo(() => discussionStateResolver({ delegationActivity, backgroundTasks, awaitingAnswer, summaryViews, heartbeatAgents,
+    titleOf: discussionTitleLookup(discussions) }),
+  [delegationActivity, backgroundTasks, awaitingAnswer, summaryViews, heartbeatAgents, discussions])
   const sections = useMemo(() => discussionSections(chat, grouping, groupSort), [chat, grouping, groupSort])
   const groupNames = useMemo(() => sections.flatMap(section => section.name === null ? [] : [section.name]), [sections])
   const draggedGroup = useRef<string | null>(null)

@@ -29,6 +29,15 @@ const LIVE_LABEL = "Live"
  * named on read. The server's DiscussionDisplayTitle applies the same rule
  * with ISO dates in UTC for Agent-facing text.
  */
+/** A discussion's display title by id, among the loaded discussions; null when it isn't one of them. */
+export function discussionTitleLookup(discussions: readonly DisplayTitleSubject[]): (discussionId: string) => string | null {
+  const titleOf = createDiscussionTitleResolver(discussions)
+  return id => {
+    const discussion = discussions.find(candidate => candidate.id === id)
+    return discussion ? titleOf(discussion) : null
+  }
+}
+
 export function createDiscussionTitleResolver(
   peers: readonly DisplayTitleSubject[],
   options: DisplayTitleOptions = {},

@@ -25,7 +25,7 @@ import { discussionStateResolver } from "../lib/discussion-state"
 import { PERMISSION_NOTICE_SUMMARY } from "../lib/permission-notices"
 import { WorktreeChips } from "../components/discussion/worktree-chips"
 import { DiscussionBehaviourList, OrchestrationStatus, orchestrationAccent, type BehaviourItem } from "../components/discussion/discussion-behaviour"
-import { BEHAVIOUR_ICONS, agentsWithHeartbeat, effectiveBehaviours, hasIntrinsicBehaviours } from "../lib/discussion-behaviours"
+import { BEHAVIOUR_ICONS, agentsWithHeartbeat, behaviourMarks, effectiveBehaviours, hasIntrinsicBehaviours } from "../lib/discussion-behaviours"
 import { AttachSkillDialog, SkillChips } from "../components/discussion/skill-chips"
 import { ReactionPills, AddReactionButton, useReactionEmoji } from "../components/discussion/reactions"
 import { reactionMenuEntries } from "../components/discussion/reaction-actions"
@@ -48,7 +48,7 @@ import { getSettings, setSettings } from "../lib/settings-store"
 import { api, novaExecution } from "../lib/api"
 import { findCurrentLive, findLiveHeartbeatPair } from "../lib/live-heartbeat"
 import { getAdjacentSidebarDiscussion, getSidebarDiscussionOrder } from "../lib/discussion-navigation"
-import { createDiscussionTitleResolver } from "../lib/discussion-display-title"
+import { createDiscussionTitleResolver, discussionTitleLookup } from "../lib/discussion-display-title"
 import {
   FLOATING_NOVA_NAVIGATION_EVENT,
   FLOATING_NOVA_SHORTCUT_LIST,
@@ -786,7 +786,7 @@ export function ChatView({
     reply: (text) => { void handleSend(text) },
     stateOf: discussionStateResolver({
       delegationActivity, backgroundTasks: backgroundTasksByDiscussion, awaitingAnswer: awaitingAnswerByDiscussion,
-      summaryViews: disc.summaryViews, heartbeatAgents,
+      summaryViews: disc.summaryViews, heartbeatAgents, titleOf: discussionTitleLookup(discussions),
     }),
   }), [discussions, grouping.view, handleSend, settings.groupDiscussions, delegationActivity, backgroundTasksByDiscussion, awaitingAnswerByDiscussion, disc.summaryViews, heartbeatAgents])
 
@@ -1294,9 +1294,12 @@ export function ChatView({
   const summaryView = activeDiscussion && !activeDiscussion.confidential ? disc.summaryViews[activeDiscussion.id] : undefined
   const activeSummary = isStreaming ? null : currentDiscussionSummary(activeDiscussion, summaryView)
   // The activity row's state square says what the list row's square says, through the same function.
+  // An Orchestrated discussion waiting on another names it, from the Heartbeat's decision (the current summary).
+  const discussionTitle = useMemo(() => discussionTitleLookup(discussions), [discussions])
   const activeState = activeDiscussion ? discussionStateResolver({
-    delegationActivity, backgroundTasks: backgroundTasksByDiscussion, summaryViews: disc.summaryViews, heartbeatAgents,
-    awaitingAnswer: { [activeDiscussion.id]: !!pendingQuestion || !!awaitingAnswerByDiscussion[activeDiscussion.id] },
+    delegationActivity, backgroundTasks: backgroundTasksByDiscussion, summaryViews: disc.summaryViews, heartbeatAgents, titleOf: discussionTitle,
+    awaitingAnswer: { [activeDiscussion.id]: pendingQuestion ? (pendingQuestion.kind === "permission" ? "permission" : "question")
+      : awaitingAnswerByDiscussion[activeDiscussion.id] },
   })(activeDiscussion) : null
   const behaviours: BehaviourItem[] = !activeDiscussion || !effective ? [] : [
     ...(hasIntrinsicBehaviours(activeDiscussion) ? [] : [{
@@ -1609,11 +1612,6 @@ export function ChatView({
   // Delegations are host work in the chat's one activity row, after the
   // session, its agents and its background tasks.
   const delegationRowActivity = useMemo(() => delegationActivityGroup(activeDelegations), [activeDelegations])
-  // An Orchestrated discussion waiting on another names it, from the Heartbeat's decision (the current summary).
-  const discussionTitle = useCallback((id: string) => {
-    const waitedOn = discussions.find(candidate => candidate.id === id)
-    return waitedOn ? createDiscussionTitleResolver(discussions)(waitedOn) : null
-  }, [discussions])
   const handleStopBackgroundTask = useCallback((taskId: string) =>
     activeDiscussionId ? stopBackgroundTask(activeDiscussionId, taskId) : undefined,
   [activeDiscussionId, stopBackgroundTask])
@@ -1665,17 +1663,19 @@ export function ChatView({
     }
   }, [archivedDiscussions, discussions])
   const summaryDiscussionTitle = useCallback((id: string) => resolveNoteDiscussion(id)?.title ?? null, [resolveNoteDiscussion])
-  // The discussion's state leads the chat's one activity row, as the list row's square: its words are the row's text
-  // when nothing above it has words, and the square and the text open its Status details (the summary, the
-  // orchestration). The waiting entry and the delegations follow it, as separate work.
+  // The discussion's state is the chat's one activity row when it has something to say: [its square][its icon][its
+  // words], the same triplet as its list square's colour and tooltip and as its Status dialog. The square and the
+  // words open those details. Otherwise the row is the session's, or its pending question and delegations.
+  const activeOrchestration = activeDiscussion ? behaviourMarks(activeDiscussion, agentHasHeartbeat).orchestration : null
   const hostRowActivity = useMemo(() => withDiscussionStateActivity(withWaitingActivity(delegationRowActivity, pendingQuestion), {
-    discussion: activeDiscussion, state: activeState, agentHasHeartbeat, summary: activeSummary, titleOf: discussionTitle,
-    sessionWorking: isStreaming,
-    renderDetails: (close, words) => activeDiscussion && activeState && (
-      <DiscussionStateDetails discussion={activeDiscussion} state={activeState} words={words} summary={activeSummary} view={summaryView}
-        titleOf={summaryDiscussionTitle} onOpenDiscussion={id => { close(); handleSelectDiscussion(id) }} />
+    discussion: activeDiscussion, state: activeState, summary: activeSummary, sessionWorking: isStreaming,
+    renderDetails: close => activeDiscussion && activeState && (
+      <DiscussionStateDetails discussion={activeDiscussion} state={activeState} orchestration={activeOrchestration}
+        summary={activeSummary} view={summaryView} titleOf={summaryDiscussionTitle} onOpenDiscussion={id => { close(); handleSelectDiscussion(id) }}>
+        {activeDelegations && (activeDelegations.ongoingCount > 0 || activeDelegations.unknownCount > 0) && <DelegationsInfo activity={activeDelegations} />}
+      </DiscussionStateDetails>
     ),
-  }), [delegationRowActivity, pendingQuestion, activeDiscussion, activeState, agentHasHeartbeat, activeSummary, discussionTitle, isStreaming, summaryView, summaryDiscussionTitle, handleSelectDiscussion])
+  }), [delegationRowActivity, pendingQuestion, activeDiscussion, activeState, activeOrchestration, activeDelegations, activeSummary, isStreaming, summaryView, summaryDiscussionTitle, handleSelectDiscussion])
 
   // A note held for the session's next turn is in the discussion but not in the conversation yet.
   const resolveHeldEvent = useCallback<ResolveEventQueueStatus>(part => {

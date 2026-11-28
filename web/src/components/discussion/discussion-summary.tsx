@@ -1,19 +1,15 @@
-import type { DiscussionInfo } from "../../lib/types"
+import type { ReactNode } from "react"
+import type { DiscussionInfo, OrchestrationState } from "../../lib/types"
 import {
   summaryDetails,
   type DiscussionSummary, type DiscussionSummaryView,
 } from "../../lib/discussion-summaries"
 import type { DiscussionState } from "../../lib/discussion-state"
 import { orchestrationStatusText } from "../../lib/discussion-behaviours"
-import type { DiscussionStateWords } from "../../lib/discussion-state-activity"
 
-function capitalise(text: string) {
-  return text ? text[0].toUpperCase() + text.slice(1) : text
-}
-
-/** Red without a summarised action (stopped before it finished, or a pending answer): the state says what to do. */
+/** Red without a summarised action (stopped before it finished, or a pending answer): its words say what to do. */
 function stateAction(state: DiscussionState) {
-  return state.colour === "red" ? capitalise(state.label.replace(/^Needs you: /, "")) : null
+  return state.kind === "needs_you" ? state.words : null
 }
 
 function formatUpdated(iso: string) {
@@ -94,35 +90,40 @@ export function DiscussionSummaryDetails({ summary, state, view, titleOf, onOpen
 }
 
 /**
- * The activity row's Status details, opened from its state square or its text: the state in words, the orchestration
- * when there is one (its state and the next Heartbeat check), then the summary: what you need to do, where, the
- * overview, what's next and when it was updated.
+ * The activity row's Status details, opened from its state square or its text, under the row's colour, icon and
+ * heading: the state's words, the orchestration when there is one (its state and the next Heartbeat check), the
+ * delegations the state stands for, then the summary: what you need to do, where, the overview, what's next and when
+ * it was updated.
  */
-export function DiscussionStateDetails({ discussion, state, words, summary, view, titleOf, onOpenDiscussion }: {
+export function DiscussionStateDetails({ discussion, state, orchestration, summary, view, titleOf, onOpenDiscussion, children }: {
   discussion: DiscussionInfo
   state: DiscussionState
-  words: DiscussionStateWords
+  /** Ongoing or settled when the discussion is effectively Orchestrated. */
+  orchestration?: OrchestrationState | null
   summary?: DiscussionSummary | null
   view?: DiscussionSummaryView | null
   titleOf?: (discussionId: string) => string | null | undefined
   onOpenDiscussion?: (discussionId: string) => void
+  /** What the state stands for beside the summary, e.g. the delegations its one square replaces in the row. */
+  children?: ReactNode
 }) {
-  const dueAt = words.orchestration === "ongoing" ? discussion.orchestration?.dueAt ?? null : null
+  const dueAt = orchestration === "ongoing" ? discussion.orchestration?.dueAt ?? null : null
   const check = dueAt ? formatCheck(dueAt) : null
   const action = summary ? null : stateAction(state)
   return (
     <div data-slot="discussion-state-details" data-state-colour={state.colour} className="flex flex-col gap-4 text-sm">
-      {/* The dialog's header already wears the state square, beside "Status". */}
-      <p data-slot="discussion-state-text" className="font-medium text-contrast">{words.text}</p>
-      {words.orchestration && (
+      {/* The dialog's header wears the state's square, icon and heading; the words come first below it. */}
+      <p data-slot="discussion-state-text" className="font-medium text-contrast">{state.words}</p>
+      {orchestration && (
         <section aria-labelledby="state-orchestration" data-slot="discussion-state-orchestration">
-          <h3 id="state-orchestration" className="mb-1 text-xs font-medium text-text-muted">Orchestrated</h3>
+          <h3 id="state-orchestration" className="mb-1 text-xs font-medium text-text-muted">Heartbeat</h3>
           <p className="text-contrast">{orchestrationStatusText(discussion)}</p>
           {check && dueAt && (
             <p className="mt-1 text-xs text-text-muted">Next Heartbeat check <time dateTime={dueAt}>{check}</time></p>
           )}
         </section>
       )}
+      {children}
       {summary ? (
         <DiscussionSummaryDetails summary={summary} state={state} view={view} titleOf={titleOf} onOpenDiscussion={onOpenDiscussion} />
       ) : (
