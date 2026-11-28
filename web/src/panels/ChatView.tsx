@@ -1337,7 +1337,10 @@ export function ChatView({
       onChange: handleConfidentialToggle,
     },
   ]
-  const sessionInfoContent = activeDiscussion && <DiscussionBehaviourList items={behaviours} closed={discussionClosed} />
+  const sessionBehaviourProps = {
+    behaviourSummary: behaviours,
+    children: activeDiscussion && <DiscussionBehaviourList items={behaviours} closed={discussionClosed} />,
+  }
 
   const chatHeader = activeDiscussion && (
     <>
@@ -1365,11 +1368,10 @@ export function ChatView({
           <div className="hidden" onClickCapture={openSettingsFromLink}>
             <SessionInfoButton
               {...sessionInfoProps}
+              {...sessionBehaviourProps}
               open={sessionInfoOpen}
               onOpenChange={setSessionInfoOpen}
-            >
-              {sessionInfoContent}
-            </SessionInfoButton>
+            />
           </div>
           <ConversationActionsMenu
             triggerRef={voiceSessionTriggerRef}
@@ -1404,9 +1406,7 @@ export function ChatView({
         />
       )}
       {floating && (
-        <SessionInfoButton {...sessionInfoProps}>
-          {sessionInfoContent}
-        </SessionInfoButton>
+        <SessionInfoButton {...sessionInfoProps} {...sessionBehaviourProps} />
       )}
     </PanelHeader>
       <WorktreeChips worktrees={activeDiscussion.worktrees} />
