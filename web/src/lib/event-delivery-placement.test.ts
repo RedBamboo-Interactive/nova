@@ -169,11 +169,15 @@ test("live catch-up and reload give the same blocks for the same records", () =>
 function liveAppend(blocks: MessageBlock[], uid: string, timestamp: string): MessageBlock[] {
   return appendEvent(blocks, { messageUid: uid, source: "event:agent-note", content: uid, data: null, timestamp })
 }
-const queued = (uid: string, remoteState: string) => ({
-  id: `q-${uid}`, content: uid, timestamp: Date.parse("2026-11-04T09:59:50.000Z"), messageUid: uid, internalEvent: true, remoteState,
-}) as never
+const queued = (uid: string, remoteState: "pending" | "delivered"): Parameters<typeof placeQueuedEvents>[1][number] => ({
+  id: "q-" + uid,
+  text: uid,
+  createdAt: "2026-11-04T09:59:50.000Z",
+  messageUid: uid,
+  remoteState,
+})
 
-test("waiting then delivered: one row, one uid, right place, no queue copy", () => {
+test("the transcript places the queued note once, at its fold", () => {
   const before = assistant(1, "turn", "2026-11-04T10:00:00.000Z", "Before.")
   const fold = steeredRecord(2, ["steer"], "2026-11-04T10:00:05.000Z")
   const after = assistant(3, "turn", "2026-11-04T10:00:06.000Z", "After.")
@@ -182,14 +186,15 @@ test("waiting then delivered: one row, one uid, right place, no queue copy", () 
   const live = liveAppend(view([], [before]), "steer", overlay.timestamp)
   const waiting = placeQueuedEvents(live, [queued("steer", "pending")], true)
   assert.deepEqual(eventUids(waiting.messages), [], "not in the conversation while it waits")
-  assert.equal(waiting.waiting.size, 1, "drawn with the queue")
+  assert.equal(waiting.placedUids.has("steer"), false)
 
   const delivering = placeQueuedEvents(live, [queued("steer", "delivered")], true)
-  assert.equal(delivering.waiting.size, 1, "delivered with no record yet still waits, it moves once")
+  assert.deepEqual(eventUids(delivering.messages), [], "the delivery receipt cannot place the note")
+  assert.equal(delivering.placedUids.has("steer"), false)
 
   const placed = placeQueuedEvents(view([overlay], [before, fold, after]), [queued("steer", "delivered")], true)
-  assert.equal(placed.waiting.size, 0, "no queue copy")
-  assert.deepEqual(eventUids(placed.messages), ["steer"], "one row, one uid")
+  assert.equal(placed.placedUids.has("steer"), true)
+  assert.deepEqual(eventUids(placed.messages), ["steer"], "one transcript event, one uid")
   assert.equal(positionOf(placed.messages, "steer"), 1, "at its fold")
 })
 
@@ -270,7 +275,9 @@ test("a transcript record with no overlay loaded is already where it was receive
   assert.equal(eventInputMessageUid(part), "bare")
   assert.equal(part.inputPlaced, true)
   // And its queue item can't lift it back out.
-  assert.equal(placeQueuedEvents(blocks, [queued("bare", "delivered")], true).waiting.size, 0)
+  const placed = placeQueuedEvents(blocks, [queued("bare", "delivered")], true)
+  assert.equal(placed.messages, blocks)
+  assert.equal(placed.placedUids.has("bare"), true)
 })
 
 test("a person's own message is untouched by any of this", () => {
