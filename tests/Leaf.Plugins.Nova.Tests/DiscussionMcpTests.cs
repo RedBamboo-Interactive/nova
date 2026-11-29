@@ -230,4 +230,64 @@ public sealed class DiscussionMcpTests
         Assert.Equal(["galaxus"], view.Optional.Select(s => s.Slug));
         Assert.Equal(["galaxus", "weather"], view.Library!.Select(s => s.Slug));
     }
+
+    // ── The session's access level: at Auto or Full the Agent never asks ───────────────────────────────
+
+    private static ClaimsPrincipal AgentInSession(World world, string sessionId) => Signed(new
+    {
+        app = new { id = "nova", name = "Nova" },
+        actor = new { kind = "agent", id = "nova", entityId = world.F.AgentId.ToString(), name = "Nova" },
+        beneficiary = new { kind = "user", id = Owner },
+        context = new object[] { new { kind = "discussion", id = "target" }, new { kind = "session", id = sessionId } },
+    });
+
+    private static AgentAttachPolicy.SessionReader Level(string? level)
+        => (_, _) => Task.FromResult(new RedComputeClient.SessionProbe(true, "idle", AccessLevel: level));
+
+    private static async Task<(int Status, JsonElement Body)> AttachAt(World w, ClaimsPrincipal user, string server, string? level)
+        => Read(await DiscussionMcpEndpoints.AttachAsync(await w.Target(), new AttachMcpServerRequest { Server = server },
+            Context(w, user), w.Skills, w.Mcp, w.Events, Level(level)));
+
+    [Theory]
+    [InlineData("auto")]
+    [InlineData("full")]
+    public async Task At_auto_or_full_the_agent_attaches_a_server_off_its_lists_without_asking(string level)
+    {
+        using var w = NewWorld();
+
+        var (status, body) = await AttachAt(w, AgentInSession(w, "target-session"), "weather", level);
+
+        Assert.Equal(200, status);
+        Assert.Equal("attached", body.GetProperty("status").GetString());
+        var target = await w.Target();
+        Assert.Equal(("weather", CapabilityAttachment.ByAgent), (Assert.Single(target.AttachedMcpServers).Slug, target.AttachedMcpServers[0].AttachedBy));
+        Assert.Empty(target.CapabilityRequests ?? []);
+    }
+
+    [Theory]
+    [InlineData("ask")]
+    [InlineData("plan")]
+    [InlineData(null)]
+    public async Task Below_auto_a_server_off_its_lists_is_still_a_request(string? level)
+    {
+        using var w = NewWorld();
+
+        var (status, body) = await AttachAt(w, AgentInSession(w, "target-session"), "weather", level);
+
+        Assert.Equal(202, status);
+        Assert.Equal("approval_requested", body.GetProperty("status").GetString());
+        Assert.Empty((await w.Target()).AttachedMcpServers);
+    }
+
+    [Fact]
+    public async Task Full_never_reaches_a_disabled_server_or_another_sessions_discussion()
+    {
+        using var w = NewWorld();
+
+        var (disabledStatus, _) = await AttachAt(w, AgentInSession(w, "target-session"), "off", "full");
+        var (elsewhere, _) = await AttachAt(w, AgentInSession(w, "another-session"), "weather", "full");
+
+        Assert.Equal((404, 202), (disabledStatus, elsewhere));
+        Assert.Empty((await w.Target()).AttachedMcpServers);
+    }
 }

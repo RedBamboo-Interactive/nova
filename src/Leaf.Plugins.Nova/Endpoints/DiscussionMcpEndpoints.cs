@@ -44,13 +44,14 @@ public static class DiscussionMcpEndpoints
             .WithSummary("Lists the MCP servers attached to a discussion on demand (items), the Agent's attach requests (requests), the Agent's default MCP servers (defaults, its mcp_servers field, on every session already) and the ones it may attach itself (optional, its optional_mcp_servers field). Query library=true adds every enabled mcp-server entity.");
 
         group.MapPost("/discussions/{id}/mcp-servers", async (string id, AttachMcpServerRequest request, HttpContext ctx,
-                DiscussionStore store, DiscussionSkillService skills, DiscussionMcpService mcp,
+                DiscussionStore store, DiscussionSkillService skills, DiscussionMcpService mcp, RedComputeClient redCompute,
                 [FromKeyedServices(NovaAppPlugin.PluginId)] IPluginEvents events) =>
             {
                 var discussion = await store.GetAsync(id, ctx.RequestAborted);
-                return discussion is null ? DiscussionEndpoints.NotFound() : await AttachAsync(discussion, request, ctx, skills, mcp, events);
+                return discussion is null ? DiscussionEndpoints.NotFound()
+                    : await AttachAsync(discussion, request, ctx, skills, mcp, events, redCompute.ProbeSessionAsync);
             })
-            .WithSummary("Attaches an MCP server (an mcp-server entity) to this discussion only. Body: server (entity id or slug), optional reason. A person attaches any server at once. The discussion's own Agent attaches one on its optional_mcp_servers or mcp_servers list at once (200, attached); anything else becomes a request the person approves or declines on a card (202, status approval_requested). Its tools then answer at once through the session's leaf MCP connection: leaf_mcp_tools(server) lists them and leaf_mcp_call(server, tool, arguments) calls one; a session started later lists them natively as <server>__<tool>. Another discussion never sees it.");
+            .WithSummary("Attaches an MCP server (an mcp-server entity) to this discussion only. Body: server (entity id or slug), optional reason. A person attaches any server at once. The discussion's own Agent attaches any enabled server at once when its own session here runs at Auto or Full, and otherwise one on its optional_mcp_servers or mcp_servers list (200, attached); anything else becomes a request the person approves or declines on a card (202, status approval_requested). Its tools then answer at once through the session's leaf MCP connection: leaf_mcp_tools(server) lists them and leaf_mcp_call(server, tool, arguments) calls one; a session started later lists them natively as <server>__<tool>. Another discussion never sees it.");
 
         group.MapDelete("/discussions/{id}/mcp-servers/{server}", async (string id, string server, HttpContext ctx,
                 DiscussionStore store, DiscussionSkillService skills, DiscussionMcpService mcp,
@@ -70,7 +71,7 @@ public static class DiscussionMcpEndpoints
     }
 
     internal static async Task<IResult> AttachAsync(DiscussionRead discussion, AttachMcpServerRequest request, HttpContext ctx,
-        DiscussionSkillService skills, DiscussionMcpService mcp, IPluginEvents? events)
+        DiscussionSkillService skills, DiscussionMcpService mcp, IPluginEvents? events, AgentAttachPolicy.SessionReader? readSession = null)
     {
         if (DiscussionSkillEndpoints.Refusal(discussion, ctx) is { } refused) return refused;
         if (string.IsNullOrWhiteSpace(request.Server))
@@ -89,7 +90,8 @@ public static class DiscussionMcpEndpoints
         if (caller.Kind == CapabilityAttachment.ByAgent)
         {
             var agent = await skills.GetAgentEntityAsync(discussion.AgentId, ct);
-            if (agent is null || !DiscussionMcpService.AgentMayAttach(agent, server))
+            var atOnce = await AgentAttachPolicy.AttachesAtOnceAsync(ctx.User, discussion, readSession, ct);
+            if (agent is null || (!atOnce && !DiscussionMcpService.AgentMayAttach(agent, server)))
             {
                 var pending = await mcp.RequestAsync(discussion, server, caller, request.Reason, now, ct);
                 if (pending is not var (asked, added)) return DiscussionEndpoints.NotFound();
@@ -98,7 +100,7 @@ public static class DiscussionMcpEndpoints
                 {
                     status = "approval_requested",
                     request = asked,
-                    message = $"\"{server.Name}\" is not on your optional_mcp_servers list, so your owner decides. A card in this discussion asks; you get a note with the answer. Carry on meanwhile.",
+                    message = $"\"{server.Name}\" is not on your optional_mcp_servers list, and this session does not run at Auto or Full, so your owner decides. A card in this discussion asks; you get a note with the answer. Carry on meanwhile.",
                 }, statusCode: StatusCodes.Status202Accepted);
             }
         }

@@ -51,13 +51,14 @@ public static class DiscussionSkillEndpoints
             .WithSummary("Lists the Skills attached to a discussion on demand (items), the Agent's attach requests (requests: pending, approved or declined), the Agent's default Skills (defaults, on every discussion already) and the Skills it may attach itself (optional, its optional_skills field). Query library=true adds every Skill in the library.");
 
         group.MapPost("/discussions/{id}/skills", async (string id, AttachSkillRequest request, HttpContext ctx,
-                DiscussionStore store, DiscussionSkillService skills,
+                DiscussionStore store, DiscussionSkillService skills, RedComputeClient redCompute,
                 [FromKeyedServices(NovaAppPlugin.PluginId)] IPluginEvents events) =>
             {
                 var discussion = await store.GetAsync(id, ctx.RequestAborted);
-                return discussion is null ? DiscussionEndpoints.NotFound() : await AttachAsync(discussion, request, ctx, skills, events);
+                return discussion is null ? DiscussionEndpoints.NotFound()
+                    : await AttachAsync(discussion, request, ctx, skills, events, redCompute.ProbeSessionAsync);
             })
-            .WithSummary("Attaches a library Skill to this discussion only, beside the Agent's defaults. Body: skill (entity id or slug), optional reason. A person attaches any Skill at once. The discussion's own Agent attaches a Skill on its optional_skills or skills list at once (200, attached); anything else becomes a request the person approves or declines on a card (202, status approval_requested). On attach the Agent gets the whole SKILL.md as a note after its current turn, the package is written to <scratch>/attached-skills/<slug>/, and every later turn names it, so it survives compaction, restarts and resumes. Another discussion never sees it.");
+            .WithSummary("Attaches a library Skill to this discussion only, beside the Agent's defaults. Body: skill (entity id or slug), optional reason. A person attaches any Skill at once. The discussion's own Agent attaches any library Skill at once when its own session here runs at Auto or Full, and otherwise one on its optional_skills or skills list (200, attached); anything else becomes a request the person approves or declines on a card (202, status approval_requested). On attach the Agent gets the whole SKILL.md as a note after its current turn, the package is written to <scratch>/attached-skills/<slug>/, and every later turn names it, so it survives compaction, restarts and resumes. Another discussion never sees it.");
 
         group.MapDelete("/discussions/{id}/skills/{skill}", async (string id, string skill, HttpContext ctx,
                 DiscussionStore store, DiscussionSkillService skills,
@@ -117,7 +118,7 @@ public static class DiscussionSkillEndpoints
         => DiscussionAccessPolicy.IsPersonAtBrowser(user) || DiscussionAccessPolicy.IsExplicitHuman(user);
 
     internal static async Task<IResult> AttachAsync(DiscussionRead discussion, AttachSkillRequest request, HttpContext ctx,
-        DiscussionSkillService skills, IPluginEvents? events)
+        DiscussionSkillService skills, IPluginEvents? events, AgentAttachPolicy.SessionReader? readSession = null)
     {
         if (Refusal(discussion, ctx) is { } refused) return refused;
         if (string.IsNullOrWhiteSpace(request.Skill))
@@ -145,7 +146,8 @@ public static class DiscussionSkillEndpoints
         if (caller.Kind == CapabilityAttachment.ByAgent)
         {
             var agent = await skills.GetAgentEntityAsync(discussion.AgentId, ct);
-            if (agent is null || !DiscussionSkillService.AgentMayAttach(agent, skill))
+            var atOnce = await AgentAttachPolicy.AttachesAtOnceAsync(ctx.User, discussion, readSession, ct);
+            if (agent is null || (!atOnce && !DiscussionSkillService.AgentMayAttach(agent, skill)))
             {
                 var pending = await skills.RequestAsync(discussion, skill, caller, request.Reason, now, ct);
                 if (pending is not var (asked, added)) return DiscussionEndpoints.NotFound();
@@ -154,7 +156,7 @@ public static class DiscussionSkillEndpoints
                 {
                     status = "approval_requested",
                     request = asked,
-                    message = $"\"{skill.Name}\" is not on your optional_skills list, so your owner decides. A card in this discussion asks; you get a note with the answer. Carry on meanwhile.",
+                    message = $"\"{skill.Name}\" is not on your optional_skills list, and this session does not run at Auto or Full, so your owner decides. A card in this discussion asks; you get a note with the answer. Carry on meanwhile.",
                 }, statusCode: StatusCodes.Status202Accepted);
             }
         }

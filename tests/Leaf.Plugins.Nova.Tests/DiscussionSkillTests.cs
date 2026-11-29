@@ -386,4 +386,147 @@ public sealed class DiscussionSkillTests : IDisposable
         Assert.Equal("r0", kept[0].Id);
         Assert.Equal("r13", kept[^1].Id);
     }
+
+    // ── The session's access level (Laurent, 2026-11-29: at Auto or Full the Agent never asks) ──────────
+
+    private static ClaimsPrincipal AgentInSession(World world, string sessionId) => Signed(new
+    {
+        app = new { id = "nova", name = "Nova" },
+        actor = new { kind = "agent", id = "nova", entityId = world.F.AgentId.ToString(), name = "Nova" },
+        beneficiary = new { kind = "user", id = Owner },
+        context = new object[] { new { kind = "discussion", id = "target" }, new { kind = "session", id = sessionId } },
+    });
+
+    private const string OwnSession = "target-session";
+
+    private static AgentAttachPolicy.SessionReader Level(string? level, List<string>? read = null, bool reachable = true,
+        string? status = "idle", string? cap = null)
+        => (sessionId, _) =>
+        {
+            read?.Add(sessionId);
+            return Task.FromResult(new RedComputeClient.SessionProbe(reachable, reachable ? status : null,
+                MaxAccessLevel: cap, AccessLevel: level));
+        };
+
+    private static async Task<(int Status, JsonElement Body)> AttachAt(World w, ClaimsPrincipal user, string skill,
+        AgentAttachPolicy.SessionReader? readSession)
+        => Read(await DiscussionSkillEndpoints.AttachAsync(await w.Target(), new AttachSkillRequest { Skill = skill },
+            Context(user), w.Service, w.Events, readSession));
+
+    [Theory]
+    [InlineData("auto")]
+    [InlineData("full")]
+    [InlineData("Full")]
+    public async Task At_auto_or_full_the_agent_attaches_a_skill_off_its_lists_without_asking(string level)
+    {
+        using var w = NewWorld();
+        var read = new List<string>();
+
+        var (status, body) = await AttachAt(w, AgentInSession(w, OwnSession), "outfit", Level(level, read));
+
+        Assert.Equal(200, status);
+        Assert.Equal("attached", body.GetProperty("status").GetString());
+        Assert.Equal(new[] { OwnSession }, read);
+        var target = await w.Target();
+        var attached = Assert.Single(target.AttachedSkills);
+        Assert.Equal(("outfit", CapabilityAttachment.ByAgent), (attached.Slug, attached.AttachedBy));
+        Assert.Empty(target.CapabilityRequests ?? []);
+        Assert.Contains(Notes(w), note => note.Contains("Pick an outfit."));
+    }
+
+    [Theory]
+    [InlineData("ask")]
+    [InlineData("plan")]
+    public async Task At_ask_or_plan_a_skill_off_its_lists_is_still_a_request(string level)
+    {
+        using var w = NewWorld();
+
+        var (status, body) = await AttachAt(w, AgentInSession(w, OwnSession), "outfit", Level(level));
+        var (optionalStatus, _) = await AttachAt(w, AgentInSession(w, OwnSession), "mail", Level(level));
+
+        Assert.Equal(202, status);
+        Assert.Equal("approval_requested", body.GetProperty("status").GetString());
+        Assert.Contains("Auto or Full", body.GetProperty("message").GetString());
+        Assert.Equal(200, optionalStatus);
+        var target = await w.Target();
+        Assert.Equal(new[] { "mail" }, target.AttachedSkills.Select(a => a.Slug));
+        Assert.Equal(CapabilityRequest.Pending, Assert.Single(target.CapabilityRequests!).Status);
+    }
+
+    private static AgentAttachPolicy.SessionReader Unreadable(string because) => because switch
+    {
+        "unreachable" => Level("full", reachable: false),
+        "gone" => Level("full", status: null),
+        "no level" => Level(null),
+        "unknown level" => Level("root"),
+        "throws" => (_, _) => throw new InvalidOperationException("RedCompute is down"),
+        "above its cap" => Level("full", cap: "ask"),
+        _ => throw new ArgumentOutOfRangeException(nameof(because)),
+    };
+
+    [Theory]
+    [InlineData("unreachable")]
+    [InlineData("gone")]
+    [InlineData("no level")]
+    [InlineData("unknown level")]
+    [InlineData("throws")]
+    [InlineData("above its cap")]
+    public async Task A_level_that_cannot_be_shown_to_be_auto_or_full_asks(string because)
+    {
+        using var w = NewWorld();
+
+        var (status, _) = await AttachAt(w, AgentInSession(w, OwnSession), "outfit", Unreadable(because));
+
+        Assert.True(status == 202, because);
+        Assert.Empty((await w.Target()).AttachedSkills);
+    }
+
+    [Fact]
+    public async Task Only_the_discussions_own_session_speaks_for_it()
+    {
+        using var w = NewWorld();
+        var read = new List<string>();
+
+        // The same Agent from a Full session elsewhere (another discussion, the Heartbeat), and a token naming no session.
+        var (elsewhere, _) = await AttachAt(w, AgentInSession(w, "another-session"), "outfit", Level("full", read));
+        var (noSession, _) = await AttachAt(w, Agent(w), "outfit", Level("full", read));
+        var (noReader, _) = await AttachAt(w, AgentInSession(w, OwnSession), "outfit", null);
+
+        Assert.Equal((202, 202, 202), (elsewhere, noSession, noReader));
+        Assert.Empty(read);
+        Assert.Empty((await w.Target()).AttachedSkills);
+    }
+
+    [Fact]
+    public async Task Attaching_at_full_settles_the_agents_own_pending_request()
+    {
+        using var w = NewWorld();
+
+        var (asked, _) = await AttachAt(w, AgentInSession(w, OwnSession), "outfit", Level("ask"));
+        var (attached, _) = await AttachAt(w, AgentInSession(w, OwnSession), "outfit", Level("full"));
+
+        Assert.Equal((202, 200), (asked, attached));
+        var target = await w.Target();
+        Assert.Single(target.AttachedSkills);
+        Assert.Equal(CapabilityRequest.Approved, Assert.Single(target.CapabilityRequests!).Status);
+    }
+
+    [Fact]
+    public async Task Full_still_attaches_only_what_the_library_has()
+    {
+        using var w = NewWorld();
+
+        var (status, _) = await AttachAt(w, AgentInSession(w, OwnSession), "no-such-skill", Level("full"));
+        var (otherAgent, _) = await AttachAt(w, Signed(new
+        {
+            app = new { id = "nova", name = "Nova" },
+            actor = new { kind = "agent", id = "other", entityId = Guid.NewGuid().ToString(), name = "Other" },
+            beneficiary = new { kind = "user", id = Owner },
+            context = new object[] { new { kind = "session", id = OwnSession } },
+        }), "outfit", Level("full"));
+
+        Assert.Equal(404, status);
+        Assert.True(otherAgent is 403 or 404, $"status {otherAgent}");
+        Assert.Empty((await w.Target()).AttachedSkills);
+    }
 }
