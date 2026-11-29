@@ -17,7 +17,7 @@ import { discussionLabel, discussionSections, groupingIcon, sidebarDiscussionTit
 import { formatOwningApp } from "../../lib/discussion-owner"
 import { createDiscussionTitleResolver, discussionTitleLookup } from "../../lib/discussion-display-title"
 import type { DiscussionSummaryView } from "../../lib/discussion-summaries"
-import { STATE_COLOURS, discussionStateResolver, strongestState, type DiscussionState } from "../../lib/discussion-state"
+import { STATE_COLOURS, discussionStateResolver, strongestState, type AwaitingAnswer, type DiscussionState } from "../../lib/discussion-state"
 
 /** Row actions that act through the open discussion's header, so they open it first. */
 export type DiscussionRowAction = "voice" | "info" | "artifacts" | "rename" | "share"
@@ -70,7 +70,7 @@ interface Props {
   delegationActivity: DelegationActivitySnapshot
   /** Live background tasks (subagents, shells) per discussion id. */
   backgroundTasks: Record<string, BackgroundTaskInfo[]>
-  awaitingAnswer?: Record<string, boolean>
+  awaitingAnswer?: Record<string, AwaitingAnswer>
   summaryViews?: Record<string, DiscussionSummaryView>
   activeDiscussionId: string | null
   onSelect: (id: string) => void

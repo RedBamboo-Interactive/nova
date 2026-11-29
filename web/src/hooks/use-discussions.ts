@@ -1,6 +1,7 @@
 import { useState, useCallback, useEffect, useRef, useMemo, useSyncExternalStore, startTransition } from "react"
 import { useToast, useUiEnvironment } from "@redbamboo/ui"
 import { api, ApiError } from "../lib/api"
+import type { AwaitingAnswer } from "../lib/discussion-state"
 import { useDiscussionSummaries } from "./use-discussion-summaries"
 import { newDiscussionBody } from "../lib/new-discussion-request"
 import type { DelegationActivitySnapshot, DiscussionHistoryOverlay, DiscussionHistoryPageResponse, DiscussionInfo, DiscussionMessage, ClaudeStreamEvent, WsEvent, EventType } from "../lib/types"
@@ -291,7 +292,7 @@ export function useDiscussions(eventResolver?: EventResolver) {
   // makes a discussion busy; it only feeds the background status line.
   const [backgroundTasksByDiscussion, setBackgroundTasksByDiscussion] = useState<Record<string, BackgroundTaskInfo[]>>({})
   /** Discussions whose session is parked on a question or an approval (workState awaiting_answer), for the list. */
-  const [awaitingAnswerByDiscussion, setAwaitingAnswerByDiscussion] = useState<Record<string, boolean>>({})
+  const [awaitingAnswerByDiscussion, setAwaitingAnswerByDiscussion] = useState<Record<string, AwaitingAnswer>>({})
   const [pendingQuestions, setPendingQuestions] = useState<Record<string, PendingQuestion | null>>({})
   // How each discussion's last question ended, so a resolved card can say
   // "timed out" rather than the flat "Answered" it used to claim regardless.
@@ -393,7 +394,9 @@ export function useDiscussions(eventResolver?: EventResolver) {
     setQuestionOutcomes((prev) => ({ ...prev, [discussionId]: state.outcome }))
     setPermissionApprovals((prev) => ({ ...prev, [discussionId]: state.permissions ?? null }))
     // The live state is fresher than the last session read: the list badge follows it.
-    setAwaitingAnswerByDiscussion((prev) => !!prev[discussionId] === !!state.pending ? prev : { ...prev, [discussionId]: !!state.pending })
+    const awaiting = state.pending ? (isPermissionQuestion(state.pending) ? "permission" : "question")
+      : visibleApprovals(state.permissions, null).some(approval => approval.outcome === null) ? "permission" : false
+    setAwaitingAnswerByDiscussion(prev => prev[discussionId] === awaiting ? prev : { ...prev, [discussionId]: awaiting })
   }, [])
 
   /**
@@ -464,7 +467,11 @@ export function useDiscussions(eventResolver?: EventResolver) {
       setRollbackSupport(previous => ({ ...previous, [id]: session.supportsRollback! }))
     if (typeof session.workState === "string") {
       const awaiting = session.workState === "awaiting_answer"
-      setAwaitingAnswerByDiscussion(previous => previous[id] === awaiting || (!awaiting && !previous[id]) ? previous : { ...previous, [id]: awaiting })
+      // The list read is a generic hint. A typed session control takes precedence.
+      setAwaitingAnswerByDiscussion(previous => {
+        if (awaiting) return previous[id] ? previous : { ...previous, [id]: true }
+        return previous[id] === true ? { ...previous, [id]: false } : previous
+      })
     }
     if (Array.isArray(session.backgroundTasks))
       setBackgroundTasksByDiscussion(previous => ({ ...previous, [id]: session.backgroundTasks! }))
@@ -542,7 +549,8 @@ export function useDiscussions(eventResolver?: EventResolver) {
         // reconnect run this, so an Active session of the open discussion (or
         // any with an approval still shown open) is re-read for its approvals.
         if (read.sessionId && !isClosed(d.status)
-          && (d.id === activeIdRef.current || mayHoldPendingControls(undefined, questionStatesRef.current[d.id]))
+          && (d.id === activeIdRef.current || session.workState === "awaiting_answer"
+            || mayHoldPendingControls(undefined, questionStatesRef.current[d.id]))
           && mayHoldPendingControls(session.status, questionStatesRef.current[d.id]))
           void readPendingQuestions(d.id, read.sessionId)
       }
@@ -1772,7 +1780,7 @@ export function useDiscussions(eventResolver?: EventResolver) {
         void refreshDiscussions()
       }
     } else if (event.type === "session.updated") {
-      const session = event.data as { id: string; status: string; stopReason?: string; title?: string; supportsSteering?: boolean; supportsRollback?: boolean; backgroundTasks?: BackgroundTaskInfo[] }
+      const session = event.data as { id: string; status: string; workState?: string; stopReason?: string; title?: string; supportsSteering?: boolean; supportsRollback?: boolean; backgroundTasks?: BackgroundTaskInfo[] }
       const discId = sessionToDiscussion.get(session.id)
       if (!discId) return
       const known = discussionsRef.current.find((d) => d.id === discId)
@@ -1797,6 +1805,11 @@ export function useDiscussions(eventResolver?: EventResolver) {
       const updateGeneration = (sessionUpdateGenerationRef.current[discId] ?? 0) + 1
       runtimeReadGenerationRef.current[discId] = (runtimeReadGenerationRef.current[discId] ?? 0) + 1
       sessionUpdateGenerationRef.current[discId] = updateGeneration
+      // This frame invalidated an in-flight session read. On the open chat it
+      // must also re-read controls, including a missed native approval frame.
+      if (session.status === "Active" && (discId === activeIdRef.current || session.workState === "awaiting_answer")) {
+        void readPendingQuestions(discId, session.id)
+      }
       if (session.status === "Starting") {
         setResumePending(prev => ({ ...prev, [discId]: true }))
         return
@@ -2182,7 +2195,7 @@ export function useDiscussions(eventResolver?: EventResolver) {
         return { ...prev, [discId]: reconciled.messages }
       })
     }
-  }, [sessionToDiscussion, clearQuestion, commitQuestionState, clearStreamingLatch, refreshDiscussions, refreshSummaries, refreshArchivedDiscussions, refreshDelegationActivity, delegationInvalidations, loadMessages, reloadAfterRollback, catchUpMessages, environment.window, latchStreaming, acknowledgeRead, transcriptAccumulator, confidentialInvalidations, reconcileStreaming, resetHistoryPaging, retireHistoryPaging])
+  }, [sessionToDiscussion, clearQuestion, commitQuestionState, clearStreamingLatch, refreshDiscussions, refreshSummaries, refreshArchivedDiscussions, refreshDelegationActivity, delegationInvalidations, loadMessages, reloadAfterRollback, catchUpMessages, environment.window, latchStreaming, acknowledgeRead, transcriptAccumulator, confidentialInvalidations, reconcileStreaming, readPendingQuestions, resetHistoryPaging, retireHistoryPaging])
   handleWsEventRef.current = handleWsEvent
 
   const handleUpstreamDisconnect = useCallback(() => {

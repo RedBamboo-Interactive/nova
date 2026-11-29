@@ -154,7 +154,8 @@ export function discussionState({ discussion, delegations, backgroundTasks, awai
 
   // red: it waits on the person, or it stopped before finishing and only the person can restart it.
   if (awaitingAnswer) return state("needs_you", "red", awaitingAnswer === "permission"
-    ? "Approve or deny the request, in this discussion" : "Answer the question, in this discussion")
+    ? "Approve or deny the request, in this discussion"
+    : awaitingAnswer === "question" ? "Answer the question, in this discussion" : "Waiting for your response")
   if (summary?.text.status === "needs_you") return state("needs_you", "red", actionLine(summary, summaryView))
   if ((summary?.text.status === "in_progress" || summary?.text.status === "waiting") && !driven)
     return state("needs_you", "red", STOPPED_BEFORE_FINISHED)

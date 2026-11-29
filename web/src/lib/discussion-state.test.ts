@@ -45,10 +45,10 @@ type Row = [name: string, input: DiscussionStateInput, colour: DiscussionColour,
 
 const table: Row[] = [
   // ── red: stopped and needs the person ──
-  ["a pending question or approval", { discussion: discussion(), awaitingAnswer: true }, "red", "needs_you", "Answer the question, in this discussion"],
-  ["a pending answer beats a working session", { discussion: discussion({ status: "thinking" }), awaitingAnswer: true }, "red", "needs_you", "Answer the question, in this discussion"],
+  ["a pending question or approval", { discussion: discussion(), awaitingAnswer: true }, "red", "needs_you", "Waiting for your response"],
+  ["a pending answer beats a working session", { discussion: discussion({ status: "thinking" }), awaitingAnswer: true }, "red", "needs_you", "Waiting for your response"],
   ["a pending answer beats delegations, tasks and an ongoing orchestration",
-    { discussion: discussion(ongoing), awaitingAnswer: true, delegations: delegating, backgroundTasks: task, agentHasHeartbeat: true }, "red", "needs_you", "Answer the question, in this discussion"],
+    { discussion: discussion(ongoing), awaitingAnswer: true, delegations: delegating, backgroundTasks: task, agentHasHeartbeat: true }, "red", "needs_you", "Waiting for your response"],
   ["a needs_you summary, with its action", { discussion: discussion(), summaryView: view("needs_you", "Approve the Sandbox launch") }, "red", "needs_you", "Approve the Sandbox launch, in this discussion"],
   ["a needs_you summary keeps an acronym's case", { discussion: discussion(), summaryView: view("needs_you", "SSH into the box") }, "red", "needs_you", "SSH into the box, in this discussion"],
   ["a needs_you summary without an action uses its label", { discussion: discussion(), summaryView: view("needs_you") }, "red", "needs_you", "Sandbox launch, in this discussion"],
