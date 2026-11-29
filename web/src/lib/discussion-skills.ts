@@ -1,5 +1,5 @@
 // Pure helpers for Skills and MCP servers attached to one discussion on demand (no runtime imports, so node tests load it).
-import type { PermissionApproval } from "@redbamboo/chat"
+import type { PermissionApproval, SessionInfoAttachment, SessionInfoCapabilityRequest } from "@redbamboo/chat"
 
 /** What a discussion attaches on demand: a Skill, or an MCP server whose tools RedLeaf's gateway serves. */
 export type CapabilityKind = "skill" | "mcp"
@@ -156,4 +156,63 @@ export function filterSkills(skills: readonly SkillSummary[], query: string): Sk
     skill.name.toLowerCase().includes(needle)
     || skill.slug.toLowerCase().includes(needle)
     || skill.description.toLowerCase().includes(needle))
+}
+
+/* ── The Info modal's Capabilities tab ───────────────────────────────────── */
+
+/** What the Info modal knows of a Skill or MCP server beyond its attachment, by entity id. */
+export interface CapabilityAbout {
+  description?: string | null
+  /** An MCP server's endpoint; the tab shows its host. */
+  url?: string | null
+}
+
+/** "You attached it", "Nova asked, you approved", "Nova attached it". */
+export function attachmentOrigin(attachment: Pick<SkillAttachment, "attachedBy" | "approvedById">, agentName: string | null | undefined): string {
+  const agent = agentName?.trim() || "The agent"
+  if (attachment.attachedBy === "user") return "You attached it"
+  return attachment.approvedById ? `${agent} asked, you approved` : `${agent} attached it`
+}
+
+function hostOf(url: string | null | undefined): string | null {
+  if (!url) return null
+  try {
+    return new URL(url).host || null
+  } catch {
+    return null
+  }
+}
+
+/** The discussion's attachments, Skills then MCP servers, as the Capabilities tab draws them. */
+export function infoAttachments(
+  skills: readonly SkillAttachment[] | undefined,
+  mcpServers: readonly SkillAttachment[] | undefined,
+  about: ReadonlyMap<string, CapabilityAbout>,
+  agentName: string | null | undefined,
+): SessionInfoAttachment[] {
+  const all = [
+    ...(skills ?? []).map(item => ({ ...item, kind: "skill" as const })),
+    ...(mcpServers ?? []).map(item => ({ ...item, kind: "mcp" as const })),
+  ]
+  return all.map(item => {
+    const known = about.get(item.entityId)
+    return {
+      id: item.entityId,
+      kind: item.kind,
+      name: item.name,
+      slug: item.slug,
+      description: known?.description?.trim() || null,
+      origin: attachmentOrigin(item, agentName),
+      detail: item.kind === "mcp" ? hostOf(known?.url) : null,
+    }
+  })
+}
+
+/** The Agent's pending requests, Skills and MCP servers, as approval cards. */
+export function infoRequests(
+  skillRequests: readonly SkillRequest[] | undefined,
+  mcpRequests: readonly SkillRequest[] | undefined,
+): SessionInfoCapabilityRequest[] {
+  return pendingSkillRequests([...(skillRequests ?? []), ...(mcpRequests ?? []).map(item => ({ ...item, kind: "mcp" as const }))])
+    .map(request => ({ id: request.id, approval: skillRequestApproval(request) }))
 }

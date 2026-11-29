@@ -12,6 +12,9 @@ import {
   skillRequestPath,
   skillsPath,
   capabilityPath,
+  attachmentOrigin,
+  infoAttachments,
+  infoRequests,
   type SkillAttachment,
   type SkillRequest,
 } from "./discussion-skills.ts"
@@ -81,4 +84,27 @@ test("an MCP server request and chip say MCP server", () => {
   assert.equal(approval.request.toolName, "Attach MCP server · Galaxus")
   assert.equal(approval.key, "mcp-request:r1")
   assert.match(skillChipTitle({ ...hers, kind: "mcp" }, "Nova"), /Leaf's MCP gateway/)
+})
+
+test("the Capabilities tab lists Skills then MCP servers, says who attached each, and shows a server's host", () => {
+  const galaxus: SkillAttachment = { kind: "mcp", entityId: "s1", slug: "galaxus", name: "Galaxus", attachedBy: "agent", attachedAt: "2026-11-29T09:00:00Z" }
+  const about = new Map([
+    ["e1", { description: " Read the owner's mail. " }],
+    ["s1", { description: "Swiss shop catalogue", url: "https://mcp.galaxus.ch/" }],
+  ])
+  const items = infoAttachments([mine, { ...hers, approvedById: "me" }], [galaxus], about, "Nova")
+  assert.deepEqual(items.map(item => [item.kind, item.name, item.origin, item.description, item.detail]), [
+    ["skill", "Mail", "You attached it", "Read the owner's mail.", null],
+    ["skill", "Outfit", "Nova asked, you approved", null, null],
+    ["mcp", "Galaxus", "Nova attached it", "Swiss shop catalogue", "mcp.galaxus.ch"],
+  ])
+  assert.equal(attachmentOrigin(hers, null), "The agent attached it")
+  assert.equal(infoAttachments([], [{ ...galaxus, kind: "skill" }], new Map([["s1", { url: "not a url" }]]), "Nova")[0]!.detail, null)
+})
+
+test("the Capabilities tab shows pending requests only, an MCP server's as one", () => {
+  const server: SkillRequest = { ...request, id: "r2", kind: "skill", name: "Weather" }
+  const cards = infoRequests([request, { ...request, id: "r0", status: "declined" }], [server])
+  assert.deepEqual(cards.map(card => card.id), ["r1", "r2"])
+  assert.match(cards[1]!.approval.request.toolName, /MCP server/)
 })

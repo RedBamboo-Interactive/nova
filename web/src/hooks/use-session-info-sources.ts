@@ -1,17 +1,22 @@
 import { useEffect, useState } from "react"
-import { sessionInfoNodeFrom, type SessionInfoMemory, type SessionInfoNode, type SessionInfoSkills, type SessionInfoWorkspace } from "@redbamboo/chat"
+import { sessionInfoNodeFrom, type SessionInfoMemory, type SessionInfoNode, type SessionInfoSkill, type SessionInfoSkills, type SessionInfoWorkspace } from "@redbamboo/chat"
 import { getEntityHref } from "@redbamboo/utility"
 import { api } from "../lib/api"
 import { agentMemory, agentSkills, entityData, parseMood, MOOD_PATH, type EntityLike } from "../lib/session-info-sources"
+import { mcpServersPath, skillsPath, type CapabilityAbout, type DiscussionSkillsResponse } from "../lib/discussion-skills"
 
 export interface SessionInfoSources {
+  /** The agent's own Skills and MCP servers; null when it has none. */
   skills: SessionInfoSkills | null
+  /** Descriptions and server URLs by entity id, for what the discussion attaches. */
+  capabilityAbout: ReadonlyMap<string, CapabilityAbout>
   node: SessionInfoNode | null
   workspace: SessionInfoWorkspace | null
   memory: SessionInfoMemory | null
 }
 
-const NONE: SessionInfoSources = { skills: null, node: null, workspace: null, memory: null }
+const NO_ABOUT: ReadonlyMap<string, CapabilityAbout> = new Map()
+const NONE: SessionInfoSources = { skills: null, capabilityAbout: NO_ABOUT, node: null, workspace: null, memory: null }
 
 /**
  * Every agent-skill entity, read once per page load: the entities API has no id filter or batch read, so
@@ -27,6 +32,12 @@ function loadSkillEntities(signal: AbortSignal): Promise<{ items: EntityLike[] }
   return signal.aborted ? Promise.reject(new DOMException("Aborted", "AbortError")) : skillEntities
 }
 
+/** GET /discussions/{id}/mcp-servers?library=true: a server summary also carries its URL. */
+type McpView = Omit<DiscussionSkillsResponse, "defaults" | "library"> & {
+  defaults: (DiscussionSkillsResponse["defaults"][number] & { url?: string | null })[]
+  library: (DiscussionSkillsResponse["defaults"][number] & { url?: string | null })[] | null
+}
+
 const normalizePath = (path: string | null | undefined) => path ? path.replaceAll("\\", "/") : null
 
 /**
@@ -36,6 +47,8 @@ const normalizePath = (path: string | null | undefined) => path ? path.replaceAl
  */
 export function useSessionInfoSources(args: {
   open: boolean
+  /** The discussion, for what it attaches and the agent's own MCP servers. */
+  discussionId?: string | null
   agentId: string | null | undefined
   /** The agent's workspace entity (AgentInfo.workspaceId). */
   workspaceId: string | null | undefined
@@ -44,7 +57,7 @@ export function useSessionInfoSources(args: {
   /** The folder the session works in: the agent's workspace on that node. */
   folder: string | null | undefined
 }): SessionInfoSources {
-  const { open, agentId, workspaceId, sessionNodeId, folder } = args
+  const { open, discussionId, agentId, workspaceId, sessionNodeId, folder } = args
   const [sources, setSources] = useState<SessionInfoSources>(NONE)
 
   useEffect(() => {
@@ -54,7 +67,7 @@ export function useSessionInfoSources(args: {
     const attempt = <T,>(request: Promise<T>) => request.then(value => value, () => null)
 
     void (async () => {
-      const [agent, skillList, workspaceEntity, mood, nodes] = await Promise.all([
+      const [agent, skillList, workspaceEntity, mood, nodes, skillView, mcpView] = await Promise.all([
         attempt(api.get<EntityLike>(`/api/entities/${encodeURIComponent(agentId)}`, signal)),
         attempt(loadSkillEntities(signal)),
         workspaceId ? attempt(api.get<EntityLike>(`/api/entities/${encodeURIComponent(workspaceId)}`, signal)) : Promise.resolve(null),
@@ -64,15 +77,27 @@ export function useSessionInfoSources(args: {
         // The kernel's node list carries each node's icon and colour but needs a signed-in person; RedCompute's
         // answers anyone, without them.
         attempt(api.get<unknown>("/api/nodes", signal).catch(() => api.get<unknown>("/compute/nodes", signal))),
+        // The library views carry descriptions (and a server's URL) for whatever the discussion attaches.
+        discussionId ? attempt(api.get<DiscussionSkillsResponse>(`${skillsPath(discussionId)}?library=true`, signal)) : Promise.resolve(null),
+        discussionId ? attempt(api.get<McpView>(`${mcpServersPath(discussionId)}?library=true`, signal)) : Promise.resolve(null),
       ])
       if (signal.aborted) return
 
-      const items = agent && skillList ? agentSkills(agent, skillList.items) : []
+      const ownMcp: SessionInfoSkill[] = (mcpView?.defaults ?? []).map(server => ({
+        id: server.entityId, name: server.name, slug: server.slug, description: server.description || null, kind: "mcp",
+      }))
+      const items = [...(agent && skillList ? agentSkills(agent, skillList.items) : []), ...ownMcp]
+      const capabilityAbout = new Map<string, CapabilityAbout>()
+      for (const summary of [...(skillView?.library ?? []), ...(skillView?.defaults ?? [])])
+        capabilityAbout.set(summary.entityId, { description: summary.description })
+      for (const server of [...(mcpView?.library ?? []), ...(mcpView?.defaults ?? [])])
+        capabilityAbout.set(server.entityId, { description: server.description, url: server.url ?? null })
       const agentHref = getEntityHref("agent", agentId)
       const workspaceHref = workspaceId ? `/workspace/${encodeURIComponent(workspaceId)}` : null
       const folderPath = normalizePath(folder)
       setSources({
         skills: items.length > 0 ? { items, manageHref: agentHref, manageLabel: "Manage on Nova" } : null,
+        capabilityAbout,
         node: sessionInfoNodeFrom(nodes, sessionNodeId, folderPath),
         workspace: workspaceEntity?.name ? {
           kind: "workspace",
@@ -87,7 +112,7 @@ export function useSessionInfoSources(args: {
     })()
 
     return () => controller.abort()
-  }, [open, agentId, workspaceId, sessionNodeId, folder])
+  }, [open, discussionId, agentId, workspaceId, sessionNodeId, folder])
 
   return sources
 }

@@ -3,7 +3,7 @@ import { useParams, useNavigate, useLocation } from "react-router-dom"
 import { JournalView } from "../components/journal/journal-view"
 import { JOURNAL_ROUTE, isJournalPath, journalPath } from "../lib/journal"
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger, MasterDetailLayout, PanelHeader, Popover, PopoverContent, PopoverHeader, PopoverTitle, PopoverTrigger, Tabs, TabsList, TabsTrigger, normalizeIcon, useToast, useUiEnvironment } from "@redbamboo/ui"
-import { ChatPanel, ConversationActionsMenu, EditableTitle, MESSAGE_PARAM, PendingContextAttachment, SessionInfoButton, createSessionNodeSettingsClient, type SessionInferenceSettingsClient, ShareDialog, discussionShareSource, fetchTranscriptPayload, messageDeepLinkStep, useConversationShortcuts, useGoToMessage, useMaintenanceStatus, useShare, useTitleUpdate, withoutMessageParam, useComposerFocusSettings, usePushToTalkSettings, useChatJobs, type AttachmentTransport, type ChatJob, type ChatInputPart, type ChatQueueSnapshot, type ChatQueueTransport, type ChatQueuedItem, type ImageAttachment, type OutgoingMessageDraft, type SendOptions, type MessageBlock, type ParsedEvent, type RenderEventDetails, type PermissionDecisionPayload, type ProviderUsageSnapshot, type AccessLevel, type QuestionAnswerPayload, type TranscriptPayloadLoader, type TranscriptPayloadRef, type UploadedAttachment, ChatBlockRenderersProvider, eventInputMessageUid, parseEventPart, type EventQueueStatus, type ResolveEventQueueStatus } from "@redbamboo/chat"
+import { ChatPanel, ConversationActionsMenu, EditableTitle, MESSAGE_PARAM, PendingContextAttachment, SessionInfoButton, createSessionNodeSettingsClient, type SessionInferenceSettingsClient, ShareDialog, discussionShareSource, fetchTranscriptPayload, messageDeepLinkStep, useConversationShortcuts, useGoToMessage, useMaintenanceStatus, useShare, useTitleUpdate, withoutMessageParam, useComposerFocusSettings, usePushToTalkSettings, useChatJobs, type AttachmentTransport, type ChatJob, type ChatInputPart, type ChatQueueSnapshot, type ChatQueueTransport, type ChatQueuedItem, type ImageAttachment, type OutgoingMessageDraft, type SendOptions, type MessageBlock, type ParsedEvent, type RenderEventDetails, type PermissionDecisionPayload, type ProviderUsageSnapshot, type AccessLevel, type QuestionAnswerPayload, type TranscriptPayloadLoader, type TranscriptPayloadRef, type UploadedAttachment, ChatBlockRenderersProvider, eventInputMessageUid, parseEventPart, type EventQueueStatus, type ResolveEventQueueStatus, type SessionInfoSkills } from "@redbamboo/chat"
 import { LiveReportBlock, LiveReportHostProvider, type LiveReportHost } from "../components/live-report/live-report"
 import { LIVE_REPORT_LANGUAGE } from "../lib/live-report"
 import { captureVisibleAppContext, useBreadcrumbLabel, formatContextMessage, getEntityHref, PluginExtensionSlot, runUiSurfaceAction, useCommand, useUiSurface, VisibleAppContextCaptureError, type UiSurfaceActionResult, type VisibleAppContext } from "@redbamboo/utility"
@@ -27,6 +27,7 @@ import { WorktreeChips } from "../components/discussion/worktree-chips"
 import { DiscussionBehaviourList, OrchestrationStatus, orchestrationAccent, type BehaviourItem } from "../components/discussion/discussion-behaviour"
 import { BEHAVIOUR_ICONS, agentsWithHeartbeat, behaviourMarks, effectiveBehaviours, hasIntrinsicBehaviours } from "../lib/discussion-behaviours"
 import { AttachSkillDialog, SkillChips } from "../components/discussion/skill-chips"
+import { capabilityPath, infoAttachments, infoRequests, skillRequestPath } from "../lib/discussion-skills"
 import { ReactionPills, AddReactionButton, useReactionEmoji } from "../components/discussion/reactions"
 import { reactionMenuEntries } from "../components/discussion/reaction-actions"
 import { createNovaSpeechBackend } from "../lib/speech"
@@ -1124,12 +1125,44 @@ export function ChatView({
   // Skills, workspace, memory and node: read each time Info opens.
   const infoSources = useSessionInfoSources({
     open: sessionInfoOpen,
+    discussionId: activeDiscussion?.id,
     agentId: activeAgent?.id,
     workspaceId: activeAgent?.workspaceId,
     sessionNodeId,
     folder: sessionProjectPath,
   })
   const infoNode = infoSources.node
+  // A Skill for this discussion only: any open discussion a person talks in, LIVE included.
+  const canAttachSkills = !!activeDiscussion && activeDiscussion.type !== "heartbeat" && !discussionClosed && !owningApp
+  // The Capabilities tab: the agent's own, plus what this discussion attaches and the agent asks for. The
+  // attachments come from the discussion itself, so an attach or a decision shows while the modal is open.
+  const infoDiscussionId = activeDiscussion?.id
+  const attachedSkills = activeDiscussion?.skills
+  const attachedServers = activeDiscussion?.mcpServers
+  const skillRequests = activeDiscussion?.skillRequests
+  const serverRequests = activeDiscussion?.mcpServerRequests
+  const infoSkills = useMemo<SessionInfoSkills | null>(() => {
+    const own = infoSources.skills
+    const attached = infoAttachments(attachedSkills, attachedServers, infoSources.capabilityAbout, activeAgent?.name)
+    if (!infoDiscussionId || (!own && attached.length === 0 && !canAttachSkills)) return own
+    return {
+      items: own?.items ?? [],
+      manageHref: own?.manageHref,
+      manageLabel: own?.manageLabel,
+      attached,
+      requests: canAttachSkills ? infoRequests(skillRequests, serverRequests) : [],
+      onAttach: canAttachSkills ? kind => (kind === "mcp" ? setAttachMcpOpen(true) : setAttachSkillOpen(true)) : undefined,
+      onDetach: canAttachSkills
+        ? async attachment => { await api.delete(`${capabilityPath(infoDiscussionId, attachment.kind)}/${encodeURIComponent(attachment.id)}`) }
+        : undefined,
+      onDecide: canAttachSkills
+        ? async (request, decision) => {
+          await api.post(skillRequestPath(infoDiscussionId, request.id), { decision: decision === "deny" ? "decline" : "approve" })
+        }
+        : undefined,
+    }
+  }, [activeAgent?.name, infoDiscussionId, attachedServers, attachedSkills, canAttachSkills, infoSources.capabilityAbout,
+    infoSources.skills, serverRequests, skillRequests])
   // Discussion grouping, as the sidebar row uses it: no label (grouping off, confidential, closed or a
   // stale title) changes nothing in the hero.
   const groupLabel = activeDiscussion && settings.groupDiscussions ? discussionLabel(activeDiscussion, grouping.view) : undefined
@@ -1167,7 +1200,7 @@ export function ChatView({
         target={settings.useDiscussionThumbnails ? groupLabel.thumbnailTarget : undefined} />
     ) : undefined,
     group: groupLabel?.group ? { name: groupLabel.group, icon: `ph ph-${groupingIcon(groupVisual?.icon)}` } : undefined,
-    skills: infoSources.skills,
+    skills: infoSkills,
     node: infoNode,
     workspace: infoSources.workspace,
     memory: infoSources.memory,
@@ -1217,9 +1250,6 @@ export function ChatView({
 
   // Desktop shortcuts for the open discussion; the menus show the same keys.
   const canManageDiscussion = activeDiscussion?.type === "chat" && !discussionClosed && !owningApp
-  // A Skill for this discussion only: any open discussion a person talks in, LIVE included.
-  const canAttachSkills = !!activeDiscussion && activeDiscussion.type !== "heartbeat" && !discussionClosed && !owningApp
-
   const liveViews = findLiveHeartbeatPair(discussions, journalOpen ? journalLive : activeDiscussion)
   // Without the Journal tab, a lone Live has nothing to switch to.
   const liveHeartbeatPair = liveViews && (!floating || liveViews.heartbeat) ? liveViews : null
