@@ -90,6 +90,9 @@ public sealed record JournalEntry
 
     /// <summary>A turn that ended in the silent settle.</summary>
     public bool Silent { get; init; }
+
+    /// <summary>What started a Heartbeat turn (<see cref="JournalTurn.Trigger"/>); absent on every other entry.</summary>
+    public string? Trigger { get; init; }
     public string? DiscussionId { get; init; }
     public string? AutomationId { get; init; }
     public required IReadOnlyList<string> Filters { get; init; }

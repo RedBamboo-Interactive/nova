@@ -64,6 +64,8 @@ export interface JournalEntry {
   text?: string
   textMessageUid?: string
   silent?: boolean
+  /** What started a Heartbeat turn: tick, handoff, note, message, background or unknown. */
+  trigger?: string
   discussionId?: string
   automationId?: string
   filters: JournalFilter[]
@@ -93,7 +95,7 @@ export interface JournalStartedFrom {
 }
 
 export interface JournalLink {
-  kind: "discussion" | "message" | "note-sent" | "automation" | "job"
+  kind: "discussion" | "message" | "note-sent" | "heartbeat" | "automation" | "job"
   discussionId?: string
   messageUid?: string
   label?: string

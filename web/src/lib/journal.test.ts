@@ -241,6 +241,14 @@ test("only a tick drops its first sentence: every other card's text is whole", (
   assert.equal(journalBody(entry({ kind: "automation", title: "Quiet morning.", text: "Quiet morning." })), "Quiet morning.")
 })
 
+test("a Heartbeat turn says what started it, and a tick stays a tick", () => {
+  assert.equal(journalBadge(entry({ kind: "tick", cause: "tick", trigger: "tick" })), "Tick")
+  assert.equal(journalBadge(entry({ kind: "tick", cause: "tick" })), "Tick")
+  assert.equal(journalBadge(entry({ kind: "tick", cause: "tick", trigger: "handoff" })), "Hand-off")
+  assert.equal(journalBadge(entry({ kind: "tick", cause: "tick", trigger: "note" })), "Note")
+  assert.equal(journalBadge(entry({ kind: "tick", cause: "tick", trigger: "handoff", status: "running" })), "In progress")
+})
+
 test("every link kind becomes a real location", () => {
   const chips = journalChipLinks(entry({
     kind: "automation",
@@ -250,6 +258,7 @@ test("every link kind becomes a real location", () => {
       { kind: "discussion", discussionId: "aaaaaaaa" },
       { kind: "message", discussionId: "bbbbbbbb", messageUid: "u1", label: "Open tick" },
       { kind: "note-sent", discussionId: "cccccccc", messageUid: "n1", label: "Live", inferred: true },
+      { kind: "heartbeat", discussionId: "dddddddd", messageUid: "h3", label: "3 Heartbeat turns" },
       { kind: "automation", automationId: "auto-1", label: "Nightly" },
       { kind: "job", jobId: "12345678-aaaa" },
     ],
@@ -259,12 +268,14 @@ test("every link kind becomes a real location", () => {
     "/apps/nova/chat/aaaaaaaa?message=last-words",
     "/apps/nova/chat/bbbbbbbb?message=u1",
     "/apps/nova/chat/cccccccc?message=n1",
+    "/apps/nova/chat/dddddddd?message=h3",
     "/entity/auto-1",
     "/apps/compute/jobs?select=12345678-aaaa",
   ])
-  assert.deepEqual(chips.map((chip) => chip.label), ["Open discussion", "Open tick", "Note to Live", "Nightly", "job 12345678"])
+  assert.deepEqual(chips.map((chip) => chip.label), ["Open discussion", "Open tick", "Note to Live", "3 Heartbeat turns", "Nightly", "job 12345678"])
   assert.ok(chips[2].title)
-  assert.equal(chips[4].destructive, true)
+  assert.equal(chips[3].icon, "ph-heartbeat")
+  assert.equal(chips[5].destructive, true)
 })
 
 test("a link with no target is no chip", () => {

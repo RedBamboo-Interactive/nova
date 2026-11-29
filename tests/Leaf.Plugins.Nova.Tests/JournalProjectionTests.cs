@@ -255,6 +255,24 @@ public sealed class JournalProjectionTests
         Assert.Equal("note", turns[2].Trigger);
     }
 
+    [Fact]
+    public void A_hand_off_or_a_note_names_the_discussion_it_was_about_and_a_tick_names_none()
+    {
+        var turns = JournalProjection.Turns([
+            Canonical("user", "<nova-event source=\"orchestration\" type=\"orchestrated-idle\" discussion=\"578B9FDE\" step=\"13\">handed over</nova-event>", "u0", T0),
+            Canonical("assistant", NovaNoReply.Marker, "t1", T0.AddSeconds(5)),
+            Canonical("user", "<nova-event source=\"agent-note\" from-agent=\"Nova\" from-discussion=\"472a7dcd\" from-title=\"Hosting\">a note</nova-event>", "u1", T0.AddMinutes(1)),
+            Canonical("assistant", NovaNoReply.Marker, "t2", T0.AddMinutes(1).AddSeconds(5)),
+            Canonical("user", "<nova-event source=\"nova-1a2b3c4d\">an older note</nova-event>", "u2", T0.AddMinutes(2)),
+            Canonical("assistant", NovaNoReply.Marker, "t3", T0.AddMinutes(2).AddSeconds(5)),
+            Canonical("user", "<nova-event source=\"heartbeat-tick\" discussion=\"aaaaaaaa\">tick</nova-event>", "u3", T0.AddMinutes(3)),
+            Canonical("assistant", NovaNoReply.Marker, "t4", T0.AddMinutes(3).AddSeconds(5)),
+        ]);
+
+        Assert.Equal(new[] { "handoff", "note", "note", "tick" }, turns.Select(turn => turn.Trigger));
+        Assert.Equal(new string?[] { "578b9fde", "472a7dcd", "1a2b3c4d", null }, turns.Select(turn => turn.About));
+    }
+
     [Theory]
     [InlineData("He asked twice. Then nothing.", "He asked twice.")]
     [InlineData("Version 1.2 shipped\nsecond line", "Version 1.2 shipped")]

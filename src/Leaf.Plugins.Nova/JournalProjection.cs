@@ -51,9 +51,14 @@ public sealed record JournalCauseFacts(
 public sealed record JournalNote(
     string FromDiscussionId, string? FromTitle, string ToDiscussionId, string? MessageUid, DateTimeOffset At, bool Inferred);
 
-/// <summary>One turn of a Heartbeat discussion: everything an assistant message uid wrote that day.</summary>
+/// <summary>
+/// One turn of a Heartbeat discussion: everything an assistant message uid wrote that day.
+/// <see cref="Trigger"/> says what started it: <c>tick</c>, <c>handoff</c> (an Orchestrated discussion
+/// handed over), <c>note</c> (another instance wrote), <c>message</c>, <c>background</c> or <c>unknown</c>.
+/// <see cref="About"/> is the discussion a hand-off or a note named, when its frame says.
+/// </summary>
 public sealed record JournalTurn(
-    string MessageUid, DateTimeOffset At, string? Text, bool Silent, string Trigger);
+    string MessageUid, DateTimeOffset At, string? Text, bool Silent, string Trigger, string? About = null);
 
 public sealed record JournalAutomationItem(
     string JobId, string AutomationId, string Title, DateTimeOffset At, string Status, string? Text,
@@ -91,6 +96,13 @@ public static partial class JournalProjection
 
     [GeneratedRegex("""^\s*<heartbeat-tick\b""", RegexOptions.CultureInvariant)]
     private static partial Regex BareTick();
+
+    // A hand-off's frame names its discussion; the look-behind keeps a note's from-discussion out.
+    [GeneratedRegex("""(?<![\w-])discussion="(?<id>[0-9a-f]{8})(?![0-9a-f])""", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex DiscussionAttribute();
+
+    [GeneratedRegex("""(?<![\w-])from-discussion="(?<id>[0-9a-f]{8})(?![0-9a-f])""", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex FromDiscussionAttribute();
 
     [GeneratedRegex("(?<![0-9a-zA-Z])[0-9a-f]{7,40}(?![0-9a-zA-Z])", RegexOptions.CultureInvariant)]
     private static partial Regex HexWord();
@@ -232,24 +244,31 @@ public static partial class JournalProjection
             var trigger = triggers[uid];
             var last = list.LastOrDefault(IsAssistantText);
             var silent = last is not null && NovaNoReply.IsMarker(last.Content);
+            var (cause, about) = TriggerOf(trigger, list[0]);
             turns.Add(new(uid, trigger is null ? At(list[0]) : At(trigger),
-                silent || last is null ? null : NovaNoReply.WithoutTrailingMarker(last.Content), silent, TriggerOf(trigger, list[0])));
+                silent || last is null ? null : NovaNoReply.WithoutTrailingMarker(last.Content), silent, cause, about));
         }
         return turns;
     }
 
-    private static string TriggerOf(SessionMessage? trigger, SessionMessage first)
+    private static (string Trigger, string? About) TriggerOf(SessionMessage? trigger, SessionMessage first)
     {
         if (trigger?.Content is { } content)
         {
-            if (BareTick().IsMatch(content)) return "tick";
+            if (BareTick().IsMatch(content)) return ("tick", null);
             var frame = FramedEvent().Match(content);
-            if (frame.Success)
-                return frame.Groups["source"].Value.Equals("heartbeat-tick", StringComparison.OrdinalIgnoreCase) ? "tick" : "note";
-            return "message";
+            if (!frame.Success) return ("message", null);
+            var source = frame.Groups["source"].Value;
+            if (source.Equals("heartbeat-tick", StringComparison.OrdinalIgnoreCase)) return ("tick", null);
+            if (source.Equals("orchestration", StringComparison.OrdinalIgnoreCase))
+                return ("handoff", Attribute(DiscussionAttribute(), frame.Value));
+            return ("note", Attribute(FromDiscussionAttribute(), frame.Value) ?? SenderOfSource(source));
         }
-        return first.TurnOrigin is not null ? "background" : "unknown";
+        return (first.TurnOrigin is not null ? "background" : "unknown", null);
     }
+
+    private static string? Attribute(Regex pattern, string frame)
+        => pattern.Match(frame) is { Success: true } match ? match.Groups["id"].Value.ToLowerInvariant() : null;
 
     /// <summary>The first sentence of the Agent's own text, truncated. Nothing is composed.</summary>
     public static string FirstSentence(string text, int length = TitleLength)

@@ -237,6 +237,55 @@ public sealed class JournalReadModelTests
         Assert.Equal(1, day.Counts.Own);
     }
 
+    private static string HandOff(string discussion)
+        => $"<nova-event source=\"orchestration\" type=\"orchestrated-idle\" discussion=\"{discussion}\" step=\"2\">handed over</nova-event>";
+
+    private static string AgentNote(string fromDiscussion)
+        => $"<nova-event source=\"agent-note\" from-agent=\"Nova\" from-discussion=\"{fromDiscussion}\" from-title=\"Workstream\">a note</nova-event>";
+
+    [Fact]
+    public async Task A_silent_hand_off_or_note_folds_into_its_discussions_card_and_the_rest_stand_alone()
+    {
+        var world = new World();
+        var live = world.Live("bbbbbbb1", Morning, Morning.AddHours(2));
+        var work = world.Chat("aaaaaaa1", "Workstream", Morning, Morning.AddHours(2));
+        world.Say(work, "user", "keep going", "w0", Morning);
+        world.Say(work, "assistant", "On it.", "w1", Morning.AddSeconds(5));
+        var beat = world.Heartbeat("ccccccc1", Morning, Morning.AddHours(2));
+        void Turn(string trigger, string triggerUid, string reply, string replyUid, DateTimeOffset at)
+        {
+            world.Say(beat, "user", trigger, triggerUid, at);
+            world.Say(beat, "assistant", reply, replyUid, at.AddSeconds(5));
+        }
+        Turn("<heartbeat-tick/>", "t0", NovaNoReply.Marker, "a0", Morning);
+        Turn(HandOff("aaaaaaa1"), "h1", NovaNoReply.Marker, "a1", Morning.AddMinutes(10));
+        Turn(HandOff("aaaaaaa1"), "h2", NovaNoReply.Marker, "a2", Morning.AddMinutes(20));
+        Turn(AgentNote("aaaaaaa1"), "n1", NovaNoReply.Marker, "a3", Morning.AddMinutes(30));
+        // No card that day for ddddddd1, so its hand-off has nowhere to fold.
+        Turn(HandOff("ddddddd1"), "h3", NovaNoReply.Marker, "a4", Morning.AddMinutes(40));
+        // What a turn said is its own card.
+        Turn(HandOff("aaaaaaa1"), "h4", "The fix passed its checks.", "a5", Morning.AddMinutes(50));
+        // So is a turn that wrote to Live.
+        Turn(HandOff("aaaaaaa1"), "h5", NovaNoReply.Marker, "a6", Morning.AddHours(1));
+        world.Note(live, new EventSender(World.AgentId.ToString(), "ccccccc1", "Heartbeat"), "he should know", "note-1", Morning.AddHours(1).AddSeconds(3));
+
+        var day = await world.DayAsync();
+        var ticks = day.Entries.Where(entry => entry.Kind == JournalKinds.Tick).ToList();
+
+        Assert.Equal(new[] { "a0", "a4", "a5", "a6" }, ticks.Select(tick => tick.TextMessageUid));
+        Assert.Equal(new[] { "tick", "handoff", "handoff", "handoff" }, ticks.Select(tick => tick.Trigger));
+        Assert.Equal("Open tick", ticks[0].Links[0].Label);
+        Assert.Equal("Open hand-off", ticks[1].Links[0].Label);
+        Assert.Equal("The fix passed its checks.", ticks[2].Title);
+        Assert.Contains(JournalFilters.Own, ticks[3].Filters);
+        var card = day.Entries.Single(entry => entry.Kind == JournalKinds.Thread && entry.DiscussionId == "aaaaaaa1");
+        var folded = Assert.Single(card.Links, link => link.Kind == "heartbeat");
+        Assert.Equal("ccccccc1", folded.DiscussionId);
+        Assert.Equal("a3", folded.MessageUid);
+        Assert.Equal("3 Heartbeat turns", folded.Label);
+        Assert.Equal(4, day.Counts.Ticks);
+    }
+
     [Fact]
     public async Task An_older_unstamped_note_gives_the_same_edge_marked_inferred()
     {

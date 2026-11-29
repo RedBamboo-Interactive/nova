@@ -280,9 +280,11 @@ export function journalTone(entry: Pick<JournalEntry, "status" | "cause" | "kind
   }
 }
 
-export function journalBadge(entry: Pick<JournalEntry, "status" | "cause" | "kind">): string {
+export function journalBadge(entry: Pick<JournalEntry, "status" | "cause" | "kind" | "trigger">): string {
   if (isFailedAutomation(entry)) return "Failed"
   if (entry.status === "running") return "In progress"
+  if (entry.kind === "tick" && entry.trigger === "handoff") return "Hand-off"
+  if (entry.kind === "tick" && entry.trigger === "note") return "Note"
   switch (entry.cause) {
     case "own": return "On my own"
     case "with-you": return "With you"
@@ -352,6 +354,14 @@ function linkChip(link: JournalLink, entry: JournalEntry, automationHref: (id: s
         icon: "ph-paper-plane-tilt",
         to: discussionPath(link.discussionId, link.messageUid),
         title: link.inferred ? "Read from an older record that doesn't say this outright" : undefined,
+      }
+    case "heartbeat":
+      if (!link.discussionId) return null
+      return {
+        key: `heartbeat:${link.discussionId}:${link.messageUid ?? ""}`,
+        label: link.label ?? "Heartbeat",
+        icon: "ph-heartbeat",
+        to: discussionPath(link.discussionId, link.messageUid),
       }
     case "automation":
       if (!link.automationId) return null

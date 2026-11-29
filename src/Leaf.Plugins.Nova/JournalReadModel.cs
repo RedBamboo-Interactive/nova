@@ -265,8 +265,9 @@ public sealed class JournalReadModel(
 
         var threadEntries = await Task.WhenAll(threads.Select(discussion =>
             BuildThreadAsync(discussion, facts[discussion.Id], window, visibleJobs, notes, byId, unavailable, context, ct)));
-        entries.AddRange(threadEntries);
-        entries.AddRange(BuildTicks(candidates, facts, notes));
+        var (withTurns, folded) = FoldHeartbeatTurns(candidates, facts, notes, threadEntries);
+        entries.AddRange(withTurns);
+        entries.AddRange(BuildTicks(candidates, facts, notes, folded));
 
         IReadOnlyList<JournalAutomationInfo>? automations = null;
         if (mayReadAgent)
@@ -378,8 +379,50 @@ public sealed class JournalReadModel(
             byId.TryGetValue(note.ToDiscussionId, out var to) ? DiscussionDisplayTitle.For(to) : null,
             Inferred: note.Inferred);
 
+    private static string TurnKey(string heartbeatId, string messageUid) => $"{heartbeatId}:{messageUid}";
+
+    /// <summary>
+    /// A Heartbeat turn a hand-off or a note started is about one discussion. When it stayed silent and
+    /// wrote nothing to Live, it belongs on that discussion's card, as one link per Heartbeat to the latest
+    /// such turn, and not on a card of its own. Anything it said, or a discussion with no card that day,
+    /// keeps the turn standing alone.
+    /// </summary>
+    private static (IReadOnlyList<JournalEntry> Threads, HashSet<string> Folded) FoldHeartbeatTurns(
+        IReadOnlyList<DiscussionRead> candidates, IReadOnlyDictionary<string, DayFacts> facts,
+        IReadOnlyList<JournalNote> notes, IReadOnlyList<JournalEntry> threads)
+    {
+        var folded = new HashSet<string>(StringComparer.Ordinal);
+        var cards = threads.Where(thread => thread.DiscussionId is not null)
+            .ToDictionary(thread => thread.DiscussionId!, StringComparer.Ordinal);
+        var liveIds = candidates.Where(discussion => discussion.Type == "live").Select(discussion => discussion.Id).ToHashSet();
+        var extra = new Dictionary<string, List<JournalLink>>(StringComparer.Ordinal);
+        foreach (var heartbeat in candidates.Where(discussion => discussion.Type == HeartbeatService.DiscussionType))
+        {
+            var turns = facts[heartbeat.Id].Turns;
+            var wroteToLive = notes.Where(note => note.FromDiscussionId == heartbeat.Id && liveIds.Contains(note.ToDiscussionId))
+                .Select(note => JournalProjection.TurnAt(turns, note.At)?.MessageUid)
+                .OfType<string>().ToHashSet(StringComparer.Ordinal);
+            var foldable = turns.Where(turn => turn.Trigger is "handoff" or "note"
+                && turn.About is { } about && cards.ContainsKey(about)
+                && turn.Text is null && !wroteToLive.Contains(turn.MessageUid));
+            foreach (var group in foldable.GroupBy(turn => turn.About!, StringComparer.Ordinal))
+            {
+                var list = group.ToList();
+                foreach (var turn in list) folded.Add(TurnKey(heartbeat.Id, turn.MessageUid));
+                if (!extra.TryGetValue(group.Key, out var links)) extra[group.Key] = links = [];
+                links.Add(new("heartbeat", heartbeat.Id, list[^1].MessageUid,
+                    list.Count == 1 ? "1 Heartbeat turn" : $"{list.Count} Heartbeat turns"));
+            }
+        }
+        var result = threads.Select(thread => thread.DiscussionId is { } id && extra.TryGetValue(id, out var links)
+            ? thread with { Links = [.. thread.Links, .. links] }
+            : thread).ToList();
+        return (result, folded);
+    }
+
     private static IEnumerable<JournalEntry> BuildTicks(
-        IReadOnlyList<DiscussionRead> candidates, IReadOnlyDictionary<string, DayFacts> facts, IReadOnlyList<JournalNote> notes)
+        IReadOnlyList<DiscussionRead> candidates, IReadOnlyDictionary<string, DayFacts> facts, IReadOnlyList<JournalNote> notes,
+        IReadOnlySet<string> folded)
     {
         var liveIds = candidates.Where(discussion => discussion.Type == "live").Select(discussion => discussion.Id).ToHashSet();
         var byIdForLinks = candidates.ToDictionary(discussion => discussion.Id, StringComparer.Ordinal);
@@ -389,8 +432,10 @@ public sealed class JournalReadModel(
             var fromHere = notes.Where(note => note.FromDiscussionId == heartbeat.Id).ToList();
             foreach (var turn in read.Turns)
             {
+                if (folded.Contains(TurnKey(heartbeat.Id, turn.MessageUid))) continue;
                 var sent = fromHere.Where(note => JournalProjection.TurnAt(read.Turns, note.At)?.MessageUid == turn.MessageUid).ToList();
-                var links = new List<JournalLink> { new("message", heartbeat.Id, turn.MessageUid, "Open tick") };
+                var label = turn.Trigger switch { "handoff" => "Open hand-off", "note" => "Open turn", _ => "Open tick" };
+                var links = new List<JournalLink> { new("message", heartbeat.Id, turn.MessageUid, label) };
                 links.AddRange(sent.Select(note => NoteLink(note, byIdForLinks)));
                 var running = heartbeat.Status == "thinking" && turn.Text is null && !turn.Silent;
                 var status = running ? "running" : turn.Silent ? "silent" : "idle";
@@ -406,6 +451,7 @@ public sealed class JournalReadModel(
                     Text = turn.Text,
                     TextMessageUid = turn.MessageUid,
                     Silent = turn.Silent,
+                    Trigger = turn.Trigger,
                     DiscussionId = heartbeat.Id,
                     Filters = JournalProjection.FiltersOf(JournalKinds.Tick, JournalCauses.Tick, 0,
                         sent.Any(note => liveIds.Contains(note.ToDiscussionId))),
