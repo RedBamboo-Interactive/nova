@@ -15,7 +15,7 @@ remote creation, or external communication.
 
 Keep product judgment, architecture, established decisions, and acceptance review with Nova. Delegate a bounded implementation or research task when the receiving session has the context needed to do it well. A separate session does not inherit this discussion, Nova's memory, identity instructions, or selected Skills merely because the response names Nova as its Agent.
 
-For repository-backed delegation, the working directory is the repository checkout. The current delegate endpoint does not forward Agent instructions or selected Skill packages to that session. Supplying `agent` resolves attribution and workspace/provider defaults; it does not make the Agent workspace's Skills discoverable from a different repository. Do not invent a `skills`, `addDirs`, or `developerInstructions` request field: those are not in the delegate request contract.
+For repository-backed delegation, Code resolves the registered checkout or the branch’s worktree as the working directory. The current delegate endpoint does not forward Agent instructions or selected Skill packages to that session. Supplying `agent` resolves attribution and workspace/provider defaults; it does not make the Agent workspace's Skills discoverable from a different repository. Do not invent a `skills`, `addDirs`, or `developerInstructions` request field: those are not in the delegate request contract.
 
 ## Decide whether to start fresh
 
@@ -101,6 +101,8 @@ one or verified provider-specific behavior is required. Do not send `dockerImage
 the delegate request.
 
 ## Work on a branch
+
+For new Leaf implementation work, supply a dedicated `branch` and give its worktree one writer. Review and rebase there, then hold the canonical `main` checkout only for fast-forward and push after the touched-file tests and the normal repository gate pass. Canonical `main` supplies live builds, deploys and restarts, and Nightly uses published `origin/main`. Disposable worktree test hosts use their own processes, ports and data. Report `repository · branch (worktree)` and use Code’s dry-run remove after merge.
 
 A new repository session can work on a branch instead of the repository's checkout. Add `branch`
 (and, for a branch that does not exist yet, `base`) next to `repository`:
