@@ -445,6 +445,102 @@ public sealed class DelegationActivityTests
         Assert.True(later > first);
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(3)]
+    public async Task DiscussionCostCountsDistinctWorkersIncludingFinishedSessions(int workerCount)
+    {
+        var f = new Fixture();
+        f.Gateway.Set("parent-session", "Idle", cost: 0m);
+        for (var i = 0; i < workerCount; i++)
+        {
+            var id = $"worker-{i}";
+            f.AddMarker(id);
+            f.Gateway.Set(id, "Idle", cost: i + 1m);
+        }
+        await f.Read(); // Observe the workers as settled in the ongoing-activity projection.
+        if (workerCount > 0)
+            f.AddMarker("worker-0"); // A continuation adds a marker, not another session.
+        f.Gateway.Reads.Clear();
+
+        var cost = (await f.Activity.ReadCostAsync(f.Parent, Human()))!;
+
+        Assert.Equal(0m, cost.CurrentSession!.CostUsd);
+        Assert.Equal(workerCount, cost.DelegatedSessions.Count);
+        Assert.Equal(Enumerable.Range(1, workerCount).Sum(), cost.DelegatedCostUsd);
+        Assert.Equal(cost.DelegatedCostUsd, cost.TotalCostUsd);
+        Assert.Equal(0, cost.UnavailableCount);
+        Assert.False(cost.CostEstimated);
+        Assert.Equal(workerCount + 1, f.Gateway.Reads.Count);
+    }
+
+    [Fact]
+    public async Task DiscussionCostReportsMixedEstimatesAndCountsUnknownCosts()
+    {
+        var f = new Fixture();
+        f.Gateway.Set("parent-session", "Active", cost: 3.25m);
+        f.AddMarker("estimated");
+        f.Gateway.Set("estimated", "Idle", cost: 0.75m, estimated: true);
+        f.AddMarker("no-cost");
+        f.Gateway.Set("no-cost", "Idle");
+        f.AddMarker("deleted");
+        f.Gateway.Responses["deleted"] = (404, "{}");
+        f.AddMarker("private");
+        f.Gateway.Set("private", "Idle", confidential: true, cost: 99m);
+        f.AddMarker("scope-changed");
+        f.Gateway.Set("scope-changed", "Idle", cost: 99m);
+        f.Gateway.Responses["scope-changed"] = (200, """
+            {"session":{"id":"scope-changed","status":"Idle","userId":"owner",
+                        "ownerAgentId":"another-agent","confidential":false,"costUsd":99}}
+            """);
+
+        var cost = (await f.Activity.ReadCostAsync(f.Parent, AgentContext("agent")))!;
+
+        Assert.Equal(4m, cost.TotalCostUsd);
+        Assert.Equal(0.75m, cost.DelegatedCostUsd);
+        Assert.True(cost.CostEstimated);
+        Assert.Equal(4, cost.UnavailableCount);
+        Assert.Equal(5, cost.DelegatedSessions.Count);
+        Assert.True(Assert.Single(cost.DelegatedSessions, session => session.SessionId == "estimated").CostEstimated);
+        Assert.Null(Assert.Single(cost.DelegatedSessions, session => session.SessionId == "no-cost").CostUsd);
+        Assert.All(cost.DelegatedSessions.Where(session => session.SessionId is null), session =>
+        {
+            Assert.Null(session.Title);
+            Assert.Null(session.CostUsd);
+        });
+        Assert.DoesNotContain("private", f.Gateway.Reads);
+    }
+
+    [Fact]
+    public async Task DiscussionCostWithNoReportedValuesDoesNotReportZero()
+    {
+        var f = new Fixture();
+        f.Gateway.Set("parent-session", "Idle");
+        f.AddMarker("worker");
+        f.Gateway.Set("worker", "Idle");
+
+        var cost = (await f.Activity.ReadCostAsync(f.Parent, Human()))!;
+
+        Assert.Null(cost.TotalCostUsd);
+        Assert.Null(cost.DelegatedCostUsd);
+        Assert.Equal(2, cost.UnavailableCount);
+    }
+
+    [Fact]
+    public async Task DiscussionCostDeniesOtherAgentsBeforeReadingAnyLinksOrCosts()
+    {
+        var f = new Fixture();
+        f.AddMarker("worker");
+        f.Gateway.Set("worker", "Idle", cost: 99m);
+
+        Assert.Null(await f.Activity.ReadCostAsync(f.Parent, AgentContext("another-agent")));
+        Assert.Null(await f.Activity.ReadCostAsync(f.Parent, Human("another-owner")));
+        Assert.Empty(f.Pages);
+        Assert.Empty(f.EntityCalls);
+        Assert.Empty(f.Gateway.Reads);
+    }
+
     private sealed class Fixture
     {
         public DiscussionRead Parent = DelegationActivityTests.Parent("parent");
@@ -512,12 +608,13 @@ public sealed class DelegationActivityTests
         public readonly ConcurrentDictionary<string, LeafEntity> Canonical = new();
         public readonly ConcurrentBag<string> Reads = [];
         public void Set(string id, string status, int? depth = 0, string? queue = "empty", string? blocked = null,
-            string? reason = null, string owner = "owner", string agent = "agent", bool confidential = false)
+            string? reason = null, string owner = "owner", string agent = "agent", bool confidential = false,
+            decimal? cost = null, bool estimated = false)
         {
             SetMetadata(id, status, reason, owner, agent, confidential);
             Responses[id] = (200, JsonSerializer.Serialize(new {
                 session = new { id, status, stopReason = reason, title = "Worker title", userId = owner,
-                    ownerAgentId = agent, confidential, repositoryId = "repo-id" },
+                    ownerAgentId = agent, confidential, repositoryId = "repo-id", costUsd = cost, costEstimated = estimated },
                 inputQueue = new { depth, state = queue, blockedReason = blocked }, messages = Array.Empty<object>() }));
         }
         public void EnsureMetadata(string id)

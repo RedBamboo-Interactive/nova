@@ -17,6 +17,12 @@ public sealed record DiscussionDelegationActivity(
     int OngoingCount, IReadOnlyList<DelegationSessionActivity> Sessions, bool Available,
     int UnknownCount, IReadOnlyList<string> LinkedSessionIds);
 
+internal sealed record SessionCost(decimal? CostUsd, bool CostEstimated = false);
+internal sealed record DelegatedSessionCost(string? SessionId, string? Title, decimal? CostUsd, bool CostEstimated = false);
+internal sealed record DiscussionCost(
+    SessionCost? CurrentSession, IReadOnlyList<DelegatedSessionCost> DelegatedSessions,
+    decimal? DelegatedCostUsd, decimal? TotalCostUsd, bool CostEstimated, int UnavailableCount);
+
 internal sealed record DelegationLink(
     string SessionId, long MarkerId, string? RepositoryId, string? Repository,
     string? Branch = null, string? WorktreePath = null, DateTimeOffset? At = null);
@@ -186,6 +192,64 @@ public sealed class DelegationActivity(IDiscussions messages, RedComputeClient c
                 linked[discussion.Id].Select(link => link.SessionId).ToArray());
         }
         return result;
+    }
+
+    /// <summary>Read the known costs of the bound session and its distinct accepted delegations.</summary>
+    internal async Task<DiscussionCost?> ReadCostAsync(
+        DiscussionRead discussion, HttpContext context, CancellationToken ct = default)
+    {
+        if (!DiscussionAccessPolicy.CanRead(discussion with { Confidential = true }, context))
+            return null;
+
+        var workerIds = (await ReadLinksAsync(discussion, ct))
+            .Select(link => link.SessionId)
+            .Where(id => id != discussion.SessionId)
+            .ToHashSet(StringComparer.Ordinal);
+        var metadata = await ReadMetadataAsync(workerIds, ct);
+        using var concurrency = new SemaphoreSlim(4);
+
+        var currentTask = ReadCurrentAsync();
+        var delegatedTask = Task.WhenAll(workerIds.Select(ReadWorkerAsync));
+        await Task.WhenAll(currentTask, delegatedTask);
+        var current = await currentTask;
+        var delegated = await delegatedTask;
+
+        var known = delegated.Where(worker => worker.CostUsd != null).ToArray();
+        decimal? delegatedCost = known.Length > 0 || delegated.Length == 0
+            ? known.Sum(worker => worker.CostUsd!.Value) : null;
+        var total = current?.CostUsd is { } own
+            ? own + (delegatedCost ?? 0)
+            : known.Length > 0 ? delegatedCost : null;
+        var unavailable = delegated.Length - known.Length + (current is { CostUsd: null } ? 1 : 0);
+        return new(current, delegated, delegatedCost, total,
+            current?.CostEstimated == true || known.Any(worker => worker.CostEstimated), unavailable);
+
+        async Task<RedComputeClient.DelegationSnapshot?> ReadAuthorizedSessionAsync(string sessionId)
+        {
+            await concurrency.WaitAsync(ct);
+            try
+            {
+                var snapshot = await compute.GetDelegationSnapshotAsync(sessionId, ct);
+                return snapshot.Value is { } session && MatchesScope(discussion, session) ? session : null;
+            }
+            finally { concurrency.Release(); }
+        }
+
+        async Task<SessionCost?> ReadCurrentAsync()
+        {
+            if (discussion.SessionId is not { } id) return null;
+            var session = await ReadAuthorizedSessionAsync(id);
+            return new(session?.CostUsd, session?.CostEstimated == true);
+        }
+
+        async Task<DelegatedSessionCost> ReadWorkerAsync(string id)
+        {
+            if (metadata is null || !metadata.TryGetValue(id, out var worker) || !MatchesScope(discussion, worker)
+                || await ReadAuthorizedSessionAsync(id) is not { } session)
+                return new(null, null, null);
+
+            return new(id, worker.Title, session.CostUsd, session.CostEstimated);
+        }
     }
 
     /// <summary>

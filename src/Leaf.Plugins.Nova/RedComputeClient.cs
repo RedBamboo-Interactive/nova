@@ -879,7 +879,8 @@ public sealed class RedComputeClient(IComputeGateway gateway)
     public sealed record DelegationSnapshot(
         string Status, string? StopReason, string? Title, string? OwnerId, string? AgentId,
         bool Confidential, string? RepositoryId, int? QueueDepth, string? QueueState,
-        string? QueueBlockedReason, string? QueueErrorCode = null, string? WorkState = null);
+        string? QueueBlockedReason, string? QueueErrorCode = null, string? WorkState = null,
+        decimal? CostUsd = null, bool CostEstimated = false);
 
     public sealed record DelegationSnapshotResult(DelegationSnapshot? Value, bool Denied = false);
 
@@ -916,13 +917,18 @@ public sealed class RedComputeClient(IComputeGateway gateway)
             if (!session.TryGetProperty("confidential", out var privateNode)
                 || privateNode.ValueKind is not (JsonValueKind.True or JsonValueKind.False)) return new(null);
             var confidential = privateNode.ValueKind == JsonValueKind.True;
+            decimal? cost = session.TryGetProperty("costUsd", out var costNode)
+                && costNode.ValueKind == JsonValueKind.Number && costNode.TryGetDecimal(out var amount) && amount >= 0
+                ? amount : null;
+            var estimated = cost.HasValue && session.TryGetProperty("costEstimated", out var estimateNode)
+                && estimateNode.ValueKind == JsonValueKind.True;
             return new(new(status, DelegationActivity.String(session, "stopReason"),
                 DelegationActivity.String(session, "title"), DelegationActivity.String(session, "userId"),
                 DelegationActivity.String(session, "ownerAgentId"), confidential,
                 DelegationActivity.String(session, "repositoryId"), depth, queueState, blocked, queueError,
                 // What the session is doing, as RedCompute derives it (working, awaiting_answer,
                 // background, idle). Nova reads it rather than re-deriving from tasks or questions.
-                DelegationActivity.String(session, "workState")));
+                DelegationActivity.String(session, "workState"), cost, estimated));
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch { return new(null); }

@@ -41,6 +41,7 @@ import { LiveQuotaContext, providerUsageStore, type LiveQuotaContextValue } from
 import { useReactions } from "../hooks/use-reactions"
 import { useDisc, useNovaPendingContext, useSidebarGrouping } from "../App"
 import { useSessionStats } from "../hooks/use-session-stats"
+import { DiscussionCostPanel } from "../components/discussion/discussion-cost"
 import { useSessionInfoSources } from "../hooks/use-session-info-sources"
 import { DiscussionRunOnSetting, runOnAvailable } from "../components/run-on"
 import { useFullAccessEnabled } from "../hooks/use-full-access-enabled"
@@ -1186,6 +1187,12 @@ export function ChatView({
       iconSvgPath: p.iconSvgPath,
     })),
     loadProviderUsage: recordedUsageLoader,
+    usageCost: activeDiscussion && (
+      <DiscussionCostPanel
+        key={JSON.stringify([activeDiscussion.id, activeDiscussion.sessionId])}
+        discussionId={activeDiscussion.id}
+      />
+    ),
     inferenceSettingsClient: accessChangeable ? inferenceSettingsClient : undefined,
     nodeSettingsClient: accessChangeable ? nodeSettingsClient : undefined,
     subscribeInferenceSettings: queueTransport?.subscribe,

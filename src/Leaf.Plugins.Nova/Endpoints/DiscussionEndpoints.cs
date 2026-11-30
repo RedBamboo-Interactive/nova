@@ -1601,6 +1601,20 @@ public static class DiscussionEndpoints
             .WithSummary("Authorized transcript media output")
             .WithDescription("Streams one payload-backed RedCompute transcript output after enforcing access to its owning Nova discussion. Supports HTTP byte ranges.");
 
+        group.MapGet("/discussions/{id}/usage", async (
+            string id, HttpContext ctx, DiscussionStore store, DelegationActivity activity) =>
+        {
+            ctx.Response.Headers.CacheControl = "no-store";
+            var discussion = await store.GetAsync(id);
+            if (discussion is null) return NotFound();
+
+            var usage = await activity.ReadCostAsync(discussion, ctx, ctx.RequestAborted);
+            return usage is not null ? Results.Ok(usage) : AccessDenied(discussion);
+        })
+            .WithName("NovaDiscussionUsage")
+            .WithSummary("Known cost of a discussion and its delegated sessions")
+            .WithDescription("On-demand current session cost and distinct delegated Code session costs. Requires the discussion owner or its owning Agent. Missing costs are counted, and the total sums only reported costs.");
+
         group.MapGet("/discussions/{id}/artifacts", GetArtifactsAsync)
             .WithName("NovaDiscussionArtifacts")
             .WithSummary("Artifacts of a discussion")
