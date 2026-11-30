@@ -680,6 +680,10 @@ public sealed partial class EventDeliveryQueueTests
     {
         private readonly Dictionary<string, string> admittedKeys = [];
         public TaskCompletionSource? CreationGate { get; set; }
+        public TaskCompletionSource? MessageGate { get; set; }
+        public bool MaintenanceDraining { get; set; }
+        public string? ResumeSessionSnapshot { get; set; }
+        public List<ComputeProvenance> SessionStarts { get; } = [];
         public int SessionsRequested;
         public int SessionsCreated;
         public int FailNextMessages { get; set; }
@@ -716,13 +720,17 @@ public sealed partial class EventDeliveryQueueTests
             if (request.Method == HttpMethod.Post && path == "/ai-session/sessions")
             {
                 var number = Interlocked.Increment(ref SessionsRequested);
+                if (MaintenanceDraining)
+                    return Json(HttpStatusCode.ServiceUnavailable, """{"error":"maintenance_draining"}""");
                 if (CreationGate is { } gate) await gate.Task;
+                lock (SessionStarts) SessionStarts.Add(provenance!);
                 Interlocked.Increment(ref SessionsCreated);
                 return Json(HttpStatusCode.OK, $$"""{"id":"session-{{number}}"}""");
             }
             if (request.Method == HttpMethod.Post && path.EndsWith("/message", StringComparison.Ordinal))
             {
                 Assert.NotNull(provenance);
+                if (MessageGate is { } messageGate) await messageGate.Task;
                 var session = path.Split('/')[3];
                 var key = request.Headers.TryGetValues("X-Idempotency-Key", out var values) ? values.Single() : null;
                 var raw = await request.Content!.ReadAsStringAsync(ct);
@@ -759,6 +767,9 @@ public sealed partial class EventDeliveryQueueTests
                 return Json(HttpStatusCode.OK, $$"""{"disposition":"delivered","messageUid":"{{uid ?? Guid.NewGuid().ToString("N")}}"{{(AdmissionItem is null ? "" : $",\"item\":{AdmissionItem}")}}}""");
             }
             if (request.Method == HttpMethod.Post) return Json(HttpStatusCode.OK, "{}");
+            if (request.Method == HttpMethod.Get && ResumeSessionSnapshot is { } snapshot
+                && path.StartsWith("/ai-session/sessions/", StringComparison.Ordinal))
+                return Json(HttpStatusCode.OK, snapshot);
             return Json(HttpStatusCode.NotFound, """{"error":"not_found"}""");
         }
 

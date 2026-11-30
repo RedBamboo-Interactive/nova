@@ -53,60 +53,134 @@ public sealed class MessagePipeline(
     private readonly InstallationOwner _installationOwner = installationOwner ?? new InstallationOwner(entities);
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
 
-    private readonly ConcurrentDictionary<string, Task<string?>> _pendingSessions = new();
+    internal sealed record SessionCreation(string? SessionId, string? ErrorCode = null, string? ErrorMessage = null);
+
+    private readonly ConcurrentDictionary<string, Task<SessionCreation>> _pendingSessions = new();
 
     /// <summary>The background session creation still running for a discussion, if any.</summary>
-    public Task<string?>? PendingSessionCreation(string discussionId)
-        => _pendingSessions.TryGetValue(discussionId, out var pending) ? pending : null;
+    internal Task<SessionCreation>? PendingSessionCreation(string discussionId)
+        => _pendingSessions.GetValueOrDefault(discussionId);
+
+    private Task<SessionCreation> StartOrJoinSessionCreation(
+        string discussionId, Func<Task<SessionCreation>> start)
+    {
+        // Publish the task before starting side effects. ConcurrentDictionary value factories
+        // can run more than once, and the winning request must supply the execution context.
+        var completion = new TaskCompletionSource<SessionCreation>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var task = _pendingSessions.GetOrAdd(discussionId, completion.Task);
+        if (ReferenceEquals(task, completion.Task))
+            _ = CompleteSessionCreationAsync(discussionId, start, completion);
+        return task;
+    }
+
+    private async Task CompleteSessionCreationAsync(string discussionId, Func<Task<SessionCreation>> start,
+        TaskCompletionSource<SessionCreation> completion)
+    {
+        SessionCreation result;
+        try { result = await start(); }
+        catch (ComputeMaintenanceException ex)
+        {
+            logger.LogInformation(
+                "Session start for discussion {DiscussionId} deferred: RedCompute is draining for an update",
+                discussionId);
+            result = new(null, ComputeMaintenanceException.ErrorCode, ex.Message);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Failed to create a session for discussion {DiscussionId}", discussionId);
+            result = new(null, "redcompute_unavailable", "RedCompute could not be reached to start a session.");
+        }
+        _pendingSessions.TryRemove(discussionId, out _);
+        completion.SetResult(result);
+    }
 
     /// <summary>Kick off background session creation for a fresh discussion.</summary>
     public void BeginSessionCreation(DiscussionRead discussion, string? cause, string? callerSessionId = null,
         string? questionDiscussionId = null)
     {
         if (discussion.SessionId is not null) return;
-        var discId = discussion.Id;
-        _pendingSessions.GetOrAdd(discId, _discussionKey => Task.Run(async () =>
+        StartOrJoinSessionCreation(discussion.Id, () => Task.Run(async () =>
         {
+            var current = await store.GetAsync(discussion.EntityId);
+            if (current is null || !AllowsInitialStart(current)) return new SessionCreation(null);
+            if (current.SessionId is { } existing) return new SessionCreation(existing);
+
+            SessionCreation created;
             try
             {
-                var sessionId = await TryCreateSessionAsync(discussion.AgentId, discussion.OwnerId,
-                    discussion.QualityTier, discussion.Provider,
-                    discussionId: discussion.Id, confidential: discussion.Confidential,
-                    keepResident: KeepsSessionResident(discussion), cause: cause,
-                    unattended: StartsUnattended(discussion), callerSessionId: callerSessionId,
-                    runOnNodeId: discussion.RunOnNodeId, questionDiscussionId: questionDiscussionId);
-                if (sessionId is null)
-                {
-                    await store.TrySetStatusAsync(discussion.EntityId, DiscussionStatus.Stopped);
-                    return null;
-                }
-                var current = await store.GetAsync(discId);
-                if (current is { SessionId: null })
-                    await store.PatchAsync(current.EntityId, new JsonObject { ["session_id"] = sessionId });
-                // Events posted while the session was being created waited for it. This runs
-                // before the entry leaves _pendingSessions, so a waiter sees them delivered.
-                await DeliverQueuedEventsAsync(discussion, CancellationToken.None, userSend: false);
-                return sessionId;
+                created = await CreateDiscussionSessionAsync(current, current.OwnerId, cause,
+                    callerSessionId, questionDiscussionId: questionDiscussionId);
             }
-            catch (ComputeMaintenanceException)
+            catch (Exception ex) when (ex is not ComputeMaintenanceException)
             {
-                // Not an error: the first send retries the start and tells the sender why it waits.
-                logger.LogInformation(
-                    "Session start for discussion {DiscussionId} deferred: RedCompute is draining for an update",
-                    discussion.Id);
-                return null;
+                await store.TrySetStatusAsync(current.EntityId, DiscussionStatus.Stopped);
+                throw;
             }
-            catch (Exception ex)
+            if (created.SessionId is not { } sessionId)
             {
-                logger.LogError(ex,
-                    "Failed to create session for discussion {DiscussionId} and Agent {AgentId}",
-                    discussion.Id, discussion.AgentId);
-                try { await store.TrySetStatusAsync(discussion.EntityId, DiscussionStatus.Stopped); }
-                catch { /* best effort */ }
-                return null;
+                await store.TrySetStatusAsync(current.EntityId, DiscussionStatus.Stopped);
+                return created;
             }
-            finally { _pendingSessions.TryRemove(discId, out _); }
+            await store.PatchAsync(current.EntityId, new JsonObject { ["session_id"] = sessionId });
+            // Events posted while the session was being created waited for it.
+            await DeliverQueuedEventsAsync(current, CancellationToken.None, userSend: false);
+            return created;
         }));
+    }
+
+    /// <summary>Start a session for the original Agent's already accepted creation brief.</summary>
+    internal async Task<SessionCreation> ResumeAcceptedBriefAsync(DiscussionRead discussion,
+        string agentId, string ownerId, string callerSessionId, string? questionDiscussionId, CancellationToken ct)
+    {
+        if (PendingSessionCreation(discussion.Id) is { } pending) return await pending;
+        if (eventInjector is null || !await eventInjector.HasPendingAgentBriefAsync(discussion, agentId, ct))
+            return new(null);
+
+        return await StartOrJoinSessionCreation(discussion.Id, async () =>
+        {
+            var created = await DiscussionEntityGate.RunAsync(discussion.EntityId, async () =>
+            {
+                var current = await store.GetAsync(discussion.EntityId, ct);
+                if (current is null || current.Status != DiscussionStatus.Idle || !AllowsInitialStart(current)
+                    || !string.Equals(current.AgentId, agentId, StringComparison.OrdinalIgnoreCase)
+                    || !string.Equals(current.OwnerId, ownerId, StringComparison.OrdinalIgnoreCase))
+                    return new SessionCreation(null);
+                if (current.SessionId is { } existing) return new SessionCreation(existing);
+                if (!await eventInjector.HasPendingAgentBriefAsync(current, agentId, ct))
+                    return new SessionCreation(null);
+
+                // The existing entity gate orders this start and attachment against stop/archive.
+                // Once Compute accepts the launch, finish attaching it even if the caller disconnects.
+                ct.ThrowIfCancellationRequested();
+                var result = await CreateDiscussionSessionAsync(current, ownerId, ComputeCauses.Agent,
+                    callerSessionId, questionDiscussionId: questionDiscussionId,
+                    entrypointRoute: "/api/apps/nova/discussions/{id}/resume");
+                if (result.SessionId is { } id)
+                    await entities.PatchAsync(current.EntityId, new JsonObject { ["session_id"] = id });
+                return result;
+            }, ct);
+            if (created.SessionId is not null)
+                await DeliverQueuedEventsAsync(discussion, CancellationToken.None, userSend: false);
+            return created;
+        });
+    }
+
+    private static bool AllowsInitialStart(DiscussionRead discussion)
+        => discussion.Status is not DiscussionStatus.Stopped && !DiscussionStatus.IsClosed(discussion.Status)
+            && !DiscussionApplicationOwner.IsForeign(discussion);
+
+    private async Task<SessionCreation> CreateDiscussionSessionAsync(DiscussionRead discussion,
+        string? ownerId, string? cause, string? callerSessionId, CancellationToken ct = default,
+        string? questionDiscussionId = null, string entrypointRoute = "/api/apps/nova/discussions/{id}/messages")
+    {
+        SessionCreateRefusal? refusal = null;
+        var id = await TryCreateSessionAsync(discussion.AgentId, ownerId, discussion.QualityTier, discussion.Provider,
+            ct, discussion.Id, entrypointRoute, confidential: discussion.Confidential,
+            keepResident: KeepsSessionResident(discussion), cause: cause, unattended: StartsUnattended(discussion),
+            callerSessionId: callerSessionId, runOnNodeId: discussion.RunOnNodeId, refused: value => refusal = value,
+            questionDiscussionId: questionDiscussionId);
+        return id is not null ? new(id) : refusal is not null ? new(null, refusal.Code, refusal.Describe())
+            : new(null, "redcompute_unavailable", "RedCompute refused to create a session.");
     }
 
     /// <summary>
@@ -346,52 +420,43 @@ public sealed class MessagePipeline(
         var sessionIsNew = false;
         var computeOwnerId = discussion.OwnerId;
 
-        // Peek: the creation removes itself when done, and a concurrent send or event
-        // must still find it rather than start a second session.
-        if (sessionId is null && _pendingSessions.TryGetValue(discussion.Id, out var pending))
-            sessionId = await pending;
+        // A normal send can join a concurrent open or signed brief recovery.
+        if (sessionId is null && PendingSessionCreation(discussion.Id) is { } pending)
+            sessionId = (await pending).SessionId;
 
         if (sessionId is null)
         {
-            computeOwnerId = DiscussionOwnership.ResolveForSessionStart(
-                discussion.OwnerId, userId, needsSession: true,
-                await _installationOwner.ResolveAsync(ct));
-            SessionCreateRefusal? refusal = null;
-            try
+            var result = await StartOrJoinSessionCreation(discussion.Id, async () =>
             {
-                sessionId = await TryCreateSessionAsync(discussion.AgentId, computeOwnerId,
-                    discussion.QualityTier, discussion.Provider, ct, discussion.Id,
-                    confidential: discussion.Confidential,
-                    keepResident: KeepsSessionResident(discussion),
-                    cause: cause, unattended: StartsUnattended(discussion),
-                    callerSessionId: callerSessionId, runOnNodeId: discussion.RunOnNodeId,
-                    refused: value => refusal = value);
-            }
-            catch (ComputeMaintenanceException ex)
-            {
-                return new(false, null, ComputeMaintenanceException.ErrorCode, ex.Message);
-            }
-            catch (Exception ex)
-            {
-                logger.LogError(ex,
-                    "Failed to start a session for discussion {DiscussionId} and Agent {AgentId}",
-                    discussion.Id, discussion.AgentId);
-                return new(false, null, "redcompute_unavailable",
-                    "RedCompute could not be reached to start a session. Check that it is running on its configured port.");
-            }
+                var latest = await store.GetAsync(discussion.EntityId, ct);
+                if (latest is null)
+                    return new(null, "discussion_not_found", "The discussion no longer exists.");
+                if (DiscussionMutationPolicy.RejectSend(latest))
+                    return new(null, "closed", "Archived discussions are read-only.");
+                if (DiscussionApplicationOwner.IsForeign(latest))
+                    return new(null, DiscussionApplicationOwner.ErrorCode, DiscussionApplicationOwner.Message(latest));
+                if (latest.SessionId is { } existing) return new(existing);
 
+                var currentOwner = DiscussionOwnership.ResolveForSessionStart(
+                    latest.OwnerId, userId, needsSession: true, await _installationOwner.ResolveAsync(ct));
+                var created = await CreateDiscussionSessionAsync(latest, currentOwner, cause, callerSessionId, ct);
+                if (created.SessionId is { } id)
+                {
+                    sessionIsNew = true;
+                    var sessionPatch = new JsonObject { ["session_id"] = id };
+                    if (!string.Equals(currentOwner, latest.OwnerId, StringComparison.Ordinal))
+                        sessionPatch["owner_id"] = currentOwner;
+                    await store.PatchAsync(latest.EntityId, sessionPatch, ct: ct);
+                }
+                return created;
+            });
+
+            sessionId = result.SessionId;
             if (sessionId is null)
-                return refusal is null
-                    ? new(false, null, "redcompute_unavailable", "RedCompute refused to create a session.")
-                    : new(false, null, refusal.Code, refusal.Describe());
-
-            sessionIsNew = true;
-            var sessionPatch = new JsonObject { ["session_id"] = sessionId };
-            if (!string.Equals(computeOwnerId, discussion.OwnerId, StringComparison.Ordinal))
-                sessionPatch["owner_id"] = computeOwnerId;
-            await store.PatchAsync(discussion.EntityId, sessionPatch, ct: ct);
-
+                return new(false, null, result.ErrorCode, result.ErrorMessage);
         }
+        if (discussion.SessionId is null && await store.GetAsync(discussion.EntityId, ct) is { } attached)
+            computeOwnerId = attached.OwnerId;
 
         var agent = discussion.AgentId != null ? await agents.GetAgentAsync(discussion.AgentId, ct) : null;
         if (agent == null)

@@ -71,6 +71,8 @@ public sealed class DiscussionLifecycle(
         try
         {
             var since = archivingSince.GetOrAdd(entityId, _ => clock.GetUtcNow());
+            // A session may have attached while this archive waited to commit its intent.
+            sessionId ??= (await store.GetAsync(entityId, ct))?.SessionId;
             if (sessionId != null)
             {
                 // Issued on every attempt, so the pass that finds the deadline expired

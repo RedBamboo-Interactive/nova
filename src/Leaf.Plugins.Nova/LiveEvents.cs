@@ -80,10 +80,26 @@ public sealed class EventInjector(
         string? requestIdempotencyKey, CancellationToken ct = default, EventSender? stamped = null,
         string? delivery = null)
     {
-        var key = requestIdempotencyKey is null ? null : $"event-request:{requestIdempotencyKey}";
+        var key = requestIdempotencyKey is null ? null : EventRequestKey(requestIdempotencyKey);
         return InjectCoreAsync(discussion, content, type, source, senderAgentId, replyToDiscussionId,
             metadata, userId, key, redeliverOnReuse: key is not null, ct, key, null, keyByUid: true,
             stamped: stamped, delivery: delivery);
+    }
+
+    internal static string CreationBriefKey(string discussionId) => $"discussion-brief:{discussionId}";
+
+    private static string EventRequestKey(string requestKey) => $"event-request:{requestKey}";
+
+    internal const string CreationBriefMetadataKey = "creation_brief";
+
+    internal Task<EventInjectionResult> InjectCreationBriefAsync(DiscussionRead discussion, string content,
+        string? userId, EventSender? stamped, CancellationToken ct)
+    {
+        var key = EventRequestKey(CreationBriefKey(discussion.Id));
+        return InjectCoreAsync(discussion, content, null,
+            stamped is null ? "discussion-brief" : EventSender.DefaultSource, null, null, null, userId,
+            key, redeliverOnReuse: true, ct, key, null, requireOpen: true, keyByUid: true,
+            stamped: stamped, creationBrief: true);
     }
 
     /// <summary>
@@ -130,7 +146,7 @@ public sealed class EventInjector(
         string? idempotencyKey, bool redeliverOnReuse, CancellationToken ct,
         string? deliveryIdempotencyKey, PluginLiveEventRecipient? recipient,
         bool requireOpen = false, bool framed = false, bool keyByUid = false, EventSender? stamped = null,
-        string? delivery = null)
+        string? delivery = null, bool creationBrief = false)
     {
         // The signed sender replaces whatever the caller said about itself.
         if (stamped is not null) senderAgentId = stamped.AgentId;
@@ -222,6 +238,7 @@ public sealed class EventInjector(
             // asked for, or RedCompute's fingerprint would refuse it as a different input.
             if (delivery is not null) record[RequestedDeliveryKey] = delivery;
             stamped?.WriteTo(record);
+            if (creationBrief) record[CreationBriefMetadataKey] = true;
             await discussions.PostAsync(discussion.EntityId, role, content, record, userId, ct);
             return true;
         }, ct);
@@ -593,7 +610,8 @@ public sealed class EventInjector(
                     if (delivered > 0) await ReleaseHeldQuietlyAsync(discussionEntityId, ct);
                     return new(EventDrainStatus.Drained, delivered);
                 }
-                if (current.SessionId is not { } sessionId) return new(EventDrainStatus.WaitingForSession, delivered);
+                if (current.SessionId is not { } sessionId || DiscussionStatus.IsClosed(current.Status))
+                    return new(EventDrainStatus.WaitingForSession, delivered);
 
                 foreach (var entry in queue)
                 {
@@ -713,15 +731,36 @@ public sealed class EventInjector(
             : new(EventDelivery.Delivered, uid);
     }
 
+    /// <summary>Verify the initial brief is both pending and durably recorded. Recheck under the
+    /// entity gate before starting a session on the strength of this record.</summary>
+    internal async Task<bool> HasPendingAgentBriefAsync(DiscussionRead discussion, string agentId, CancellationToken ct)
+    {
+        var key = EventRequestKey(CreationBriefKey(discussion.Id));
+        var admissionKey = PendingEventDeliveries.AdmissionKey(key);
+        var entity = await entities.GetAsync(discussion.EntityId, ct);
+        if (entity is null) return false;
+        var entry = PendingEventDeliveries.Read(entity.Data).FirstOrDefault(item => item.AdmissionKey == admissionKey);
+        if (entry is null || Expired([entry], EventQueuePolicy.For(discussion)).Count != 0) return false;
+        var records = await ReadQueuedRecordsAsync(discussion.EntityId, [entry], ct);
+        // Ordinary /event metadata is stored in parts. Only the create route can stamp
+        // this record field. Older unstamped briefs remain retryable by the original create key.
+        return records.TryGetValue(entry.Uid, out var record) && record.Role == "user"
+            && record.Metadata[CreationBriefMetadataKey] is JsonValue origin
+            && origin.TryGetValue<bool>(out var isCreationBrief) && isCreationBrief
+            && record.Metadata["idempotency_key"] is JsonValue value
+            && value.TryGetValue<string>(out var storedKey) && storedKey == key
+            && EventSender.Read(record.Metadata) is { } sender
+            && string.Equals(sender.AgentId, agentId, StringComparison.OrdinalIgnoreCase);
+    }
+
     /// <summary>Under the gate: the queue as it should be delivered now, expired entries removed and
     /// counted, and the drop count shown once the session is there.</summary>
     private async Task<(DiscussionRead? Current, List<PendingEventDelivery> Queue, Dictionary<string, DiscussionMessage> Records)>
         ReadQueueAsync(Guid entityId, CancellationToken ct)
     {
-        var records = new Dictionary<string, DiscussionMessage>(StringComparer.Ordinal);
         var entity = await entities.GetAsync(entityId, ct);
         var current = entity is { TypeSlug: "discussion" } ? DiscussionStore.Map(entity) : null;
-        if (current is null) return (null, [], records);
+        if (current is null) return (null, [], []);
         var queue = PendingEventDeliveries.Read(entity!.Data);
         var policy = EventQueuePolicy.For(current);
         var expired = Expired(queue, policy);
@@ -733,8 +772,13 @@ public sealed class EventInjector(
             await RecordDropsAsync(entity, current, patch, [], expired, policy, ct);
             await entities.PatchAsync(entityId, patch, null, ct);
         }
-        if (queue.Count == 0) return (current, queue, records);
+        return (current, queue, await ReadQueuedRecordsAsync(entityId, queue, ct));
+    }
 
+    private async Task<Dictionary<string, DiscussionMessage>> ReadQueuedRecordsAsync(Guid entityId,
+        IReadOnlyList<PendingEventDelivery> queue, CancellationToken ct)
+    {
+        var records = new Dictionary<string, DiscussionMessage>(StringComparer.Ordinal);
         var wanted = queue.Select(entry => entry.Uid).ToHashSet(StringComparer.Ordinal);
         long afterId = 0;
         while (records.Count < wanted.Count)
@@ -749,7 +793,7 @@ public sealed class EventInjector(
             if (nextId <= afterId) throw new InvalidOperationException("Discussion event lookup did not advance");
             afterId = nextId;
         }
-        return (current, queue, records);
+        return records;
     }
 
     /// <summary>Under the gate: adds the event to the discussion's held list, once.</summary>

@@ -240,6 +240,8 @@ public static class DiscussionEndpoints
             return Results.BadRequest(new { error = "Content is required" });
         if (request.IdempotencyKey is { } requestKey && (string.IsNullOrWhiteSpace(requestKey) || requestKey.Length > 200))
             return Results.BadRequest(new { error = "invalid_idempotency_key", message = "idempotencyKey must be 1-200 characters" });
+        if (request.IdempotencyKey == EventInjector.CreationBriefKey(discussion.Id))
+            return Results.BadRequest(new { error = "reserved_idempotency_key", message = "This key belongs to the initial discussion brief." });
         if (DelegateEndpoints.EventDeliveryError(request.Delivery) is { } deliveryError)
             return Results.BadRequest(deliveryError);
         // An event is delivered into the discussion's session: not into one above the caller's own level.
@@ -325,10 +327,117 @@ public static class DiscussionEndpoints
         return (new RequestReference(from.Id, body.MessageUid.Trim()), null);
     }
 
-    private const int MaxCreationTitleLength = 200;
+    internal static async Task<IResult> ResumeDiscussionAsync(string id, HttpContext ctx,
+        DiscussionStore store, RedComputeClient redCompute, AgentDirectory agents, IEntityStore entities,
+        MessagePipeline pipeline)
+    {
+        var discussion = await store.GetAsync(id);
+        if (discussion is null) return NotFound();
+        if (!DiscussionAccessPolicy.CanRead(discussion, ctx)) return AccessDenied(discussion);
+        if (DiscussionStatus.IsClosed(discussion.Status))
+            return Results.Json(new { error = "closed", message = "Archived discussions cannot be resumed" }, statusCode: 409);
 
-    /// <summary>The source of a brief from a caller that isn't a signed Agent.</summary>
-    private const string BriefSource = "discussion-brief";
+        if (discussion.SessionId is null)
+        {
+            if (DiscussionApplicationOwner.IsForeign(discussion)) return DiscussionApplicationOwner.Refusal(discussion);
+            var actor = DiscussionAccessPolicy.ReadSignedActor(ctx.User);
+            var ownerId = UserId(ctx);
+            if (discussion.Status == DiscussionStatus.Idle && actor is { IsAgent: true }
+                && ownerId is not null
+                && string.Equals(ownerId, discussion.OwnerId, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(actor.Id, discussion.AgentId, StringComparison.OrdinalIgnoreCase)
+                && DelegateEndpoints.CallerSessionId(ctx.User) is { } callerSessionId)
+            {
+                var questionDiscussionId = await BriefQuestionDiscussionAsync(discussion, ctx, store);
+                var result = await pipeline.ResumeAcceptedBriefAsync(discussion, actor.Id, ownerId,
+                    callerSessionId, questionDiscussionId, ctx.RequestAborted);
+                var current = await store.GetAsync(discussion.EntityId, ctx.RequestAborted);
+                if (current is null) return NotFound();
+                if (DiscussionStatus.IsClosed(current.Status)) return Closed();
+                if (result.ErrorCode == ComputeMaintenanceException.ErrorCode)
+                    return Results.Json(new
+                    {
+                        error = result.ErrorCode,
+                        message = "The brief is saved. Retry resume after the update finishes.",
+                    }, statusCode: 503);
+                if (result.ErrorCode is not null)
+                    return Results.Json(new { error = result.ErrorCode, message = result.ErrorMessage },
+                        statusCode: 502);
+                return Results.Ok(new { sessionId = current.SessionId, status = current.Status, initialized = current.SessionId is not null });
+            }
+            // A blank or assistant-populated deferred discussion starts on the first user reply.
+            return Results.Ok(new { sessionId = (string?)null, status = discussion.Status, initialized = false });
+        }
+
+        // The ID can be attached before the initial drain completes and before Compute's readable
+        // session mirror catches up. A concurrent resume must not detach that new session.
+        if (pipeline.PendingSessionCreation(discussion.Id) is not null)
+            return Results.Ok(new { sessionId = discussion.SessionId, status = discussion.Status, initialized = true });
+
+        var probe = await redCompute.ProbeSessionForResumeAsync(discussion.SessionId);
+        if (!probe.Reachable)
+            return Results.Json(new { error = "redcompute_unavailable", message = "RedCompute could not be reached" }, statusCode: 503);
+
+        if (!probe.Exists || string.IsNullOrWhiteSpace(probe.ProviderSessionId))
+        {
+            // Reopen must never discard the retained archive/session link.
+            // Leave it visibly stopped so the user sees the provider history
+            // is unavailable and can retry or inspect the read-only transcript.
+            if (ctx.Request.Query["reopened"].FirstOrDefault() == "true")
+                return Results.Json(new
+                {
+                    error = "resume_failed",
+                    message = "The archived provider session is no longer available",
+                }, statusCode: 502);
+            var oldSessionId = discussion.SessionId;
+            await store.PatchAsync(discussion.EntityId, new JsonObject
+            {
+                ["session_id"] = null,
+                ["status"] = DiscussionStatus.Idle,
+            });
+            await redCompute.DismissAsync(oldSessionId);
+            return Results.Ok(new { sessionId = (string?)null, status = DiscussionStatus.Idle, initialized = false });
+        }
+
+        // A send from a stale client view can land on a session that is already
+        // running; RedCompute answers that resume with a 500. Resume is idempotent
+        // here: a live session is the outcome the caller wanted.
+        if (probe.Status is "Active" or "Idle" or "Starting")
+        {
+            var liveStatus = await store.TrySetStatusAsync(discussion.EntityId,
+                DiscussionStatus.FromSessionStatus(probe.Status, discussion.Type) ?? DiscussionStatus.Idle);
+            return Results.Ok(new { sessionId = discussion.SessionId, status = liveStatus ?? discussion.Status, initialized = true });
+        }
+
+        var agent = discussion.AgentId != null ? await agents.GetAgentAsync(discussion.AgentId, ctx.RequestAborted) : null;
+        if (agent == null)
+            return Results.Json(new { error = "missing_agent", message = "The discussion has no linked Agent entity" }, statusCode: 422);
+        var beneficiary = await NovaComputeProvenance.ResolveBeneficiaryAsync(entities, discussion.OwnerId, ctx.RequestAborted);
+        var provenance = await NovaComputeProvenance.CreateAsync(entities, agent, beneficiary,
+            $"/api/apps/nova/discussions/{id}/resume",
+            [new ComputeContextReference("discussion", id),
+             new ComputeContextReference("session", discussion.SessionId)], method: "POST",
+            ct: ctx.RequestAborted, cause: NovaComputeProvenance.RequestCause(ctx, discussion.OwnerId));
+        if (!await redCompute.ResumeAsync(discussion.SessionId, provenance, ctx.RequestAborted))
+            return Results.Json(new { error = "resume_failed", message = "The provider session could not be resumed" }, statusCode: 502);
+
+        var resumedStatus = await store.TrySetStatusAsync(discussion.EntityId, DiscussionStatus.Idle);
+        return Results.Ok(new { sessionId = discussion.SessionId, status = resumedStatus ?? discussion.Status, initialized = true });
+    }
+
+    private static async Task<string?> BriefQuestionDiscussionAsync(
+        DiscussionRead discussion, HttpContext ctx, DiscussionStore store)
+    {
+        if (DiscussionAccessPolicy.ReadSignedActor(ctx.User) is not { IsAgent: true, DiscussionId: { } callerId }
+            || callerId == discussion.Id || await store.GetAsync(callerId, ctx.RequestAborted) is not { } caller
+            || !DiscussionAccessPolicy.CanRead(caller, ctx)
+            || !string.Equals(caller.OwnerId, discussion.OwnerId, StringComparison.Ordinal)
+            || (discussion.Confidential && !string.Equals(caller.AgentId, discussion.AgentId, StringComparison.Ordinal)))
+            return null;
+        return caller.Id;
+    }
+
+    private const int MaxCreationTitleLength = 200;
 
     private static string? SignedAgentId(HttpContext ctx)
         => DiscussionAccessPolicy.ReadSignedActor(ctx.User) is { IsAgent: true } actor ? actor.Id : null;
@@ -438,9 +547,7 @@ public static class DiscussionEndpoints
         {
             var stamped = await EventSender.ResolveAsync(ctx.User, store, discussion, ctx.RequestAborted);
             if (stamped is not null) stamped = stamped with { RequestedIn = requestedIn };
-            briefResult = await injector.InjectEventAsync(discussion, brief, null,
-                stamped is not null ? EventSender.DefaultSource : BriefSource,
-                null, null, null, UserId(ctx), $"discussion-brief:{discussion.Id}", ctx.RequestAborted, stamped);
+            briefResult = await injector.InjectCreationBriefAsync(discussion, brief, UserId(ctx), stamped, ctx.RequestAborted);
             await SentNote.RecordAsync(ctx.User, store, injector, discussion, brief, briefResult.MessageUid,
                 SentNote.Failed(briefResult.Delivery), UserId(ctx), ctx.RequestAborted);
         }
@@ -448,15 +555,9 @@ public static class DiscussionEndpoints
         // Delivery discussions populated through nova-message do not need an
         // empty provider session. Create it on the first user reply instead,
         // when MessagePipeline can also replay the persisted assistant post.
-        if (createReq?.DeferSession != true)
+        if (createReq?.DeferSession != true && briefResult?.Delivery != EventDelivery.Denied)
         {
-            string? questionDiscussionId = null;
-            if (brief is not null && DiscussionAccessPolicy.ReadSignedActor(ctx.User) is { IsAgent: true, DiscussionId: { } callerId }
-                && callerId != discussion.Id && await store.GetAsync(callerId, ctx.RequestAborted) is { } caller
-                && DiscussionAccessPolicy.CanRead(caller, ctx)
-                && string.Equals(caller.OwnerId, discussion.OwnerId, StringComparison.Ordinal)
-                && (!discussion.Confidential || string.Equals(caller.AgentId, discussion.AgentId, StringComparison.Ordinal)))
-                questionDiscussionId = caller.Id;
+            var questionDiscussionId = brief is null ? null : await BriefQuestionDiscussionAsync(discussion, ctx, store);
             pipeline.BeginSessionCreation(discussion,
                 NovaComputeProvenance.RequestCause(ctx, discussion.OwnerId),
                 DelegateEndpoints.CallerSessionId(ctx.User), questionDiscussionId);
@@ -1956,79 +2057,11 @@ public static class DiscussionEndpoints
         })
             .WithSummary("Marks a discussion as stopped in Nova. This only records the status; it does not stop the session.");
 
-        group.MapPost("/discussions/{id}/resume", async (string id, HttpContext ctx,
-            DiscussionStore store, RedComputeClient redCompute, AgentDirectory agents,
-            [FromKeyedServices(NovaAppPlugin.PluginId)] IEntityStore entities) =>
-        {
-            var discussion = await store.GetAsync(id);
-            if (discussion is null) return NotFound();
-            if (!DiscussionAccessPolicy.CanRead(discussion, ctx)) return AccessDenied(discussion);
-            if (DiscussionStatus.IsClosed(discussion.Status))
-                return Results.Json(new { error = "closed", message = "Archived discussions cannot be resumed" }, statusCode: 409);
-
-            // A delivery discussion can be populated through nova-message before
-            // its provider receives a turn. The attached RedCompute row is then
-            // only an empty shell: there is no provider conversation/thread to
-            // resume. Detach it and let SendAsync lazily create the configured
-            // provider session on the user's first reply; that path already
-            // replays the persisted nova-message into the fresh session.
-            if (discussion.SessionId is null)
-            {
-                var status = await store.TrySetStatusAsync(discussion.EntityId, DiscussionStatus.Idle);
-                return Results.Ok(new { sessionId = (string?)null, status = status ?? discussion.Status, initialized = false });
-            }
-
-            var probe = await redCompute.ProbeSessionForResumeAsync(discussion.SessionId);
-            if (!probe.Reachable)
-                return Results.Json(new { error = "redcompute_unavailable", message = "RedCompute could not be reached" }, statusCode: 503);
-
-            if (!probe.Exists || string.IsNullOrWhiteSpace(probe.ProviderSessionId))
-            {
-                // Reopen must never discard the retained archive/session link.
-                // Leave it visibly stopped so the user sees the provider history
-                // is unavailable and can retry or inspect the read-only transcript.
-                if (ctx.Request.Query["reopened"].FirstOrDefault() == "true")
-                    return Results.Json(new
-                    {
-                        error = "resume_failed",
-                        message = "The archived provider session is no longer available",
-                    }, statusCode: 502);
-                var oldSessionId = discussion.SessionId;
-                await store.PatchAsync(discussion.EntityId, new JsonObject
-                {
-                    ["session_id"] = null,
-                    ["status"] = DiscussionStatus.Idle,
-                });
-                await redCompute.DismissAsync(oldSessionId);
-                return Results.Ok(new { sessionId = (string?)null, status = DiscussionStatus.Idle, initialized = false });
-            }
-
-            // A send from a stale client view can land on a session that is already
-            // running; RedCompute answers that resume with a 500. Resume is idempotent
-            // here: a live session is the outcome the caller wanted.
-            if (probe.Status is "Active" or "Idle" or "Starting")
-            {
-                var liveStatus = await store.TrySetStatusAsync(discussion.EntityId,
-                    DiscussionStatus.FromSessionStatus(probe.Status, discussion.Type) ?? DiscussionStatus.Idle);
-                return Results.Ok(new { sessionId = discussion.SessionId, status = liveStatus ?? discussion.Status, initialized = true });
-            }
-
-            var agent = discussion.AgentId != null ? await agents.GetAgentAsync(discussion.AgentId, ctx.RequestAborted) : null;
-            if (agent == null)
-                return Results.Json(new { error = "missing_agent", message = "The discussion has no linked Agent entity" }, statusCode: 422);
-            var beneficiary = await NovaComputeProvenance.ResolveBeneficiaryAsync(entities, discussion.OwnerId, ctx.RequestAborted);
-            var provenance = await NovaComputeProvenance.CreateAsync(entities, agent, beneficiary,
-                $"/api/apps/nova/discussions/{id}/resume",
-                [new ComputeContextReference("discussion", id),
-                 new ComputeContextReference("session", discussion.SessionId)], method: "POST",
-                ct: ctx.RequestAborted, cause: NovaComputeProvenance.RequestCause(ctx, discussion.OwnerId));
-            if (!await redCompute.ResumeAsync(discussion.SessionId, provenance, ctx.RequestAborted))
-                return Results.Json(new { error = "resume_failed", message = "The provider session could not be resumed" }, statusCode: 502);
-
-            var resumedStatus = await store.TrySetStatusAsync(discussion.EntityId, DiscussionStatus.Idle);
-            return Results.Ok(new { sessionId = discussion.SessionId, status = resumedStatus ?? discussion.Status, initialized = true });
-        })
-            .WithSummary("Resumes a discussion's provider session so it can take a new turn; a session that is already running is left as is. Archived discussions return 409.");
+        group.MapPost("/discussions/{id}/resume", (string id, HttpContext ctx,
+            DiscussionStore store, RedComputeClient redCompute, AgentDirectory agents, MessagePipeline pipeline,
+            [FromKeyedServices(NovaAppPlugin.PluginId)] IEntityStore entities)
+            => ResumeDiscussionAsync(id, ctx, store, redCompute, agents, entities, pipeline))
+            .WithSummary("Resumes a discussion's provider session so it can take a new turn. A signed Agent can also start its own sessionless discussion's pending creation brief. Archived discussions return 409.");
 
         group.MapPost("/discussions/{id}/reopen", async (
             string id,

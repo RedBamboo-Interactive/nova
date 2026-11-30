@@ -27,10 +27,12 @@ public sealed partial class EventDeliveryQueueTests
         Assert.False(AskEndpoints.AsksAsNote(Person()));
     }
 
-    private static ClaimsPrincipal Signed(string kind, string id, string? discussion = Origin, string sub = Owner)
+    private static ClaimsPrincipal Signed(string kind, string id, string? discussion = Origin, string sub = Owner,
+        string? sessionId = null)
     {
         var context = new JsonArray();
         if (discussion is not null) context.Add(new JsonObject { ["kind"] = "discussion", ["id"] = discussion });
+        if (sessionId is not null) context.Add(new JsonObject { ["kind"] = "session", ["id"] = sessionId });
         context.Add(new JsonObject { ["kind"] = "workspace", ["id"] = "not-a-discussion" });
         return new(new ClaimsIdentity(
         [
