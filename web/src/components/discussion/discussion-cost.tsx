@@ -25,16 +25,42 @@ function formatCost(amount: number | null, estimated = false): string {
   return `$${amount.toFixed(4)}${estimated ? " est." : ""}`
 }
 
-export function DiscussionCostPanel({ discussionId }: { discussionId: string }) {
-  const [usage, setUsage] = useState<DiscussionCost | null>()
+export function useDiscussionCost(discussionId: string | undefined, sessionId: string | null | undefined, open: boolean) {
+  const key = open && discussionId ? JSON.stringify([discussionId, sessionId]) : null
+  const [snapshot, setSnapshot] = useState<{ key: string; usage: DiscussionCost | null }>()
   useEffect(() => {
-    const request = new AbortController()
-    api.get<DiscussionCost>(`/api/apps/nova/discussions/${encodeURIComponent(discussionId)}/usage`, request.signal)
-      .then(result => { if (!request.signal.aborted) setUsage(result) })
-      .catch(() => { if (!request.signal.aborted) setUsage(null) })
-    return () => request.abort()
-  }, [discussionId])
+    if (!key || !discussionId) {
+      setSnapshot(undefined)
+      return
+    }
 
+    const request = new AbortController()
+    const settle = (usage: DiscussionCost | null) => {
+      if (!request.signal.aborted) setSnapshot({ key, usage })
+    }
+    api.get<DiscussionCost>(`/api/apps/nova/discussions/${encodeURIComponent(discussionId)}/usage`, request.signal)
+      .then(settle, () => settle(null))
+    return () => request.abort()
+  }, [key, discussionId])
+
+  return snapshot?.key === key ? snapshot.usage : undefined
+}
+
+export function DelegatedCostSummary({ usage }: { usage: DiscussionCost | null | undefined }) {
+  if (!usage?.delegatedSessions.length) return null
+
+  const incomplete = usage.delegatedSessions.some(session => session.costUsd == null)
+  const estimated = usage.delegatedSessions.some(session => session.costEstimated)
+  const amount = usage.delegatedCostUsd
+  return (
+    <span data-slot="discussion-delegated-cost" className="text-xs font-medium text-pink-700 dark:text-pink-400 tabular-nums">
+      {amount == null ? "Delegated cost unavailable"
+        : `+ $${amount.toFixed(amount >= 0.01 ? 2 : 4)}${estimated ? " est." : ""} delegated${incomplete ? " (partial)" : ""}`}
+    </span>
+  )
+}
+
+export function DiscussionCostPanel({ usage }: { usage: DiscussionCost | null | undefined }) {
   const delegatedCount = usage?.delegatedSessions.length ?? 0
   const delegatedLabel = `Delegated (${delegatedCount} ${delegatedCount === 1 ? "session" : "sessions"})`
   const partial = !!usage?.unavailableCount

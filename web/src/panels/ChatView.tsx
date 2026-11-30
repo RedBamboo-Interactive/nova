@@ -41,7 +41,7 @@ import { LiveQuotaContext, providerUsageStore, type LiveQuotaContextValue } from
 import { useReactions } from "../hooks/use-reactions"
 import { useDisc, useNovaPendingContext, useSidebarGrouping } from "../App"
 import { useSessionStats } from "../hooks/use-session-stats"
-import { DiscussionCostPanel } from "../components/discussion/discussion-cost"
+import { DelegatedCostSummary, DiscussionCostPanel, useDiscussionCost } from "../components/discussion/discussion-cost"
 import { useSessionInfoSources } from "../hooks/use-session-info-sources"
 import { DiscussionRunOnSetting, runOnAvailable } from "../components/run-on"
 import { useFullAccessEnabled } from "../hooks/use-full-access-enabled"
@@ -558,6 +558,7 @@ export function ChatView({
   const share = useShare(shareSource)
   const [shareDialogOpen, setShareDialogOpen] = useState(false)
   const [sessionInfoOpen, setSessionInfoOpen] = useState(false)
+  const discussionCost = useDiscussionCost(activeDiscussion?.id, activeDiscussion?.sessionId, sessionInfoOpen)
   const [titleEditing, setTitleEditing] = useState(false)
   const [attachSkillOpen, setAttachSkillOpen] = useState(false)
   const [attachMcpOpen, setAttachMcpOpen] = useState(false)
@@ -1187,12 +1188,10 @@ export function ChatView({
       iconSvgPath: p.iconSvgPath,
     })),
     loadProviderUsage: recordedUsageLoader,
-    usageCost: activeDiscussion && (
-      <DiscussionCostPanel
-        key={JSON.stringify([activeDiscussion.id, activeDiscussion.sessionId])}
-        discussionId={activeDiscussion.id}
-      />
-    ),
+    usageCost: activeDiscussion && <DiscussionCostPanel usage={discussionCost} />,
+    overviewUsageCost: <DelegatedCostSummary usage={discussionCost} />,
+    open: sessionInfoOpen,
+    onOpenChange: setSessionInfoOpen,
     inferenceSettingsClient: accessChangeable ? inferenceSettingsClient : undefined,
     nodeSettingsClient: accessChangeable ? nodeSettingsClient : undefined,
     subscribeInferenceSettings: queueTransport?.subscribe,
@@ -1409,8 +1408,6 @@ export function ChatView({
             <SessionInfoButton
               {...sessionInfoProps}
               {...sessionBehaviourProps}
-              open={sessionInfoOpen}
-              onOpenChange={setSessionInfoOpen}
             />
           </div>
           <ConversationActionsMenu
