@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Sockets;
 using System.Text;
 using Leaf.Plugins.Nova;
 using Leaf.Sdk.Services;
@@ -38,6 +39,56 @@ public sealed class MaintenanceCreationTests
         var status = await client.GetMaintenanceStatusAsync();
         Assert.Equal("/maintenance/status", gateway.Path);
         Assert.Equal(200, status.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("refused")]
+    [InlineData("reset")]
+    [InlineData("timeout")]
+    public async Task Unreachable_compute_reads_as_503_compute_unavailable(string failure)
+    {
+        var client = new RedComputeClient(new FailingGateway(failure switch
+        {
+            "refused" => new HttpRequestException("Connection refused",
+                new SocketException((int)SocketError.ConnectionRefused)),
+            "reset" => new IOException("Connection reset",
+                new SocketException((int)SocketError.ConnectionReset)),
+            _ => new TaskCanceledException("Timed out", new TimeoutException()),
+        }));
+        using var caller = new CancellationTokenSource();
+        var status = await client.GetMaintenanceStatusAsync(caller.Token);
+        Assert.Equal(503, status.StatusCode);
+        Assert.Equal("application/json", status.ContentType);
+        Assert.Equal("{\"error\":\"compute_unavailable\"}", status.Content);
+    }
+
+    [Fact]
+    public async Task Caller_cancellation_of_the_status_read_stays_a_cancellation()
+    {
+        using var caller = new CancellationTokenSource();
+        caller.Cancel();
+        var client = new RedComputeClient(new FailingGateway(new TaskCanceledException()));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => client.GetMaintenanceStatusAsync(caller.Token));
+    }
+
+    [Theory]
+    [InlineData(200, "{\"state\":\"idle\"}")]
+    [InlineData(503, "{\"error\":\"provider_unavailable\"}")]
+    public async Task Status_answers_from_compute_pass_through_unchanged(int code, string body)
+    {
+        var client = new RedComputeClient(new Gateway((HttpStatusCode)code, body));
+        var status = await client.GetMaintenanceStatusAsync();
+        Assert.Equal(code, status.StatusCode);
+        Assert.Equal(body, status.Content);
+        Assert.Equal("application/json; charset=utf-8", status.ContentType);
+    }
+
+    private sealed class FailingGateway(Exception failure) : IComputeGateway
+    {
+        public Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,
+            ComputeProvenance? provenance = null, CancellationToken ct = default)
+            => Task.FromException<HttpResponseMessage>(failure);
     }
 
     private sealed class Gateway(HttpStatusCode status, string body) : IComputeGateway

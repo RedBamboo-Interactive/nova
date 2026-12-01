@@ -189,12 +189,24 @@ public sealed class RedComputeClient(IComputeGateway gateway)
         return ids;
     }
 
+    /// <summary>
+    /// RedCompute's update status, passed through. While RedCompute restarts it cannot be reached; that is
+    /// an expected state, answered as 503 <c>compute_unavailable</c> for the caller to ask again later.
+    /// </summary>
     public async Task<ProxyResult> GetMaintenanceStatusAsync(CancellationToken ct = default)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, "/maintenance/status");
-        using var response = await gateway.SendAsync(request, provenance: null, ct);
-        return new((int)response.StatusCode, await response.Content.ReadAsStringAsync(ct),
-            response.Content.Headers.ContentType?.ToString() ?? "application/json");
+        try
+        {
+            using var response = await gateway.SendAsync(request, provenance: null, ct);
+            return new((int)response.StatusCode, await response.Content.ReadAsStringAsync(ct),
+                response.Content.Headers.ContentType?.ToString() ?? "application/json");
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested
+            && ex is HttpRequestException or IOException or OperationCanceledException)
+        {
+            return new(503, "{\"error\":\"compute_unavailable\"}", "application/json");
+        }
     }
 
     public async Task<bool> SetConfidentialAsync(string sessionId,
