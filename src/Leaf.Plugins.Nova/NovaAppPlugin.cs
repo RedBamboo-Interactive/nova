@@ -209,7 +209,10 @@ public sealed class NovaAppPlugin : ILeafPlugin
                 sp.GetRequiredService<RedComputeClient>(),
                 sp.GetRequiredService<IDiscussions>(),
                 sp.GetRequiredService<IAssets>()));
-        services.AddSingleton<LivePoller>();
+        services.AddSingleton(sp => new LivePoller(
+            sp.GetRequiredService<LiveEvents>(),
+            sp.GetRequiredKeyedService<IEntityStore>(PluginId),
+            sp.GetRequiredService<ILogger<LivePoller>>()));
         services.AddSingleton(sp =>
             new HeartbeatService(
                 sp.GetRequiredKeyedService<IEntityStore>(PluginId),
