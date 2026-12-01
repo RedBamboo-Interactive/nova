@@ -146,6 +146,24 @@ public sealed class DiscussionListingTests
     }
 
     [Fact]
+    public async Task Archive_time_is_written_on_finalization_preserved_on_retry_and_cleared_on_reopen()
+    {
+        var open = Discussion("open", DiscussionStatus.Stopped, DateTimeOffset.UtcNow, "agent-a", sessionId: "session-a");
+        var entities = new ContractEntityStore(open);
+        var store = new DiscussionStore(entities, new NoIoDiscussions());
+
+        await store.TrySetStatusAsync(open.Id, DiscussionStatus.Archiving);
+        Assert.Null((await entities.GetAsync(open.Id))!.Data["archived_at"]);
+        await store.TrySetStatusAsync(open.Id, DiscussionStatus.Archived);
+        var archiveTime = (await entities.GetAsync(open.Id))!.Data["archived_at"]!.GetValue<string>();
+        Assert.True(DateTimeOffset.TryParse(archiveTime, out _));
+        await store.TrySetStatusAsync(open.Id, DiscussionStatus.Archived);
+        Assert.Equal(archiveTime, (await entities.GetAsync(open.Id))!.Data["archived_at"]!.GetValue<string>());
+        await store.TryReopenArchivedAsync(open.Id);
+        Assert.Null((await entities.GetAsync(open.Id))!.Data["archived_at"]);
+    }
+
+    [Fact]
     public async Task Archived_page_authorizes_before_applying_its_limit()
     {
         var now = DateTimeOffset.UtcNow;

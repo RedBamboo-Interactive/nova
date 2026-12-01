@@ -1214,7 +1214,10 @@ public sealed class DiscussionStore(
             };
             if (!allowed) return null;
 
-            await entities.PatchAsync(entityId, new JsonObject { ["status"] = to }, null, ct);
+            var patch = new JsonObject { ["status"] = to };
+            if (to == DiscussionStatus.Archived)
+                patch["archived_at"] = DateTimeOffset.UtcNow.ToString("O");
+            await entities.PatchAsync(entityId, patch, null, ct);
             NotifyStatusWritten(entity, to);
             return to;
         }, ct);
@@ -1310,7 +1313,7 @@ public sealed class DiscussionStore(
             if (current.Type != "chat" || string.IsNullOrWhiteSpace(current.SessionId)) return null;
 
             await entities.PatchAsync(entityId,
-                new JsonObject { ["status"] = DiscussionStatus.Stopped }, null, ct);
+                new JsonObject { ["status"] = DiscussionStatus.Stopped, ["archived_at"] = null }, null, ct);
             return current with { Status = DiscussionStatus.Stopped };
         }, ct);
 
