@@ -64,6 +64,26 @@ export function sendNeedsExplicitResume(sessionStatus: string | undefined, stopR
   return !(stopReason && REDCOMPUTE_AUTO_RESUMABLE_STOP_REASONS.has(stopReason))
 }
 
+/** RedCompute's stop reason for a session the kernel stopped at the server's memory ceiling. */
+export const MEMORY_STOP_REASON = "memory_limit"
+
+/**
+ * The composer's placeholder. A discussion stopped for memory says what to do next, where the person is about
+ * to type (the red error above it says why); every other state, including every other stop, keeps the usual
+ * one. State, not a record: it follows the session's status and stop reason, so it is right on load, reopen,
+ * selection and reconnect, and gone the moment the discussion is no longer stopped for memory.
+ */
+export function composerPlaceholder(agentName: string | undefined, status: DiscussionInfo["status"] | undefined, stopReason?: string | null): string {
+  return status === "stopped" && stopReason === MEMORY_STOP_REASON
+    ? "Stopped for memory. Send a message here to continue."
+    : `Talk to ${agentName ?? "Nova"}...`
+}
+
+/** The stop reason worth remembering from one session read: only a Stopped session has one. */
+export function stopReasonOf(sessionStatus: string | undefined, stopReason?: string | null): string | null {
+  return sessionStatus === "Stopped" && stopReason ? stopReason : null
+}
+
 /** The server's answer (409) to a send into a session that only an explicit resume lifts. */
 export const SESSION_STOPPED_CODE = "session_stopped"
 

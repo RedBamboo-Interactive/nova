@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { applySendRefusedAsStopped, applySessionStatus, applySettledSessionStatus, discussionStatusForSession, preservesRecentStreamingLatch, sendNeedsExplicitResume, shouldRequestSessionTitleSync } from "./discussion-runtime.ts"
+import { applySendRefusedAsStopped, composerPlaceholder, stopReasonOf, applySessionStatus, applySettledSessionStatus, discussionStatusForSession, preservesRecentStreamingLatch, sendNeedsExplicitResume, shouldRequestSessionTitleSync } from "./discussion-runtime.ts"
 import type { DiscussionInfo } from "./types.ts"
 
 function discussion(status: DiscussionInfo["status"] = "idle", type: DiscussionInfo["type"] = "chat"): DiscussionInfo {
@@ -178,4 +178,40 @@ test("a send refused because the session is stopped shows the discussion stopped
   }
   const stopped = discussion("stopped")
   assert.equal(applySendRefusedAsStopped([stopped], "discussion-a")[0], stopped)
+})
+
+const USUAL = "Talk to Nova..."
+const MEMORY = "Stopped for memory. Send a message here to continue."
+
+test("only a discussion stopped for memory changes the composer placeholder", () => {
+  assert.equal(composerPlaceholder("Nova", "stopped", "memory_limit"), MEMORY)
+  for (const reason of ["user_stopped", "usage_limit", "idle_timeout", "idle_ttl_expired", "maintenance_restart", null, undefined])
+    assert.equal(composerPlaceholder("Nova", "stopped", reason), USUAL)
+  // Not stopped: a stale memory reason never shows (running, idle after the resume, closed).
+  for (const status of ["idle", "thinking", "archived", "archiving", undefined] as const)
+    assert.equal(composerPlaceholder("Nova", status, "memory_limit"), USUAL)
+  assert.equal(composerPlaceholder(undefined, "idle", null), USUAL)
+  assert.equal(composerPlaceholder("Josie", "idle", null), "Talk to Josie...")
+})
+
+test("only a Stopped session read carries a stop reason to remember", () => {
+  assert.equal(stopReasonOf("Stopped", "memory_limit"), "memory_limit")
+  assert.equal(stopReasonOf("Stopped", null), null)
+  for (const status of ["Idle", "Active", "Starting", "Error", undefined]) assert.equal(stopReasonOf(status, "memory_limit"), null)
+})
+
+// The load-time case: a page load, reopen, selection or reconnect reads the session once (hydrateRuntime), and
+// that read alone gives the discussion its status and its stop reason. No live event is needed.
+test("a read of an already stopped session gives the memory placeholder, and the resume takes it away", () => {
+  const read = { status: "Stopped", stopReason: "memory_limit" }
+  const [loaded] = applySessionStatus([discussion("idle")], "discussion-a", read.status, read.stopReason)
+  assert.equal(composerPlaceholder("Nova", loaded.status, stopReasonOf(read.status, read.stopReason)), MEMORY)
+
+  // The person's send resumes (resumeForSend): the discussion is idle and the reason is cleared.
+  const [resumed] = applySessionStatus([loaded], "discussion-a", "Idle")
+  assert.equal(composerPlaceholder("Nova", resumed.status, stopReasonOf("Idle")), USUAL)
+
+  // An ordinary idle discussion never shows the memory text.
+  const [idle] = applySessionStatus([discussion("idle")], "discussion-a", "Idle")
+  assert.equal(composerPlaceholder("Nova", idle.status, stopReasonOf("Idle")), USUAL)
 })

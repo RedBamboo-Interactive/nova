@@ -130,8 +130,6 @@ internal interface ITransientTurnRecoveryPort
     Task NotifyOwnerAsync(DiscussionRead discussion, string content, string key, CancellationToken ct);
     /// <summary>One LIVE line per provider-limit episode (<paramref name="episodeKey"/>), however many discussions report it.</summary>
     Task NotifyProviderLimitAsync(DiscussionRead discussion, string content, string episodeKey, CancellationToken ct);
-    /// <summary>The notice for a session stopped for memory, in its own discussion, once per <paramref name="key"/> (one stop).</summary>
-    Task NotifyMemoryStopAsync(DiscussionRead discussion, string content, string key, CancellationToken ct);
 }
 
 /// <summary>
@@ -188,13 +186,6 @@ public sealed class TransientTurnRecovery
         foreach (var discussion in candidates)
         {
             var probe = await port.ProbeAsync(discussion.SessionId!, ct);
-            // A session the kernel stopped for memory says so in its own discussion, once per stop. It is
-            // not retried or woken: it does not resume on its own, only the person's next message does.
-            if (MemoryStopNotice.From(discussion.SessionId!, probe) is { } memoryStop)
-            {
-                await port.NotifyMemoryStopAsync(discussion, memoryStop.Content, memoryStop.Key, ct);
-                continue;
-            }
             if (!probe.Reachable || probe.Outcome != "failed" || probe.TurnId is null) continue;
             // A usage limit or failed sign-in is never retried (RedCompute marks it non-transient):
             // LIVE hears it once per episode, at once, instead of the thread just going quiet.
@@ -271,8 +262,5 @@ public sealed class TransientTurnRecovery
 
         public Task NotifyProviderLimitAsync(DiscussionRead discussion, string content, string episodeKey, CancellationToken ct)
             => live.PostProviderLimitAsync(discussion, episodeKey, content, ct);
-
-        public Task NotifyMemoryStopAsync(DiscussionRead discussion, string content, string key, CancellationToken ct)
-            => injector.RecordMemoryStopAsync(discussion, content, key, ct);
     }
 }

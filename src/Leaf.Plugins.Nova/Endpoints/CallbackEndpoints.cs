@@ -174,7 +174,7 @@ public static class CallbackEndpoints
             ("Cancelled", _) => $"Session {shownSession} input was {(reason == "superseded" ? "superseded" : "cancelled")}; it did not complete",
             // The kernel stopped it at the server's memory ceiling: RedCompute's own sentence says why, and the
             // work did not finish. Not resumed on its own; a message to it is what continues it.
-            (_, MemoryStopNotice.StopReason) when status == "Stopped" => $"Session {shownSession} stopped for memory{(title != null ? $" ({title})" : "")}{(turnError != null ? $": {turnError}" : "")}; it did not complete",
+            (_, DiscussionStatus.MemoryLimitStop) when status == "Stopped" => $"Session {shownSession} stopped for memory{(title != null ? $" ({title})" : "")}{(turnError != null ? $": {turnError}" : "")}; it did not complete",
             ("Stopped", _) => $"Session {shownSession} was stopped",
             ("Error" or "Ended", _) => $"Session {shownSession} ended with status: {NovaEventText.Field(status, MaxIdentity)}",
             _ => $"Session {shownSession} status: {NovaEventText.Field(status, MaxIdentity)}",
@@ -280,7 +280,7 @@ public static class CallbackEndpoints
                     ? $"Delegated session turn ended with {BackgroundTasks(backgroundTasksRunning)} still running{(title != null ? $": {title}" : "")}"
                     : unpromptedTurn
                     ? $"Delegated session finished a turn it started on its own{(title != null ? $": {title}" : "")}"
-                    : status == "Stopped" && stopReason == MemoryStopNotice.StopReason
+                    : status == "Stopped" && stopReason == DiscussionStatus.MemoryLimitStop
                     ? $"Delegated session stopped for memory{(title != null ? $": {title}" : "")}"
                     : queuedNext
                     ? $"Delegated session completed this turn and has {QueuedPrompts(pendingInputs)}, which it will run next{(title != null ? $": {title}" : "")}"

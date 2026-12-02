@@ -10,6 +10,7 @@ import { captureVisibleAppContext, useBreadcrumbLabel, formatContextMessage, get
 import { DiscussionSidebar, type DiscussionRowAction } from "../components/discussion/discussion-sidebar"
 import { DiscussionStateDetails } from "../components/discussion/discussion-summary"
 import { currentDiscussionSummary } from "../lib/discussion-summaries"
+import { composerPlaceholder } from "../lib/discussion-runtime"
 import { DiscussionThumbnail, DiscussionThumbnailCacheContext, useDiscussionThumbnailCache } from "../components/discussion/discussion-thumbnail"
 import { discussionGroupSortOptions, discussionLabel, discussionSections, groupedDiscussionSortOptions, groupingIcon, moveDiscussionGroup, type DiscussionGroupSortMode, type GroupedDiscussionSortMode } from "../lib/discussion-grouping"
 import { isMobileClient } from "../components/floating-nova-support"
@@ -309,6 +310,7 @@ export function ChatView({
     stopBackgroundTask,
     isInterrupting,
     isResumePending,
+    activeStopReason,
     isSpawning,
     pendingQuestion,
     questionOutcome,
@@ -2105,7 +2107,7 @@ export function ChatView({
             isLoadingEarlier={isLoadingEarlier}
             focusMessageRequest={focusRequest}
             onFocusMessageResult={handleFocusMessageResult}
-            placeholder={`Talk to ${activeAgent?.name ?? "Nova"}...`}
+            placeholder={composerPlaceholder(activeAgent?.name, activeDiscussion.status, activeStopReason)}
             header={chatHeader}
             speechBackend={speechBackend}
             pushToTalkKey={pushToTalk.key}

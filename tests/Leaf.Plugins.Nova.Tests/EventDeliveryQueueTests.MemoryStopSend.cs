@@ -30,12 +30,10 @@ public sealed partial class EventDeliveryQueueTests
         Assert.Empty(w.Gateway.Messages);
         Assert.DoesNotContain(w.Gateway.Paths, path => path.Contains("/resume"));
         Assert.DoesNotContain(w.Stream.Snapshot(), r => r.Metadata["source"]?.GetValue<string>() is "user-message" or "queued-user-message");
-        // The failure is visible in the discussion, once, under the same key as the recovery pass's notice.
-        var notice = Assert.Single(MemoryNotices(w));
-        Assert.Equal("Stopped for memory. Send a message here to continue.", notice.Content);
-        await w.SendAsync("Hello?");
-        await Recovery(w).RunOnceAsync(default);
-        Assert.Single(MemoryNotices(w));
+        // A second refused send says the same and still writes nothing into the discussion.
+        var again = await w.SendAsync("Hello?");
+        Assert.Equal(MessagePipeline.SessionStoppedCode, again.ErrorCode);
+        Assert.Empty(w.Gateway.Messages);
         Assert.Equal(DiscussionStatus.Stopped, w.Discussion().Status);
     }
 
@@ -52,7 +50,6 @@ public sealed partial class EventDeliveryQueueTests
         Assert.Equal(MessagePipeline.SessionStoppedCode, outcome.ErrorCode);
         Assert.Contains("(user_stopped)", outcome.ErrorMessage);
         Assert.Empty(w.Gateway.Messages);
-        Assert.Empty(MemoryNotices(w));
     }
 
     [Fact]
@@ -91,7 +88,6 @@ public sealed partial class EventDeliveryQueueTests
 
         Assert.True(outcome.Success);
         Assert.EndsWith("Carry on", Assert.Single(w.Gateway.Messages).Text);
-        Assert.Empty(MemoryNotices(w));
     }
 
     [Fact]
@@ -107,7 +103,6 @@ public sealed partial class EventDeliveryQueueTests
         Assert.True(outcome.Success);
         Assert.Equal("delivered", outcome.Disposition);
         Assert.EndsWith("Carry on", Assert.Single(w.Gateway.Messages).Text);
-        Assert.Empty(MemoryNotices(w));
     }
 
     [Theory]
@@ -131,11 +126,8 @@ public sealed partial class EventDeliveryQueueTests
         using var w = await StoppedForMemoryAsync();
 
         await w.Injector.InjectAsync(w.Discussion(), "An automation tick", null, "automation");
-        await Recovery(w).RunOnceAsync(default);
-
         // Nova asked RedCompute to resume nothing, and the discussion is still the grey stopped one.
         Assert.DoesNotContain(w.Gateway.Paths, path => path.Contains("/resume"));
         Assert.Equal(DiscussionStatus.Stopped, w.Discussion().Status);
-        Assert.Single(MemoryNotices(w));
     }
 }

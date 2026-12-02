@@ -21,6 +21,9 @@ public static class DiscussionStatus
     public const string Archiving = "archiving";
     public const string Archived = "archived";
 
+    /// <summary>RedCompute's <c>SessionStopReasons.MemoryLimit</c>: the kernel stopped the session at the server's memory ceiling. Not auto-resumable.</summary>
+    public const string MemoryLimitStop = "memory_limit";
+
     public static bool IsClosed(string status) => status is Archived or Archiving;
 
     /// <summary>Stops RedCompute recovers from on its own after a restart (mirrors SessionStopReasons.IsRestartRecoverable).</summary>

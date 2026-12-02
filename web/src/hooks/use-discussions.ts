@@ -19,7 +19,7 @@ import { appendEvent, byTimestamp, isRawEventMessage, markEventFrameSources, ord
 import { readNoteSender } from "../lib/agent-note"
 import { heldFromOverlays, withHeld, withoutHeld, type HeldEvents } from "../lib/held-events"
 import { accumulateHistoryOverlays, coalesceDiscussionTurnBlocks, filterInternalBootstrapBlock, mergeDiscussionAndSessionBlocks, mergeNovaMessageArrival, mergePagedDiscussionRecordsAndOverlays } from "../lib/discussion-transcript"
-import { applySendRefusedAsStopped, applySessionStatus, applySettledSessionStatus, preservesRecentStreamingLatch, SESSION_STOPPED_CODE, sendNeedsExplicitResume, sessionStreamEffects, shouldRequestSessionTitleSync, type RequestedSessionTitle } from "../lib/discussion-runtime"
+import { applySendRefusedAsStopped, stopReasonOf, applySessionStatus, applySettledSessionStatus, preservesRecentStreamingLatch, SESSION_STOPPED_CODE, sendNeedsExplicitResume, sessionStreamEffects, shouldRequestSessionTitleSync, type RequestedSessionTitle } from "../lib/discussion-runtime"
 import { resolveRotatedDiscussionSelection } from "../lib/discussion-rotation"
 import { applyConversationMessageArrival, applyDiscussionMessageArrival } from "../lib/discussion-unread"
 import { HistoryLifecycleTombstones, historyRevalidationDirection, invalidateHistoryGeneration, isCurrentHistoryGeneration, shouldAccumulatePushedHistoryOverlay, shouldCatchUpHistory } from "../lib/discussion-history-page"
@@ -312,6 +312,13 @@ export function useDiscussions(eventResolver?: EventResolver) {
   // is already false by then, but a queued message isn't safe to send yet —
   // see @redbamboo/chat's process-stream-event.ts "killed" handling.
   const [resumePending, setResumePending] = useState<Record<string, boolean>>({})
+  // Why each discussion's session is stopped, as the last session read or event said (null: not stopped).
+  // Fed by every arrival path (hydrateRuntime: list read, history load, admission; session.updated; session.ended).
+  const [stopReasons, setStopReasons] = useState<Record<string, string | null>>({})
+  const recordStopReason = useCallback((id: string, sessionStatus: string | undefined, stopReason?: string | null) => {
+    const next = stopReasonOf(sessionStatus, stopReason)
+    setStopReasons(previous => (previous[id] ?? null) === next ? previous : { ...previous, [id]: next })
+  }, [])
   const resumePendingRef = useRef(resumePending)
   resumePendingRef.current = resumePending
   const [dismissedIds, setDismissedIds] = useState<Set<string>>(new Set())
@@ -358,6 +365,7 @@ export function useDiscussions(eventResolver?: EventResolver) {
     [activeDiscussionId, backgroundTasksByDiscussion])
   const isInterrupting = activeDiscussionId ? interrupting[activeDiscussionId] ?? false : false
   const isResumePending = activeDiscussionId ? resumePending[activeDiscussionId] ?? false : false
+  const activeStopReason = activeDiscussionId ? stopReasons[activeDiscussionId] ?? null : null
   const activePendingQuestion = activeDiscussionId ? pendingQuestions[activeDiscussionId] ?? null : null
   const activeQuestionOutcome = activeDiscussionId ? questionOutcomes[activeDiscussionId] ?? null : null
   const activePermissionApprovals = activeDiscussionId ? permissionApprovals[activeDiscussionId] ?? null : null
@@ -476,6 +484,7 @@ export function useDiscussions(eventResolver?: EventResolver) {
     if (Array.isArray(session.backgroundTasks))
       setBackgroundTasksByDiscussion(previous => ({ ...previous, [id]: session.backgroundTasks! }))
     const status = session.status
+    recordStopReason(id, status, session.stopReason)
     if (status === "Active") {
       activeObservedAfterSendRef.current[id] = true
       setDiscussions(prev => applySessionStatus(prev, id, status))
@@ -490,7 +499,7 @@ export function useDiscussions(eventResolver?: EventResolver) {
       delete activeObservedAfterSendRef.current[id]
       setDiscussions(prev => applySessionStatus(prev, id, status, session.stopReason ?? undefined))
     }
-  }, [clearStreamingLatch, latchStreaming, runtimeReadIsCurrent])
+  }, [clearStreamingLatch, latchStreaming, runtimeReadIsCurrent, recordStopReason])
 
   /**
    * History does not carry actionable controls. Restore them from the current
@@ -1393,7 +1402,9 @@ export function useDiscussions(eventResolver?: EventResolver) {
       `/api/apps/nova/discussions/${disc.id}/resume`,
     )
     upsertDiscussion({ ...disc, sessionId: result.sessionId, status: result.status })
-  }, [upsertDiscussion])
+    // Resumed by the person's own send: no longer stopped, so the composer is back to its usual placeholder.
+    recordStopReason(disc.id, "Idle")
+  }, [upsertDiscussion, recordStopReason])
 
   const deliverMessage = useCallback(async (
     discussionId: string,
@@ -1788,6 +1799,7 @@ export function useDiscussions(eventResolver?: EventResolver) {
       if (!discId) return
       const known = discussionsRef.current.find((d) => d.id === discId)
       if (!known || isClosed(known.status) || isDiscussionArchivePending(discId) || !historyLifecycleRef.current.canRun(discId)) return
+      recordStopReason(discId, session.status, session.stopReason)
       if (typeof session.supportsSteering === "boolean")
         setSteeringSupport(previous => ({ ...previous, [discId]: session.supportsSteering! }))
       if (typeof session.supportsRollback === "boolean")
@@ -1891,6 +1903,7 @@ export function useDiscussions(eventResolver?: EventResolver) {
       const { id, stopReason } = event.data as { id: string; stopReason?: string }
       const discId = sessionToDiscussion.get(id)
       if (!discId) return
+      recordStopReason(discId, "Stopped", stopReason)
       sessionUpdateGenerationRef.current[discId] =
         (sessionUpdateGenerationRef.current[discId] ?? 0) + 1
       runtimeReadGenerationRef.current[discId] = (runtimeReadGenerationRef.current[discId] ?? 0) + 1
@@ -2404,6 +2417,7 @@ export function useDiscussions(eventResolver?: EventResolver) {
     stopBackgroundTask,
     isInterrupting,
     isResumePending,
+    activeStopReason,
     isSpawning,
     pendingQuestion: activePendingQuestion,
     questionOutcome: activeQuestionOutcome,

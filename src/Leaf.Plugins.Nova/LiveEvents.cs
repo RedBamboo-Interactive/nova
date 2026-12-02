@@ -116,17 +116,6 @@ public sealed class EventInjector(
         => Forwarded(await InjectCoreAsync(discussion, content, null, source, null, null,
             metadata, userId, idempotencyKey, false, ct, idempotencyKey, null, requireOpen: true, framed: framed));
 
-    /// <summary>
-    /// Records the notice for a session stopped for memory (<see cref="MemoryStopNotice"/>) in the
-    /// discussion, once per <paramref name="key"/> however often it is reported. A system record: it is
-    /// shown, never forwarded to the session, so it can never revive a stopped one. An archived or
-    /// archiving discussion is left alone. True when this call wrote it.
-    /// </summary>
-    public async Task<bool> RecordMemoryStopAsync(DiscussionRead discussion, string content, string key,
-        CancellationToken ct = default)
-        => await InjectCoreAsync(discussion, content, "system", MemoryStopNotice.EventSource, null, null, null,
-            discussion.OwnerId, key, false, ct, key, null, requireOpen: true) is { Delivery: EventDelivery.Recorded };
-
     /// <summary>What an Agent sent, shown where it wrote from. See <see cref="SentNote"/>.</summary>
     internal Task<EventInjectionResult> RecordSentNoteAsync(DiscussionRead from, string content, JsonElement metadata,
         string? userId, string? idempotencyKey, CancellationToken ct)

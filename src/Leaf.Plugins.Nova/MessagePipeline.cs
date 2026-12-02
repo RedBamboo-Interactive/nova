@@ -807,8 +807,7 @@ public sealed class MessagePipeline(
 
     /// <summary>
     /// Null when the session can take the message (running, idle, or stopped for a reason RedCompute resumes
-    /// from on its own, or not readable: the old behaviour stands). Otherwise the refusal, after a memory
-    /// stop's notice is in the discussion (the same one the recovery pass writes, once per stop).
+    /// from on its own, or not readable: the old behaviour stands). Otherwise the refusal.
     /// </summary>
     private async Task<SendMessageOutcome?> RefuseStoppedSessionAsync(DiscussionRead discussion, string sessionId,
         CancellationToken ct)
@@ -818,16 +817,7 @@ public sealed class MessagePipeline(
             || DiscussionStatus.IsAutoResumableStop(probe.StopReason))
             return null;
 
-        var memory = MemoryStopNotice.From(sessionId, probe);
-        if (memory is { } stop && eventInjector is not null)
-        {
-            try { await eventInjector.RecordMemoryStopAsync(discussion, stop.Content, stop.Key, ct); }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                logger.LogWarning(ex, "The memory-stop notice for discussion {DiscussionId} could not be recorded", discussion.Id);
-            }
-        }
-        var what = probe.StopReason == MemoryStopNotice.StopReason && !string.IsNullOrWhiteSpace(probe.Error)
+        var what = probe.StopReason == DiscussionStatus.MemoryLimitStop && !string.IsNullOrWhiteSpace(probe.Error)
             ? probe.Error!.ReplaceLineEndings(" ").Trim()
             : $"This discussion's session is stopped ({probe.StopReason}).";
         return new(false, sessionId, SessionStoppedCode,

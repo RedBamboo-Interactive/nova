@@ -190,69 +190,6 @@ public sealed class TransientTurnRecoveryTests
         Assert.Equal(["917b2dfe"], port.LimitNotices.Select(n => n.DiscussionId));
     }
 
-    // 2026-12-02: the kernel stopped a session at the server's memory ceiling (RedCompute session cgroups).
-    private const string MemorySentence = "This session used more memory than this server allows (1 GB) and was stopped.";
-
-    [Fact]
-    public async Task A_session_stopped_for_memory_is_told_in_its_own_discussion_and_never_woken_or_retried()
-    {
-        var port = new FakePort([Discussion(status: DiscussionStatus.Stopped)]);
-        port.Probes["49d71f1e105a"] = new LastTurn(true, "Stopped", "memory_limit", "t-mem", "failed", FailedAt, MemorySentence, false, "other");
-        var recovery = new TransientTurnRecovery(port, NullLogger.Instance, () => FailedAt.AddMinutes(1));
-
-        Assert.Equal(0, await recovery.RunOnceAsync(default));
-
-        var notice = Assert.Single(port.MemoryNotices);
-        Assert.Equal("917b2dfe", notice.DiscussionId);
-        Assert.Equal("Stopped for memory. Send a message here to continue.", notice.Content);
-        Assert.Equal("memory-limit:49d71f1e105a:t-mem", notice.Key);
-        Assert.Empty(port.Wakes);
-        Assert.Empty(port.Notices);
-        Assert.Empty(port.LimitNotices);
-    }
-
-    [Theory]
-    [InlineData("Stopped", "user_stopped")]   // another stop keeps its own behaviour
-    [InlineData("Stopped", "usage_limit")]
-    [InlineData("Idle", null)]                // resumed: no longer stopped
-    [InlineData("Error", "memory_limit")]
-    public async Task Only_a_session_stopped_for_memory_gets_the_memory_notice(string status, string? stopReason)
-    {
-        var port = new FakePort([Discussion()]);
-        port.Probes["49d71f1e105a"] = new LastTurn(true, status, stopReason, "t1", "failed", FailedAt, MemorySentence, false, "other");
-
-        await new TransientTurnRecovery(port, NullLogger.Instance, () => FailedAt.AddMinutes(1)).RunOnceAsync(default);
-
-        Assert.Empty(port.MemoryNotices);
-    }
-
-    [Theory]
-    [InlineData("failed", "t-mem", "memory-limit:49d71f1e105a:t-mem")]        // a turn in flight was failed
-    [InlineData("completed", "t-done", "memory-limit:49d71f1e105a:t-done")]   // killed while idle: the last turn was fine
-    [InlineData(null, null, "memory-limit:49d71f1e105a")]                      // no turn ledger (OpenCode): the session alone
-    public async Task A_memory_stop_is_told_however_the_last_turn_ended(string? outcome, string? turnId, string key)
-    {
-        var port = new FakePort([Discussion(status: DiscussionStatus.Stopped)]);
-        port.Probes["49d71f1e105a"] = new LastTurn(true, "Stopped", "memory_limit", turnId, outcome, null, null, false, null);
-
-        await new TransientTurnRecovery(port, NullLogger.Instance, () => FailedAt.AddMinutes(1)).RunOnceAsync(default);
-
-        var notice = Assert.Single(port.MemoryNotices);
-        Assert.Equal(key, notice.Key);
-        Assert.Equal("Stopped for memory. Send a message here to continue.", notice.Content);
-    }
-
-    [Fact]
-    public void One_stop_is_one_key_and_a_session_killed_again_after_a_resume_is_another()
-    {
-        var first = MemoryStopNotice.Key("s1", "turn-1", FailedAt);
-        Assert.Equal(first, MemoryStopNotice.Key("s1", "turn-1", FailedAt.AddMinutes(5)));
-        Assert.NotEqual(first, MemoryStopNotice.Key("s1", "turn-2", FailedAt.AddHours(1)));
-        Assert.NotEqual(first, MemoryStopNotice.Key("s2", "turn-1", FailedAt));
-        Assert.Equal($"memory-limit:s1:{FailedAt.UtcTicks}", MemoryStopNotice.Key("s1", null, FailedAt));
-        Assert.Equal("memory-limit:s1", MemoryStopNotice.Key("s1", null, null));
-    }
-
     // ---- helpers ----
 
     private const string FableLimit = "You've hit your Fable limit · resets Nov 20, 9pm (Europe/Zurich). Switch to another model, or manage usage credits at https://claude.ai/settings/usage?from=cc_cli_limit_message, to continue.";
@@ -286,7 +223,6 @@ public sealed class TransientTurnRecoveryTests
         public List<Sent> Wakes { get; } = [];
         public List<Sent> Notices { get; } = [];
         public List<Sent> LimitNotices { get; } = [];
-        public List<Sent> MemoryNotices { get; } = [];
 
         public Task<IReadOnlyList<DiscussionRead>> ListOpenAsync(CancellationToken ct) => Task.FromResult(discussions);
 
@@ -322,12 +258,6 @@ public sealed class TransientTurnRecoveryTests
         public Task NotifyProviderLimitAsync(DiscussionRead discussion, string content, string episodeKey, CancellationToken ct)
         {
             LimitNotices.Add(new(discussion.Id, content, default, episodeKey));
-            return Task.CompletedTask;
-        }
-
-        public Task NotifyMemoryStopAsync(DiscussionRead discussion, string content, string key, CancellationToken ct)
-        {
-            MemoryNotices.Add(new(discussion.Id, content, default, key));
             return Task.CompletedTask;
         }
     }
