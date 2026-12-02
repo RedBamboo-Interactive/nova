@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { applySessionStatus, applySettledSessionStatus, discussionStatusForSession, preservesRecentStreamingLatch, sendNeedsExplicitResume, shouldRequestSessionTitleSync } from "./discussion-runtime.ts"
+import { applySendRefusedAsStopped, applySessionStatus, applySettledSessionStatus, discussionStatusForSession, preservesRecentStreamingLatch, sendNeedsExplicitResume, shouldRequestSessionTitleSync } from "./discussion-runtime.ts"
 import type { DiscussionInfo } from "./types.ts"
 
 function discussion(status: DiscussionInfo["status"] = "idle", type: DiscussionInfo["type"] = "chat"): DiscussionInfo {
@@ -161,4 +161,21 @@ test("a send resumes explicitly unless the session runs or RedCompute auto-resum
   assert.equal(sendNeedsExplicitResume("Error", "idle_timeout"), false)
   for (const status of ["Active", "Idle", "Starting"])
     assert.equal(sendNeedsExplicitResume(status, null), false)
+})
+
+test("a send refused because the session is stopped shows the discussion stopped, so the next send resumes first", () => {
+  for (const shown of ["idle", "thinking"] as const) {
+    const [refused] = applySendRefusedAsStopped([discussion(shown)], "discussion-a")
+    assert.equal(refused.status, "stopped")
+    // The next send takes the resume branch of deliverMessage (status stopped) and RedCompute needs the explicit one.
+    assert.equal(sendNeedsExplicitResume("Stopped", "memory_limit"), true)
+  }
+  const other = discussion("idle")
+  assert.equal(applySendRefusedAsStopped([other], "discussion-b")[0], other)
+  for (const closed of ["archived", "archiving"] as const) {
+    const kept = discussion(closed)
+    assert.equal(applySendRefusedAsStopped([kept], "discussion-a")[0], kept)
+  }
+  const stopped = discussion("stopped")
+  assert.equal(applySendRefusedAsStopped([stopped], "discussion-a")[0], stopped)
 })

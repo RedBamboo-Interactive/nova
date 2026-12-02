@@ -64,6 +64,23 @@ export function sendNeedsExplicitResume(sessionStatus: string | undefined, stopR
   return !(stopReason && REDCOMPUTE_AUTO_RESUMABLE_STOP_REASONS.has(stopReason))
 }
 
+/** The server's answer (409) to a send into a session that only an explicit resume lifts. */
+export const SESSION_STOPPED_CODE = "session_stopped"
+
+/**
+ * The server refused a send because the session is stopped, so this client's copy of the discussion was stale
+ * (it showed idle or thinking, so the send went out without a resume). Show it stopped: the person's next send,
+ * or the failed message's Retry, then resumes first, as every send to a stopped discussion does. Nothing is
+ * retried or resumed here. A closed discussion is left alone.
+ */
+export function applySendRefusedAsStopped(discussions: DiscussionInfo[], discussionId: string): DiscussionInfo[] {
+  return discussions.map(discussion =>
+    discussion.id !== discussionId || discussion.status === "archived" || discussion.status === "archiving"
+    || discussion.status === "stopped"
+      ? discussion
+      : { ...discussion, status: "stopped" as const })
+}
+
 /**
  * Project RedCompute's provider-neutral session lifecycle onto the smaller
  * discussion lifecycle used by the list indicator.

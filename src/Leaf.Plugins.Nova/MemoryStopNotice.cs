@@ -1,18 +1,17 @@
 namespace Leaf.Plugins.Nova;
 
 /// <summary>
-/// The one line a discussion shows when its session was stopped for memory. On a small server RedCompute
+/// The one line a discussion carries when its session was stopped for memory. On a small server RedCompute
 /// gives every agent session a memory ceiling; when the kernel kills the session's root process at that
-/// ceiling RedCompute stops the session with <see cref="StopReason"/>, fails the turn in flight with its own
-/// sentence ("This session used more memory than this server allows (1 GB) and was stopped.") and does not
-/// resume it on its own. The person must be told, in plain words, where they are.
+/// ceiling RedCompute stops the session with <see cref="StopReason"/>, fails any turn in flight with its own
+/// sentence (shown in the transcript as the turn's error) and does not resume it on its own.
 /// </summary>
 /// <remarks>
-/// RedCompute owns the stop reason and the sentence; Nova only presents them. The sentence is never
-/// reworded here, only followed by the one fact RedCompute cannot know about this app: a message sent in
-/// the discussion continues it (the 2026-10-24 "Stopped is stopped" rule: no Resume button, the person's own
-/// send resumes). The notice is a persisted, display-only record (never delivered to the session), so it is
-/// stored once per stop under <see cref="Key"/> and reload, reconnect and history hydration only read it.
+/// RedCompute owns the stop reason and the sentence, and the transcript already shows the sentence, so this
+/// never repeats it: it says only what the transcript cannot, that a message here continues the discussion
+/// (the 2026-10-24 "Stopped is stopped" rule: no Resume control, the person's own send resumes). It is a
+/// persisted, display-only record, never delivered to the session, stored once per stop under
+/// <see cref="Key"/>, so reload, reconnect and history hydration only read it.
 /// </remarks>
 public static class MemoryStopNotice
 {
@@ -22,41 +21,29 @@ public static class MemoryStopNotice
     /// <summary>The discussion record's event source (<c>event:memory-limit</c>).</summary>
     public const string EventSource = "memory-limit";
 
-    /// <summary>What a person reads after RedCompute's sentence: what to do next.</summary>
-    public const string Continuation = "Send a message here to continue it.";
+    /// <summary>What the record says. Short, so it reads right under the turn's error and also alone.</summary>
+    public const string Text = "Stopped for memory. Send a message here to continue.";
 
     public static bool IsMemoryStop(string? status, string? stopReason)
         => status == "Stopped" && stopReason == StopReason;
 
     /// <summary>
-    /// The notice, or null when RedCompute gave no sentence: the limit is never worded a second time here.
+    /// One stop, identified by the turn it ended (the last turn's id), else by when that turn ended, else, for
+    /// a provider with no turn ledger, by the session alone: such a session is told once, and a second memory
+    /// stop after a resume stays silent until the provider reports turns. A session killed while idle is keyed
+    /// by its last, completed turn, so it is told once per turn it ran. Never null: a stop is always told.
     /// </summary>
-    public static string? Content(string? sentence)
-    {
-        var flat = (sentence ?? "").ReplaceLineEndings(" ").Trim();
-        return flat.Length == 0 ? null : $"{flat} {Continuation}";
-    }
-
-    /// <summary>
-    /// One stop: the session and the turn it ended. A resumed session that is killed again ends another
-    /// turn, so it is another stop. A stop with no turn id falls back to when it ended.
-    /// </summary>
-    public static string? Key(string sessionId, string? turnId, DateTimeOffset? endedAt)
+    public static string Key(string sessionId, string? turnId, DateTimeOffset? endedAt)
         => !string.IsNullOrWhiteSpace(turnId) ? $"{EventSource}:{sessionId}:{turnId}"
             : endedAt is { } at ? $"{EventSource}:{sessionId}:{at.UtcTicks}"
-            : null;
+            : $"{EventSource}:{sessionId}";
 
     /// <summary>
-    /// The notice for a probe of the session, or null when it is not a fresh memory stop that failed a turn
-    /// with a sentence to show (<paramref name="window"/>: an older stop was told when it happened).
+    /// The notice for a probe of the session, or null when it is not stopped for memory. It does not depend
+    /// on how the last turn ended: a failed turn, a turn that never was (OpenCode) and an idle kill all say it.
     /// </summary>
-    public static (string Key, string Content)? From(string sessionId, RedComputeClient.SessionLastTurn probe,
-        DateTimeOffset now, TimeSpan window)
-    {
-        if (!probe.Reachable || !IsMemoryStop(probe.Status, probe.StopReason) || probe.Outcome != "failed") return null;
-        if (probe.EndedAt is { } endedAt && now - endedAt > window) return null;
-        var content = Content(probe.Error);
-        var key = Key(sessionId, probe.TurnId, probe.EndedAt);
-        return content is null || key is null ? null : (key, content);
-    }
+    public static (string Key, string Content)? From(string sessionId, RedComputeClient.SessionLastTurn probe)
+        => probe.Reachable && IsMemoryStop(probe.Status, probe.StopReason)
+            ? (Key(sessionId, probe.TurnId, probe.EndedAt), Text)
+            : null;
 }

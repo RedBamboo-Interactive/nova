@@ -190,7 +190,7 @@ public sealed class TransientTurnRecovery
             var probe = await port.ProbeAsync(discussion.SessionId!, ct);
             // A session the kernel stopped for memory says so in its own discussion, once per stop. It is
             // not retried or woken: it does not resume on its own, only the person's next message does.
-            if (MemoryStopNotice.From(discussion.SessionId!, probe, now, TransientTurnRecoveryPolicy.Window) is { } memoryStop)
+            if (MemoryStopNotice.From(discussion.SessionId!, probe) is { } memoryStop)
             {
                 await port.NotifyMemoryStopAsync(discussion, memoryStop.Content, memoryStop.Key, ct);
                 continue;

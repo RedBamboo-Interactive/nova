@@ -24,14 +24,15 @@ public sealed partial class EventDeliveryQueueTests
         Assert.False(outcome.Success);
         Assert.Equal(MessagePipeline.SessionStoppedCode, outcome.ErrorCode);
         Assert.Contains(MemorySentence, outcome.ErrorMessage);
-        Assert.Contains("The message was not delivered: resume the discussion, then send it again.", outcome.ErrorMessage);
+        Assert.Contains("Your message was not delivered. Send a message in the chat to continue the discussion.", outcome.ErrorMessage);
+        Assert.DoesNotContain("esume", outcome.ErrorMessage); // there is no resume control to point at
         // Nothing was admitted, no message of the person's is left looking sent, nothing resumed.
         Assert.Empty(w.Gateway.Messages);
         Assert.DoesNotContain(w.Gateway.Paths, path => path.Contains("/resume"));
         Assert.DoesNotContain(w.Stream.Snapshot(), r => r.Metadata["source"]?.GetValue<string>() is "user-message" or "queued-user-message");
         // The failure is visible in the discussion, once, under the same key as the recovery pass's notice.
         var notice = Assert.Single(MemoryNotices(w));
-        Assert.Equal($"{MemorySentence} Send a message here to continue it.", notice.Content);
+        Assert.Equal("Stopped for memory. Send a message here to continue.", notice.Content);
         await w.SendAsync("Hello?");
         await Recovery(w).RunOnceAsync(default);
         Assert.Single(MemoryNotices(w));
@@ -46,9 +47,50 @@ public sealed partial class EventDeliveryQueueTests
 
         var outcome = await w.SendAsync("Hello");
 
+        // Was 202 queued: the widened refusal covers every stop RedCompute does not resume from on its own.
+        Assert.False(outcome.Success);
         Assert.Equal(MessagePipeline.SessionStoppedCode, outcome.ErrorCode);
         Assert.Contains("(user_stopped)", outcome.ErrorMessage);
         Assert.Empty(w.Gateway.Messages);
+        Assert.Empty(MemoryNotices(w));
+    }
+
+    [Fact]
+    public async Task A_session_with_no_stop_reason_keeps_the_old_path()
+    {
+        using var w = await StoppedForMemoryAsync(reason: null, error: null);
+
+        var outcome = await w.SendAsync("Hello");
+
+        Assert.True(outcome.Success);
+        Assert.Single(w.Gateway.Messages);
+    }
+
+    [Fact]
+    public async Task An_unreachable_RedCompute_keeps_the_old_path()
+    {
+        using var w = await StoppedForMemoryAsync();
+        w.Gateway.ResumeSessionSnapshot = null; // the status read finds nothing to refuse on
+
+        var outcome = await w.SendAsync("Hello");
+
+        Assert.True(outcome.Success);
+        Assert.Single(w.Gateway.Messages);
+    }
+
+    // The Discord path resumes in RedCompute first and never touches Nova's discussion status, which can
+    // still read stopped while the session runs: the session decides, not Nova's copy.
+    [Fact]
+    public async Task A_discussion_Nova_shows_stopped_whose_session_a_resume_lifted_is_sent_to_normally()
+    {
+        using var w = await StoppedForMemoryAsync();
+        w.Gateway.ResumeSessionSnapshot = StoppedSessionSnapshot("Idle", null, "completed", null);
+        Assert.Equal(DiscussionStatus.Stopped, w.Discussion().Status);
+
+        var outcome = await w.SendAsync("Carry on");
+
+        Assert.True(outcome.Success);
+        Assert.EndsWith("Carry on", Assert.Single(w.Gateway.Messages).Text);
         Assert.Empty(MemoryNotices(w));
     }
 

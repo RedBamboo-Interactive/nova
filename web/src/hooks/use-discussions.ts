@@ -19,7 +19,7 @@ import { appendEvent, byTimestamp, isRawEventMessage, markEventFrameSources, ord
 import { readNoteSender } from "../lib/agent-note"
 import { heldFromOverlays, withHeld, withoutHeld, type HeldEvents } from "../lib/held-events"
 import { accumulateHistoryOverlays, coalesceDiscussionTurnBlocks, filterInternalBootstrapBlock, mergeDiscussionAndSessionBlocks, mergeNovaMessageArrival, mergePagedDiscussionRecordsAndOverlays } from "../lib/discussion-transcript"
-import { applySessionStatus, applySettledSessionStatus, preservesRecentStreamingLatch, sendNeedsExplicitResume, sessionStreamEffects, shouldRequestSessionTitleSync, type RequestedSessionTitle } from "../lib/discussion-runtime"
+import { applySendRefusedAsStopped, applySessionStatus, applySettledSessionStatus, preservesRecentStreamingLatch, SESSION_STOPPED_CODE, sendNeedsExplicitResume, sessionStreamEffects, shouldRequestSessionTitleSync, type RequestedSessionTitle } from "../lib/discussion-runtime"
 import { resolveRotatedDiscussionSelection } from "../lib/discussion-rotation"
 import { applyConversationMessageArrival, applyDiscussionMessageArrival } from "../lib/discussion-unread"
 import { HistoryLifecycleTombstones, historyRevalidationDirection, invalidateHistoryGeneration, isCurrentHistoryGeneration, shouldAccumulatePushedHistoryOverlay, shouldCatchUpHistory } from "../lib/discussion-history-page"
@@ -1481,6 +1481,9 @@ export function useDiscussions(eventResolver?: EventResolver) {
       if (locallyStartedTurn && runtimeReadIsCurrent(discussionId, admissionRead)) clearStreamingLatch(discussionId)
       if (error instanceof ApiError && error.code === "maintenance_draining")
         environment.window.dispatchEvent(new Event("nova:maintenance-refresh"))
+      // Refused because the session is stopped and this copy was stale: show it stopped so the next send resumes first.
+      if (error instanceof ApiError && error.status === 409 && error.code === SESSION_STOPPED_CODE)
+        setDiscussions((prev) => applySendRefusedAsStopped(prev, discussionId))
       throw error
     }
 

@@ -204,7 +204,7 @@ public sealed class TransientTurnRecoveryTests
 
         var notice = Assert.Single(port.MemoryNotices);
         Assert.Equal("917b2dfe", notice.DiscussionId);
-        Assert.Equal($"{MemorySentence} Send a message here to continue it.", notice.Content);
+        Assert.Equal("Stopped for memory. Send a message here to continue.", notice.Content);
         Assert.Equal("memory-limit:49d71f1e105a:t-mem", notice.Key);
         Assert.Empty(port.Wakes);
         Assert.Empty(port.Notices);
@@ -226,19 +226,20 @@ public sealed class TransientTurnRecoveryTests
         Assert.Empty(port.MemoryNotices);
     }
 
-    [Fact]
-    public async Task A_memory_stop_older_than_the_window_or_without_RedCompute_s_sentence_says_nothing()
+    [Theory]
+    [InlineData("failed", "t-mem", "memory-limit:49d71f1e105a:t-mem")]        // a turn in flight was failed
+    [InlineData("completed", "t-done", "memory-limit:49d71f1e105a:t-done")]   // killed while idle: the last turn was fine
+    [InlineData(null, null, "memory-limit:49d71f1e105a")]                      // no turn ledger (OpenCode): the session alone
+    public async Task A_memory_stop_is_told_however_the_last_turn_ended(string? outcome, string? turnId, string key)
     {
-        var port = new FakePort([Discussion(), Discussion(id: "other", sessionId: "s-other")]);
-        port.Probes["49d71f1e105a"] = new LastTurn(true, "Stopped", "memory_limit", "t1", "failed", FailedAt, MemorySentence, false, "other");
-        port.Probes["s-other"] = new LastTurn(true, "Stopped", "memory_limit", "t2", "failed", FailedAt, null, false, "other");
-
-        await new TransientTurnRecovery(port, NullLogger.Instance,
-            () => FailedAt + TransientTurnRecoveryPolicy.Window + TimeSpan.FromMinutes(1)).RunOnceAsync(default);
-        Assert.Empty(port.MemoryNotices);
+        var port = new FakePort([Discussion(status: DiscussionStatus.Stopped)]);
+        port.Probes["49d71f1e105a"] = new LastTurn(true, "Stopped", "memory_limit", turnId, outcome, null, null, false, null);
 
         await new TransientTurnRecovery(port, NullLogger.Instance, () => FailedAt.AddMinutes(1)).RunOnceAsync(default);
-        Assert.Equal(["917b2dfe"], port.MemoryNotices.Select(n => n.DiscussionId));
+
+        var notice = Assert.Single(port.MemoryNotices);
+        Assert.Equal(key, notice.Key);
+        Assert.Equal("Stopped for memory. Send a message here to continue.", notice.Content);
     }
 
     [Fact]
@@ -249,7 +250,7 @@ public sealed class TransientTurnRecoveryTests
         Assert.NotEqual(first, MemoryStopNotice.Key("s1", "turn-2", FailedAt.AddHours(1)));
         Assert.NotEqual(first, MemoryStopNotice.Key("s2", "turn-1", FailedAt));
         Assert.Equal($"memory-limit:s1:{FailedAt.UtcTicks}", MemoryStopNotice.Key("s1", null, FailedAt));
-        Assert.Null(MemoryStopNotice.Key("s1", null, null));
+        Assert.Equal("memory-limit:s1", MemoryStopNotice.Key("s1", null, null));
     }
 
     // ---- helpers ----

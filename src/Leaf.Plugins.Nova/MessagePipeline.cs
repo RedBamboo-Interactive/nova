@@ -818,7 +818,7 @@ public sealed class MessagePipeline(
             || DiscussionStatus.IsAutoResumableStop(probe.StopReason))
             return null;
 
-        var memory = MemoryStopNotice.From(sessionId, probe, DateTimeOffset.UtcNow, TimeSpan.MaxValue);
+        var memory = MemoryStopNotice.From(sessionId, probe);
         if (memory is { } stop && eventInjector is not null)
         {
             try { await eventInjector.RecordMemoryStopAsync(discussion, stop.Content, stop.Key, ct); }
@@ -831,7 +831,7 @@ public sealed class MessagePipeline(
             ? probe.Error!.ReplaceLineEndings(" ").Trim()
             : $"This discussion's session is stopped ({probe.StopReason}).";
         return new(false, sessionId, SessionStoppedCode,
-            $"{what} The message was not delivered: resume the discussion, then send it again.");
+            $"{what} Your message was not delivered. Send a message in the chat to continue the discussion.");
     }
 
     private async Task<EventDrainResult?> DeliverQueuedEventsAsync(DiscussionRead discussion, CancellationToken ct,

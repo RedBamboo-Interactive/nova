@@ -74,7 +74,9 @@ public sealed partial class EventDeliveryQueueTests
 
         var record = Assert.Single(MemoryNotices(w));
         Assert.Equal("system", record.Role);
-        Assert.Equal($"{MemorySentence} Send a message here to continue it.", record.Content);
+        // Not the sentence again: the transcript already shows it as the turn's error.
+        Assert.Equal("Stopped for memory. Send a message here to continue.", record.Content);
+        Assert.DoesNotContain("1 GB", record.Content);
         // Display only: nothing reached the session, so a stopped session stays stopped.
         Assert.Empty(w.Gateway.Messages);
         Assert.DoesNotContain(w.Gateway.Paths, path => path.Contains("/resume"));
@@ -84,7 +86,7 @@ public sealed partial class EventDeliveryQueueTests
         var overlays = DiscussionEndpoints.ProjectHistoryOverlays(w.Stream.Snapshot().ToList(),
             new HashSet<string>(), new HashSet<string>(), sessionBacked: true, allowUserBridges: false);
         var shown = Assert.Single(overlays.Where(o => o.Source == "event:memory-limit"));
-        Assert.Contains(MemorySentence, System.Text.Json.JsonSerializer.Serialize(shown.Parts));
+        Assert.Contains(MemoryStopNotice.Text, System.Text.Json.JsonSerializer.Serialize(shown.Parts));
         Assert.Single(MemoryNotices(w));
     }
 }
