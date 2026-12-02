@@ -200,4 +200,46 @@ public sealed class TurnOutcomeCallbackTests
         Assert.Equal(["session-interrupted", "session-complete"],
             f.TargetMessages.Select(m => m.Content.Contains("type=\"session-interrupted\"") ? "session-interrupted" : "session-complete"));
     }
+
+    // 2026-12-02: a delegated session the kernel stopped at the server's memory ceiling. RedCompute's
+    // sentence says why; a bare "was stopped" left the supervisor guessing.
+    private const string MemorySentence = "This session used more memory than this server allows (1 GB) and was stopped.";
+
+    [Fact]
+    public async Task A_delegated_session_stopped_for_memory_says_so_with_RedComputes_sentence()
+    {
+        using var f = new CallbackDeliveryTests.Fixture();
+
+        Assert.Equal(200, await f.Complete("p1", "Stopped", "memory_limit", deliveredMessageUid: "p1", promptMessageUid: "p1",
+            executionObserved: true, turnId: "p1", turnOutcome: "failed", turnError: MemorySentence, turnErrorKind: "other"));
+
+        var content = Assert.Single(f.TargetMessages).Content;
+        Assert.Contains($"Session delegated-session stopped for memory (same title): {MemorySentence}; it did not complete", content);
+        Assert.DoesNotContain("completed", content);
+        Assert.Equal("Delegated session stopped for memory: same title", Assert.Single(f.LiveMessages).Content);
+    }
+
+    [Fact]
+    public async Task A_memory_stop_without_the_sentence_still_says_it_was_for_memory()
+    {
+        using var f = new CallbackDeliveryTests.Fixture();
+
+        await f.Complete("p1", "Stopped", "memory_limit");
+
+        Assert.Contains("Session delegated-session stopped for memory (same title); it did not complete", Assert.Single(f.TargetMessages).Content);
+    }
+
+    [Fact]
+    public async Task Every_other_stop_keeps_its_exact_text()
+    {
+        using var f = new CallbackDeliveryTests.Fixture();
+
+        await f.Complete("p1", "Stopped", "user_stopped", turnError: MemorySentence);
+
+        var content = Assert.Single(f.TargetMessages).Content;
+        Assert.Contains("Session delegated-session was stopped", content);
+        Assert.DoesNotContain("stopped for memory", content);
+        Assert.DoesNotContain("memory", content);
+        Assert.Equal("Delegated session stopped: same title", Assert.Single(f.LiveMessages).Content);
+    }
 }
