@@ -34,14 +34,17 @@ public sealed partial class EventDeliveryQueueTests
             ["messages"] = new JsonArray(),
         }.ToJsonString();
 
+    // storedStatus is what Nova holds for the discussion. It is written when something reads the discussion
+    // (list sync, history reads, the web's PUT /stopped), never at the stop itself, so a bare sender can find it
+    // idle or thinking while RedCompute already reports the session stopped.
     private static async Task<World> StoppedForMemoryAsync(string status = "Stopped", string? reason = "memory_limit",
-        string? error = MemorySentence)
+        string? error = MemorySentence, string storedStatus = DiscussionStatus.Stopped)
     {
         var world = new World("session-1");
         world.Gateway.ResumeSessionSnapshot = StoppedSessionSnapshot(status, reason, error: error);
         await world.Discussions.PatchAsync(world.Entity.Id, new JsonObject
         {
-            ["status"] = DiscussionStatus.Stopped,
+            ["status"] = storedStatus,
             ["last_activity"] = DateTimeOffset.UtcNow.ToString("O"),
         });
         return world;

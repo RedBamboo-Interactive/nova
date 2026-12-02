@@ -861,7 +861,7 @@ public sealed class RedComputeClient(IComputeGateway gateway)
     public sealed record SessionLastTurn(
         bool Reachable, string? Status, string? StopReason = null,
         string? TurnId = null, string? Outcome = null, DateTimeOffset? EndedAt = null,
-        string? Error = null, bool Transient = false, string? ErrorKind = null);
+        string? Error = null, bool Transient = false, string? ErrorKind = null, bool Unattended = false);
 
     public async Task<SessionLastTurn> ProbeLastTurnAsync(string sessionId, CancellationToken ct = default)
     {
@@ -876,7 +876,8 @@ public sealed class RedComputeClient(IComputeGateway gateway)
         var transient = turn.ValueKind == JsonValueKind.Object && turn.TryGetProperty("transient", out var tr)
             && tr.ValueKind == JsonValueKind.True;
         return new(true, Str(session, "status"), Str(session, "stopReason"),
-            Str(turn, "turnId"), Str(turn, "outcome"), endedAt, Str(turn, "error"), transient, Str(turn, "errorKind"));
+            Str(turn, "turnId"), Str(turn, "outcome"), endedAt, Str(turn, "error"), transient, Str(turn, "errorKind"),
+            session.TryGetProperty("unattended", out var unattended) && unattended.ValueKind == JsonValueKind.True);
     }
 
     /// <summary>Status of a single session ("Active", "Idle", ...), or null when unreachable/missing.</summary>

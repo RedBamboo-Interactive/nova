@@ -459,12 +459,17 @@ public sealed class MessagePipeline(
             computeOwnerId = attached.OwnerId;
 
         // A person's message must not be admitted to a session that stopped for a reason RedCompute does
-        // not resume from on its own: it would be accepted and queued behind a stop nothing lifts. The web
-        // client resumes before it sends (use-discussions.ts deliverMessage), which sets the discussion
-        // idle, so only a send that skipped the resume is told. Events, notes and heartbeats never come here.
-        if (persistUserMessage && !sessionIsNew && discussion.Status == DiscussionStatus.Stopped
-            && await RefuseStoppedSessionAsync(discussion, sessionId, ct) is { } stopped)
-            return stopped;
+        // not resume from on its own: it would be accepted and queued behind a stop nothing lifts. Decided
+        // from RedCompute's state now, never from the status Nova stores on the discussion: Nova writes that
+        // when something reads the discussion, not when the session stops. One session read per person's send
+        // (it also answers the attendance check below). The web client resumes before it sends, after which
+        // RedCompute no longer reports the session stopped. Events, notes and heartbeats never come here.
+        RedComputeClient.SessionLastTurn? sessionRead = null;
+        if (persistUserMessage && !sessionIsNew)
+        {
+            sessionRead = await redCompute.ProbeLastTurnAsync(sessionId, ct);
+            if (RefuseStoppedSession(sessionId, sessionRead) is { } stopped) return stopped;
+        }
 
         var agent = discussion.AgentId != null ? await agents.GetAgentAsync(discussion.AgentId, ct) : null;
         if (agent == null)
@@ -662,7 +667,7 @@ public sealed class MessagePipeline(
         }
 
         if (attendSession && !StartsUnattended(discussion)
-            && (await redCompute.ProbeSessionAsync(sessionId, ct)).Unattended)
+            && (sessionRead is { Reachable: true } ? sessionRead.Unattended : (await redCompute.ProbeSessionAsync(sessionId, ct)).Unattended))
         {
             var attendance = await redCompute.MarkSessionAttendedAsync(sessionId, ct);
             if (!attendance.Success)
@@ -806,23 +811,41 @@ public sealed class MessagePipeline(
     internal const string SessionStoppedCode = "session_stopped";
 
     /// <summary>
-    /// Null when the session can take the message (running, idle, or stopped for a reason RedCompute resumes
+    /// Null when the session can take the message (running, idle, stopped for a reason RedCompute resumes
     /// from on its own, or not readable: the old behaviour stands). Otherwise the refusal.
+    /// A stop that lands between this read and RedCompute's admission is still admitted and queued: the answer
+    /// is 202 queued with the queue's blockedReason naming the stop, as before this check existed.
     /// </summary>
-    private async Task<SendMessageOutcome?> RefuseStoppedSessionAsync(DiscussionRead discussion, string sessionId,
-        CancellationToken ct)
+    private static SendMessageOutcome? RefuseStoppedSession(string sessionId, RedComputeClient.SessionLastTurn probe)
     {
-        var probe = await redCompute.ProbeLastTurnAsync(sessionId, ct);
         if (!probe.Reachable || probe.Status != "Stopped" || string.IsNullOrWhiteSpace(probe.StopReason)
             || DiscussionStatus.IsAutoResumableStop(probe.StopReason))
             return null;
 
-        var what = probe.StopReason == DiscussionStatus.MemoryLimitStop && !string.IsNullOrWhiteSpace(probe.Error)
-            ? probe.Error!.ReplaceLineEndings(" ").Trim()
-            : $"This discussion's session is stopped ({probe.StopReason}).";
         return new(false, sessionId, SessionStoppedCode,
-            $"{what} Your message was not delivered. Send a message in the chat to continue the discussion.");
+            $"{StoppedSessionSentence(probe.StopReason!, probe.Error)} Your message was not delivered. "
+            + "Send a message in the chat to continue the discussion.");
     }
+
+    /// <summary>
+    /// A stop RedCompute does not resume from on its own, as a sentence a person can read (voice reads it
+    /// aloud). A memory stop uses RedCompute's own sentence when its last turn failed on it, else says it
+    /// plainly without the number.
+    /// </summary>
+    internal static string StoppedSessionSentence(string stopReason, string? turnError)
+        => stopReason switch
+        {
+            DiscussionStatus.MemoryLimitStop when !string.IsNullOrWhiteSpace(turnError) => turnError.ReplaceLineEndings(" ").Trim(),
+            DiscussionStatus.MemoryLimitStop => "This session used more memory than this server allows and was stopped.",
+            "user_stopped" => "This session was stopped.",
+            "usage_limit" => "This session stopped at its provider's usage limit.",
+            "authentication_failed" => "This session stopped because its provider sign-in failed.",
+            "project_path_missing" => "This session's working folder no longer exists.",
+            "above_access_level" => "This session was stopped because it is above the access level allowed here.",
+            "native_mcp_policy_changed" => "This session was stopped to apply a change to its tools.",
+            "dismissed" => "This session was dismissed.",
+            _ => "This session is stopped.",
+        };
 
     private async Task<EventDrainResult?> DeliverQueuedEventsAsync(DiscussionRead discussion, CancellationToken ct,
         bool userSend)

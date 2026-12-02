@@ -48,9 +48,60 @@ public sealed partial class EventDeliveryQueueTests
         // Was 202 queued: the widened refusal covers every stop RedCompute does not resume from on its own.
         Assert.False(outcome.Success);
         Assert.Equal(MessagePipeline.SessionStoppedCode, outcome.ErrorCode);
-        Assert.Contains("(user_stopped)", outcome.ErrorMessage);
+        Assert.Contains("This session was stopped.", outcome.ErrorMessage);
         Assert.Empty(w.Gateway.Messages);
     }
+
+    // 2026-12-02 (small server): Nova stores "stopped" on a discussion when something reads it, not when the
+    // session stops. A bare sender, or a page that missed the stop, finds it idle or thinking while RedCompute
+    // already reports the session Stopped. The refusal follows RedCompute's state at send time.
+    [Theory]
+    [InlineData("idle", "memory_limit")]
+    [InlineData("thinking", "memory_limit")]
+    [InlineData("idle", "user_stopped")]
+    [InlineData("thinking", "user_stopped")]
+    public async Task A_bare_message_is_refused_whatever_Nova_holds_for_the_discussion(string storedStatus, string reason)
+    {
+        using var w = await StoppedForMemoryAsync(reason: reason, storedStatus: storedStatus);
+        w.Gateway.AdmitAsQueued = true;
+        Assert.Equal(storedStatus, w.Discussion().Status);
+
+        var outcome = await w.SendAsync("Are you still there?");
+
+        Assert.False(outcome.Success);
+        Assert.Equal(MessagePipeline.SessionStoppedCode, outcome.ErrorCode);
+        Assert.Empty(w.Gateway.Messages); // not admitted, so not queued
+        Assert.DoesNotContain(w.Stream.Snapshot(), r => r.Metadata["source"]?.GetValue<string>() is "user-message" or "queued-user-message");
+        Assert.DoesNotContain(w.Gateway.Paths, path => path.Contains("/resume"));
+    }
+
+    [Fact]
+    public async Task A_memory_stop_whose_last_turn_completed_says_so_in_a_sentence_without_the_number()
+    {
+        using var w = await StoppedForMemoryAsync(error: null, storedStatus: DiscussionStatus.Idle);
+
+        var outcome = await w.SendAsync("Hello");
+
+        Assert.Equal("This session used more memory than this server allows and was stopped. "
+            + "Your message was not delivered. Send a message in the chat to continue the discussion.", outcome.ErrorMessage);
+    }
+
+    [Theory]
+    [InlineData("memory_limit", "This session used more memory than this server allows and was stopped.")]
+    [InlineData("user_stopped", "This session was stopped.")]
+    [InlineData("usage_limit", "This session stopped at its provider's usage limit.")]
+    [InlineData("authentication_failed", "This session stopped because its provider sign-in failed.")]
+    [InlineData("project_path_missing", "This session's working folder no longer exists.")]
+    [InlineData("above_access_level", "This session was stopped because it is above the access level allowed here.")]
+    [InlineData("native_mcp_policy_changed", "This session was stopped to apply a change to its tools.")]
+    [InlineData("dismissed", "This session was dismissed.")]
+    [InlineData("something_new", "This session is stopped.")]
+    public void Every_stop_RedCompute_does_not_resume_reads_as_a_sentence(string reason, string expected)
+        => Assert.Equal(expected, MessagePipeline.StoppedSessionSentence(reason, null));
+
+    [Fact]
+    public void A_memory_stop_with_a_turn_error_uses_RedComputes_own_sentence()
+        => Assert.Equal(MemorySentence, MessagePipeline.StoppedSessionSentence("memory_limit", $"  {MemorySentence}\n"));
 
     [Fact]
     public async Task A_session_with_no_stop_reason_keeps_the_old_path()
