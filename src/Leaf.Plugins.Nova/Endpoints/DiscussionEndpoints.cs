@@ -2440,7 +2440,7 @@ public static class DiscussionEndpoints
             {
                 var statusCode = outcome.ErrorCode switch
                 {
-                    "closed" or DiscussionApplicationOwner.ErrorCode => 409,
+                    "closed" or DiscussionApplicationOwner.ErrorCode or MessagePipeline.SessionStoppedCode => 409,
                     "invalid_images" or "invalid_image" or "unsupported_image_type" or "missing_content" => 400,
                     "image_attachments_not_supported" or "file_attachments_not_supported" => 422,
                     "attachment_not_found" or "attachment_expired" or "attachment_forbidden" or "invalid_attachment" or "attachment_limit_exceeded" => 422,
@@ -2499,7 +2499,7 @@ public static class DiscussionEndpoints
                 item = outcome.Item,
             }, statusCode: outcome.Disposition == "delivered" ? 200 : 202);
         })
-            .WithSummary("Sends a person's message into a discussion. It returns 200 when the provider accepted the turn, or 202 when it was queued behind a running turn. Body: content, or images or input (at least one); optional delivery, inputMethod, displayContent, messageUid. A signed Agent gets 409 agent_must_post_event: it posts to the event route instead. Use ask instead to wait for the reply.");
+            .WithSummary("Sends a person's message into a discussion. It returns 200 when the provider accepted the turn, or 202 when it was queued behind a running turn. Body: content, or images or input (at least one); optional delivery, inputMethod, displayContent, messageUid. A signed Agent gets 409 agent_must_post_event: it posts to the event route instead. A discussion whose session is stopped for a reason RedCompute does not resume from on its own (a memory stop, a stop by the person) answers 409 session_stopped and delivers nothing: POST the discussion's resume route first, as the web client does. Use ask instead to wait for the reply.");
 
         // Discussion-scoped facade over RedCompute's canonical durable queue. The
         // browser never needs to discover or retain the backing session id, while

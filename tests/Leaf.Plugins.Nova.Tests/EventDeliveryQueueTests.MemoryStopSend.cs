@@ -1,0 +1,99 @@
+using System.Text.Json.Nodes;
+using Xunit;
+
+namespace Leaf.Plugins.Nova.Tests;
+
+/// <summary>
+/// 2026-12-02 (229b8874): what a person's message does to a discussion whose session the kernel stopped for
+/// memory (or that was stopped by the person), when it is sent without a resume before it. Helpers are in
+/// <c>EventDeliveryQueueTests.MemoryStop.cs</c>.
+/// </summary>
+public sealed partial class EventDeliveryQueueTests
+{
+    // 2026-12-02: a bare POST /message to the stopped discussion (no resume before it) was answered 202
+    // "queued" and no reply ever came. RedCompute admits unconditionally and delivers only to a session it
+    // can resume on its own; Nova now says so instead.
+    [Fact]
+    public async Task A_bare_message_to_a_session_stopped_for_memory_is_refused_and_says_why_in_the_discussion()
+    {
+        using var w = await StoppedForMemoryAsync();
+        w.Gateway.AdmitAsQueued = true; // what RedCompute would have answered: accepted, queued
+
+        var outcome = await w.SendAsync("Are you still there?");
+
+        Assert.False(outcome.Success);
+        Assert.Equal(MessagePipeline.SessionStoppedCode, outcome.ErrorCode);
+        Assert.Contains(MemorySentence, outcome.ErrorMessage);
+        Assert.Contains("The message was not delivered: resume the discussion, then send it again.", outcome.ErrorMessage);
+        // Nothing was admitted, no message of the person's is left looking sent, nothing resumed.
+        Assert.Empty(w.Gateway.Messages);
+        Assert.DoesNotContain(w.Gateway.Paths, path => path.Contains("/resume"));
+        Assert.DoesNotContain(w.Stream.Snapshot(), r => r.Metadata["source"]?.GetValue<string>() is "user-message" or "queued-user-message");
+        // The failure is visible in the discussion, once, under the same key as the recovery pass's notice.
+        var notice = Assert.Single(MemoryNotices(w));
+        Assert.Equal($"{MemorySentence} Send a message here to continue it.", notice.Content);
+        await w.SendAsync("Hello?");
+        await Recovery(w).RunOnceAsync(default);
+        Assert.Single(MemoryNotices(w));
+        Assert.Equal(DiscussionStatus.Stopped, w.Discussion().Status);
+    }
+
+    [Fact]
+    public async Task A_bare_message_to_a_user_stopped_session_is_refused_without_a_memory_notice()
+    {
+        using var w = await StoppedForMemoryAsync(reason: "user_stopped", error: null);
+        w.Gateway.AdmitAsQueued = true;
+
+        var outcome = await w.SendAsync("Hello");
+
+        Assert.Equal(MessagePipeline.SessionStoppedCode, outcome.ErrorCode);
+        Assert.Contains("(user_stopped)", outcome.ErrorMessage);
+        Assert.Empty(w.Gateway.Messages);
+        Assert.Empty(MemoryNotices(w));
+    }
+
+    [Fact]
+    public async Task The_send_after_the_resume_goes_through_as_it_always_did()
+    {
+        using var w = await StoppedForMemoryAsync();
+        // What POST /discussions/{id}/resume leaves behind: the session idle again, the discussion idle.
+        w.Gateway.ResumeSessionSnapshot = StoppedSessionSnapshot("Idle", null, "completed", null);
+        await w.Discussions.PatchAsync(w.Entity.Id, new JsonObject { ["status"] = DiscussionStatus.Idle });
+
+        var outcome = await w.SendAsync("Carry on");
+
+        Assert.True(outcome.Success);
+        Assert.Equal("delivered", outcome.Disposition);
+        Assert.EndsWith("Carry on", Assert.Single(w.Gateway.Messages).Text);
+        Assert.Empty(MemoryNotices(w));
+    }
+
+    [Theory]
+    [InlineData("idle_timeout")]
+    [InlineData("idle_ttl_expired")]
+    [InlineData("maintenance_restart")]
+    [InlineData("orphaned_on_restart")]
+    public async Task A_stop_RedCompute_resumes_from_on_its_own_still_takes_a_bare_message(string reason)
+    {
+        using var w = await StoppedForMemoryAsync(reason: reason, error: null);
+
+        var outcome = await w.SendAsync("Hello");
+
+        Assert.True(outcome.Success);
+        Assert.Single(w.Gateway.Messages);
+    }
+
+    [Fact]
+    public async Task An_injected_event_never_revives_a_session_stopped_for_memory()
+    {
+        using var w = await StoppedForMemoryAsync();
+
+        await w.Injector.InjectAsync(w.Discussion(), "An automation tick", null, "automation");
+        await Recovery(w).RunOnceAsync(default);
+
+        // Nova asked RedCompute to resume nothing, and the discussion is still the grey stopped one.
+        Assert.DoesNotContain(w.Gateway.Paths, path => path.Contains("/resume"));
+        Assert.Equal(DiscussionStatus.Stopped, w.Discussion().Status);
+        Assert.Single(MemoryNotices(w));
+    }
+}

@@ -458,6 +458,14 @@ public sealed class MessagePipeline(
         if (discussion.SessionId is null && await store.GetAsync(discussion.EntityId, ct) is { } attached)
             computeOwnerId = attached.OwnerId;
 
+        // A person's message must not be admitted to a session that stopped for a reason RedCompute does
+        // not resume from on its own: it would be accepted and queued behind a stop nothing lifts. The web
+        // client resumes before it sends (use-discussions.ts deliverMessage), which sets the discussion
+        // idle, so only a send that skipped the resume is told. Events, notes and heartbeats never come here.
+        if (persistUserMessage && !sessionIsNew && discussion.Status == DiscussionStatus.Stopped
+            && await RefuseStoppedSessionAsync(discussion, sessionId, ct) is { } stopped)
+            return stopped;
+
         var agent = discussion.AgentId != null ? await agents.GetAgentAsync(discussion.AgentId, ct) : null;
         if (agent == null)
             return new(false, sessionId, "missing_agent", "The discussion has no linked Agent entity.");
@@ -792,6 +800,38 @@ public sealed class MessagePipeline(
         if (eventInjector is not null) await eventInjector.ReleaseHeldQuietlyAsync(discussion.EntityId, ct);
         return new(true, sessionId, null, null, metadata, acceptedMessageUid,
             disposition, queueItemId, queue, item);
+    }
+
+    /// <summary>The answer a send gets when the session is stopped and only an explicit resume lifts it.</summary>
+    internal const string SessionStoppedCode = "session_stopped";
+
+    /// <summary>
+    /// Null when the session can take the message (running, idle, or stopped for a reason RedCompute resumes
+    /// from on its own, or not readable: the old behaviour stands). Otherwise the refusal, after a memory
+    /// stop's notice is in the discussion (the same one the recovery pass writes, once per stop).
+    /// </summary>
+    private async Task<SendMessageOutcome?> RefuseStoppedSessionAsync(DiscussionRead discussion, string sessionId,
+        CancellationToken ct)
+    {
+        var probe = await redCompute.ProbeLastTurnAsync(sessionId, ct);
+        if (!probe.Reachable || probe.Status != "Stopped" || string.IsNullOrWhiteSpace(probe.StopReason)
+            || DiscussionStatus.IsAutoResumableStop(probe.StopReason))
+            return null;
+
+        var memory = MemoryStopNotice.From(sessionId, probe, DateTimeOffset.UtcNow, TimeSpan.MaxValue);
+        if (memory is { } stop && eventInjector is not null)
+        {
+            try { await eventInjector.RecordMemoryStopAsync(discussion, stop.Content, stop.Key, ct); }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogWarning(ex, "The memory-stop notice for discussion {DiscussionId} could not be recorded", discussion.Id);
+            }
+        }
+        var what = probe.StopReason == MemoryStopNotice.StopReason && !string.IsNullOrWhiteSpace(probe.Error)
+            ? probe.Error!.ReplaceLineEndings(" ").Trim()
+            : $"This discussion's session is stopped ({probe.StopReason}).";
+        return new(false, sessionId, SessionStoppedCode,
+            $"{what} The message was not delivered: resume the discussion, then send it again.");
     }
 
     private async Task<EventDrainResult?> DeliverQueuedEventsAsync(DiscussionRead discussion, CancellationToken ct,

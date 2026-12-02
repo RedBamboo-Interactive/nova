@@ -690,6 +690,8 @@ public sealed partial class EventDeliveryQueueTests
         public bool AdmitBeforeFailure { get; set; }
         public bool RefuseMessages { get; set; }
         public bool RefuseOnlyEvents { get; set; }
+        /// <summary>RedCompute's admission to a session that is not running: durably queued, not delivered (202).</summary>
+        public bool AdmitAsQueued { get; set; }
         /// <summary>Every event send fails as unreachable (502) until cleared; user messages pass.</summary>
         public bool FailEvents { get; set; }
         public List<Admitted> Messages { get; } = [];
@@ -764,6 +766,8 @@ public sealed partial class EventDeliveryQueueTests
                     }
                     if (fail) throw new HttpRequestException("Simulated lost acknowledgement");
                 }
+                if (AdmitAsQueued)
+                    return Json(HttpStatusCode.Accepted, $$"""{"accepted":true,"disposition":"queued","queueItemId":"q_1","messageUid":"{{uid ?? Guid.NewGuid().ToString("N")}}"}""");
                 return Json(HttpStatusCode.OK, $$"""{"disposition":"delivered","messageUid":"{{uid ?? Guid.NewGuid().ToString("N")}}"{{(AdmissionItem is null ? "" : $",\"item\":{AdmissionItem}")}}}""");
             }
             if (request.Method == HttpMethod.Post) return Json(HttpStatusCode.OK, "{}");
