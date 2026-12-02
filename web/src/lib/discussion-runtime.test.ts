@@ -146,7 +146,7 @@ test("a transcript reset moves no turn state", async () => {
 })
 
 test("every non-restart stop projects to the one grey stopped state", () => {
-  for (const reason of ["user_stopped", "idle_timeout", "idle_ttl_expired", "usage_limit", undefined])
+  for (const reason of ["user_stopped", "idle_timeout", "idle_ttl_expired", "usage_limit", "memory_limit", undefined])
     assert.equal(discussionStatusForSession("Stopped", "chat", reason), "stopped")
   assert.equal(discussionStatusForSession("Error", "chat"), "stopped")
 })
@@ -154,7 +154,8 @@ test("every non-restart stop projects to the one grey stopped state", () => {
 test("a send resumes explicitly unless the session runs or RedCompute auto-resumes it", () => {
   for (const reason of ["maintenance_restart", "orphaned_on_restart", "idle_timeout", "idle_ttl_expired"])
     assert.equal(sendNeedsExplicitResume("Stopped", reason), false)
-  for (const reason of ["user_stopped", "usage_limit", "dismissed", null, undefined])
+  // memory_limit (2026-12-02) is deliberately not auto-resumable: the person's own send resumes it first.
+  for (const reason of ["user_stopped", "usage_limit", "memory_limit", "dismissed", null, undefined])
     assert.equal(sendNeedsExplicitResume("Stopped", reason), true)
   assert.equal(sendNeedsExplicitResume("Error", null), true)
   assert.equal(sendNeedsExplicitResume("Error", "idle_timeout"), false)
