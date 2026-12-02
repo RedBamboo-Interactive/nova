@@ -692,6 +692,12 @@ public sealed partial class EventDeliveryQueueTests
         public bool RefuseOnlyEvents { get; set; }
         /// <summary>RedCompute's admission to a session that is not running: durably queued, not delivered (202).</summary>
         public bool AdmitAsQueued { get; set; }
+        /// <summary>RedCompute's session read lags its own resume: it keeps the old snapshot for this long after
+        /// a successful POST .../resume, then serves <see cref="AfterResumeSnapshot"/>.</summary>
+        public TimeSpan? ResumeReadLag { get; set; }
+        public string? AfterResumeSnapshot { get; set; }
+        private DateTimeOffset? resumedAt;
+        public int SessionReads;
         /// <summary>Every event send fails as unreachable (502) until cleared; user messages pass.</summary>
         public bool FailEvents { get; set; }
         public List<Admitted> Messages { get; } = [];
@@ -770,10 +776,20 @@ public sealed partial class EventDeliveryQueueTests
                     return Json(HttpStatusCode.Accepted, $$"""{"accepted":true,"disposition":"queued","queueItemId":"q_1","messageUid":"{{uid ?? Guid.NewGuid().ToString("N")}}"}""");
                 return Json(HttpStatusCode.OK, $$"""{"disposition":"delivered","messageUid":"{{uid ?? Guid.NewGuid().ToString("N")}}"{{(AdmissionItem is null ? "" : $",\"item\":{AdmissionItem}")}}}""");
             }
-            if (request.Method == HttpMethod.Post) return Json(HttpStatusCode.OK, "{}");
+            if (request.Method == HttpMethod.Post)
+            {
+                if (path.EndsWith("/resume", StringComparison.Ordinal)) resumedAt = DateTimeOffset.UtcNow;
+                return Json(HttpStatusCode.OK, "{}");
+            }
             if (request.Method == HttpMethod.Get && ResumeSessionSnapshot is { } snapshot
                 && path.StartsWith("/ai-session/sessions/", StringComparison.Ordinal))
+            {
+                Interlocked.Increment(ref SessionReads);
+                if (resumedAt is { } at && ResumeReadLag is { } lag && AfterResumeSnapshot is { } after
+                    && DateTimeOffset.UtcNow - at >= lag)
+                    return Json(HttpStatusCode.OK, after);
                 return Json(HttpStatusCode.OK, snapshot);
+            }
             return Json(HttpStatusCode.NotFound, """{"error":"not_found"}""");
         }
 

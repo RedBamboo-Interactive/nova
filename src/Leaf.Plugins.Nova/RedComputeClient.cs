@@ -632,6 +632,29 @@ public sealed class RedComputeClient(IComputeGateway gateway)
         return resp.IsSuccessStatusCode;
     }
 
+    /// <summary>How long a resume waits for RedCompute's session read to stop saying Stopped.</summary>
+    internal TimeSpan ResumeReadBound { get; set; } = TimeSpan.FromSeconds(2);
+    internal static readonly TimeSpan ResumeReadPoll = TimeSpan.FromMilliseconds(50);
+
+    /// <summary>
+    /// Resumes, then returns only once RedCompute's session read (the one a person's send is checked against)
+    /// no longer reports the session Stopped. RedCompute's resume answers before that read catches up (about
+    /// 60-250 ms on the small server), so a send that follows at once would meet the old stop. Bounded: when the
+    /// read never flips the resume still answers as it did, and the send is judged by what the read says then.
+    /// The first read is immediate, so a read that is already current adds one GET and no delay.
+    /// </summary>
+    public async Task<bool> ResumeAndAwaitReadAsync(string sessionId, ComputeProvenance provenance, CancellationToken ct = default)
+    {
+        if (!await ResumeAsync(sessionId, provenance, ct)) return false;
+        var deadline = DateTimeOffset.UtcNow + ResumeReadBound;
+        while (true)
+        {
+            var read = await ProbeLastTurnAsync(sessionId, ct);
+            if (!read.Reachable || read.Status != "Stopped" || DateTimeOffset.UtcNow >= deadline) return true;
+            await Task.Delay(ResumeReadPoll, ct);
+        }
+    }
+
     /// <summary>
     /// One-way tightening of an existing session's access: sets or lowers its cap and marks it
     /// unattended. RedCompute takes this from any caller with write access to the session, since

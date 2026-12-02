@@ -1,4 +1,7 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
+using Leaf.Plugins.Nova.Endpoints;
+using Microsoft.AspNetCore.Http;
 using Xunit;
 
 namespace Leaf.Plugins.Nova.Tests;
@@ -196,6 +199,67 @@ public sealed partial class EventDeliveryQueueTests
             ? $"{sentence} Your message was not delivered. Send a message in the chat to continue the discussion."
             : $"{sentence} Your message was not delivered.", outcome.ErrorMessage);
         Assert.Empty(w.Gateway.Messages);
+    }
+
+    // 2026-12-02 (small server, second pass): RedCompute's session read lags its own resume by 60-250 ms, so the
+    // send the composer makes right after POST /discussions/{id}/resume met the old memory stop and was refused.
+    // These go through the real resume route, then send at once.
+    private static async Task<(int Status, JsonElement Body)> ResumeRouteAsync(World w, TimeSpan bound)
+    {
+        var result = await DiscussionEndpoints.ResumeDiscussionAsync(w.Discussion().Id, ContextOf(RecoveryCaller(w)),
+            w.Discussions, new RedComputeClient(w.Gateway) { ResumeReadBound = bound }, w.Agents, w.Store, w.Pipeline);
+        return (((IStatusCodeHttpResult)result).StatusCode ?? 200,
+            JsonSerializer.SerializeToElement(((IValueHttpResult)result).Value));
+    }
+
+    [Fact]
+    public async Task A_send_right_after_a_resume_is_admitted_while_the_session_read_still_lags_the_resume()
+    {
+        using var w = await StoppedForMemoryAsync();
+        w.Gateway.ResumeReadLag = TimeSpan.FromMilliseconds(250);
+        w.Gateway.AfterResumeSnapshot = StoppedSessionSnapshot("Idle", null, "completed", null);
+
+        var resumed = await ResumeRouteAsync(w, TimeSpan.FromSeconds(2));
+        var outcome = await w.SendAsync("First message after the resume");
+
+        Assert.Equal(200, resumed.Status);
+        Assert.True(outcome.Success, outcome.ErrorMessage);
+        Assert.EndsWith("First message after the resume", Assert.Single(w.Gateway.Messages).Text);
+    }
+
+    [Fact]
+    public async Task When_the_session_read_never_flips_within_the_bound_the_resume_still_answers_and_the_send_is_refused()
+    {
+        using var w = await StoppedForMemoryAsync();
+        w.Gateway.ResumeReadLag = TimeSpan.FromHours(1);
+        w.Gateway.AfterResumeSnapshot = StoppedSessionSnapshot("Idle", null, "completed", null);
+        w.Gateway.AdmitAsQueued = true;
+
+        var resumed = await ResumeRouteAsync(w, TimeSpan.FromMilliseconds(300));
+        var outcome = await w.SendAsync("Too early");
+
+        Assert.Equal(200, resumed.Status);
+        Assert.False(outcome.Success);
+        Assert.Equal(MessagePipeline.SessionStoppedCode, outcome.ErrorCode);
+        Assert.Empty(w.Gateway.Messages);
+    }
+
+    [Fact]
+    public async Task A_session_read_that_is_already_current_adds_one_read_and_no_wait_to_the_resume()
+    {
+        using var w = await StoppedForMemoryAsync();
+        w.Gateway.ResumeReadLag = TimeSpan.Zero;
+        w.Gateway.AfterResumeSnapshot = StoppedSessionSnapshot("Idle", null, "completed", null);
+        var reads = w.Gateway.SessionReads;
+
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var resumed = await ResumeRouteAsync(w, TimeSpan.FromSeconds(2));
+        clock.Stop();
+
+        Assert.Equal(200, resumed.Status);
+        // The route's own existence probe, then the one read the wait makes: no poll interval was slept.
+        Assert.Equal(2, w.Gateway.SessionReads - reads);
+        Assert.True(clock.Elapsed < RedComputeClient.ResumeReadPoll * 10, $"resume took {clock.Elapsed}");
     }
 
     [Fact]

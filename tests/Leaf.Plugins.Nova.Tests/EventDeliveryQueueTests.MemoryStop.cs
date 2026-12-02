@@ -23,7 +23,7 @@ public sealed partial class EventDeliveryQueueTests
         {
             ["session"] = new JsonObject
             {
-                ["id"] = "session-1", ["status"] = status, ["workState"] = "idle", ["stopReason"] = reason,
+                ["id"] = "session-1", ["providerSessionId"] = "provider-1", ["status"] = status, ["workState"] = "idle", ["stopReason"] = reason,
                 ["lastTurn"] = new JsonObject
                 {
                     ["turnId"] = turnId, ["outcome"] = outcome,

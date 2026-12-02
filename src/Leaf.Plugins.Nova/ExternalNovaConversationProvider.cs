@@ -453,7 +453,7 @@ public sealed class ExternalAgentConversationProvider(
                 "RedCompute could not report the state of the persistent external Agent session");
         if (RequiresResume(session))
         {
-            if (!await redCompute.ResumeAsync(handle.SessionId, provenance, ct))
+            if (!await redCompute.ResumeAndAwaitReadAsync(handle.SessionId, provenance, ct))
             {
                 // The resume itself is what discovers that the provider history is gone.
                 if (recoversLostSession

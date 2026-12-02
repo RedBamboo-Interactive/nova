@@ -418,7 +418,7 @@ public static class DiscussionEndpoints
             [new ComputeContextReference("discussion", id),
              new ComputeContextReference("session", discussion.SessionId)], method: "POST",
             ct: ctx.RequestAborted, cause: NovaComputeProvenance.RequestCause(ctx, discussion.OwnerId));
-        if (!await redCompute.ResumeAsync(discussion.SessionId, provenance, ctx.RequestAborted))
+        if (!await redCompute.ResumeAndAwaitReadAsync(discussion.SessionId, provenance, ctx.RequestAborted))
             return Results.Json(new { error = "resume_failed", message = "The provider session could not be resumed" }, statusCode: 502);
 
         var resumedStatus = await store.TrySetStatusAsync(discussion.EntityId, DiscussionStatus.Idle);
