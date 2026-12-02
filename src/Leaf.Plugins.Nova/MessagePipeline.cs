@@ -828,17 +828,18 @@ public sealed class MessagePipeline(
     }
 
     /// <summary>
+    /// Whether a person's next send can lift the stop. Not for a provider limit, a failed sign-in or a missing
+    /// folder: resuming runs into the same wall (or cannot resume at all). An access-level stop does continue:
+    /// the recorded level stands and the next launch applies it.
+    /// </summary>
+    internal static bool SendResumesStop(string stopReason)
+        => stopReason is not ("usage_limit" or "authentication_failed" or "project_path_missing");
+
+    /// <summary>
     /// A stop RedCompute does not resume from on its own, as a sentence a person can read (voice reads it
     /// aloud). A memory stop uses RedCompute's own sentence when its last turn failed on it, else says it
     /// plainly without the number.
     /// </summary>
-    /// <summary>
-    /// Whether a person's next send can lift the stop. Not for a provider limit, a failed sign-in, a missing
-    /// folder or an access level: resuming runs into the same wall (or cannot resume at all).
-    /// </summary>
-    internal static bool SendResumesStop(string stopReason)
-        => stopReason is not ("usage_limit" or "authentication_failed" or "project_path_missing" or "above_access_level");
-
     internal static string StoppedSessionSentence(string stopReason, string? turnError)
         => stopReason switch
         {
@@ -848,7 +849,7 @@ public sealed class MessagePipeline(
             "usage_limit" => "This session stopped at its provider's usage limit.",
             "authentication_failed" => "This session stopped because its provider sign-in failed.",
             "project_path_missing" => "This session's working folder no longer exists.",
-            "above_access_level" => "This session was stopped because it is above the access level allowed here.",
+            "above_access_level" => "This session was stopped because it was running above the access level allowed here.",
             _ => "This session is stopped.",
         };
 

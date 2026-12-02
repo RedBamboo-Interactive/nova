@@ -92,7 +92,7 @@ public sealed partial class EventDeliveryQueueTests
     [InlineData("usage_limit", "This session stopped at its provider's usage limit.")]
     [InlineData("authentication_failed", "This session stopped because its provider sign-in failed.")]
     [InlineData("project_path_missing", "This session's working folder no longer exists.")]
-    [InlineData("above_access_level", "This session was stopped because it is above the access level allowed here.")]
+    [InlineData("above_access_level", "This session was stopped because it was running above the access level allowed here.")]
     [InlineData("something_new", "This session is stopped.")]
     public void Every_stop_RedCompute_does_not_resume_reads_as_a_sentence(string reason, string expected)
         => Assert.Equal(expected, MessagePipeline.StoppedSessionSentence(reason, null));
@@ -181,7 +181,7 @@ public sealed partial class EventDeliveryQueueTests
     [InlineData("usage_limit", false)]
     [InlineData("authentication_failed", false)]
     [InlineData("project_path_missing", false)]
-    [InlineData("above_access_level", false)]
+    [InlineData("above_access_level", true)]
     public async Task The_refusal_advises_sending_again_only_where_a_send_resumes_the_stop(string reason, bool advises)
     {
         using var w = await StoppedForMemoryAsync(reason: reason, error: null, storedStatus: DiscussionStatus.Idle);
