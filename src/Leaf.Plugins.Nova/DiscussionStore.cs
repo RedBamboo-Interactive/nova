@@ -34,6 +34,15 @@ public static class DiscussionStatus
     public static bool IsAutoResumableStop(string? stopReason)
         => IsRestartRecoverableStop(stopReason) || stopReason is "idle_timeout" or "idle_ttl_expired";
 
+    /// <summary>
+    /// Every stop RedCompute's input queue delivers to by itself (SessionStopReasons.IsAutoResumable, which also
+    /// includes native_mcp_policy_changed). Only the send refusal uses it. <see cref="IsAutoResumableStop"/> stays
+    /// at four because its other callers (delegation status, the delegation callback's "paused for restart"
+    /// wording) would misread a tools-change stop as a restart pause.
+    /// </summary>
+    public static bool IsResumedByRedComputeQueue(string? stopReason)
+        => IsAutoResumableStop(stopReason) || stopReason is "native_mcp_policy_changed";
+
     public static string? FromSessionStatus(
         string? sessionStatus,
         string discussionType,

@@ -93,8 +93,6 @@ public sealed partial class EventDeliveryQueueTests
     [InlineData("authentication_failed", "This session stopped because its provider sign-in failed.")]
     [InlineData("project_path_missing", "This session's working folder no longer exists.")]
     [InlineData("above_access_level", "This session was stopped because it is above the access level allowed here.")]
-    [InlineData("native_mcp_policy_changed", "This session was stopped to apply a change to its tools.")]
-    [InlineData("dismissed", "This session was dismissed.")]
     [InlineData("something_new", "This session is stopped.")]
     public void Every_stop_RedCompute_does_not_resume_reads_as_a_sentence(string reason, string expected)
         => Assert.Equal(expected, MessagePipeline.StoppedSessionSentence(reason, null));
@@ -161,6 +159,9 @@ public sealed partial class EventDeliveryQueueTests
     [InlineData("idle_ttl_expired")]
     [InlineData("maintenance_restart")]
     [InlineData("orphaned_on_restart")]
+    // RedCompute's SessionStopReasons.IsAutoResumable includes it (a tools change stops sessions this way);
+    // Nova's four-reason IsAutoResumableStop does not, and must not decide the refusal.
+    [InlineData("native_mcp_policy_changed")]
     public async Task A_stop_RedCompute_resumes_from_on_its_own_still_takes_a_bare_message(string reason)
     {
         using var w = await StoppedForMemoryAsync(reason: reason, error: null);
@@ -169,6 +170,32 @@ public sealed partial class EventDeliveryQueueTests
 
         Assert.True(outcome.Success);
         Assert.Single(w.Gateway.Messages);
+    }
+
+    // A send resumes a memory stop or a person's stop; it cannot lift a provider limit, a failed sign-in, a
+    // missing folder or an access level, so the message does not advise it.
+    [Theory]
+    [InlineData("memory_limit", true)]
+    [InlineData("user_stopped", true)]
+    [InlineData("something_new", true)]
+    [InlineData("usage_limit", false)]
+    [InlineData("authentication_failed", false)]
+    [InlineData("project_path_missing", false)]
+    [InlineData("above_access_level", false)]
+    public async Task The_refusal_advises_sending_again_only_where_a_send_resumes_the_stop(string reason, bool advises)
+    {
+        using var w = await StoppedForMemoryAsync(reason: reason, error: null, storedStatus: DiscussionStatus.Idle);
+        w.Gateway.AdmitAsQueued = true;
+
+        var outcome = await w.SendAsync("Hello");
+
+        Assert.False(outcome.Success);
+        Assert.Equal(MessagePipeline.SessionStoppedCode, outcome.ErrorCode);
+        var sentence = MessagePipeline.StoppedSessionSentence(reason, null);
+        Assert.Equal(advises
+            ? $"{sentence} Your message was not delivered. Send a message in the chat to continue the discussion."
+            : $"{sentence} Your message was not delivered.", outcome.ErrorMessage);
+        Assert.Empty(w.Gateway.Messages);
     }
 
     [Fact]

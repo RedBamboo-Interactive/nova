@@ -819,12 +819,12 @@ public sealed class MessagePipeline(
     private static SendMessageOutcome? RefuseStoppedSession(string sessionId, RedComputeClient.SessionLastTurn probe)
     {
         if (!probe.Reachable || probe.Status != "Stopped" || string.IsNullOrWhiteSpace(probe.StopReason)
-            || DiscussionStatus.IsAutoResumableStop(probe.StopReason))
+            || DiscussionStatus.IsResumedByRedComputeQueue(probe.StopReason))
             return null;
 
         return new(false, sessionId, SessionStoppedCode,
-            $"{StoppedSessionSentence(probe.StopReason!, probe.Error)} Your message was not delivered. "
-            + "Send a message in the chat to continue the discussion.");
+            $"{StoppedSessionSentence(probe.StopReason!, probe.Error)} Your message was not delivered."
+            + (SendResumesStop(probe.StopReason!) ? " Send a message in the chat to continue the discussion." : ""));
     }
 
     /// <summary>
@@ -832,6 +832,13 @@ public sealed class MessagePipeline(
     /// aloud). A memory stop uses RedCompute's own sentence when its last turn failed on it, else says it
     /// plainly without the number.
     /// </summary>
+    /// <summary>
+    /// Whether a person's next send can lift the stop. Not for a provider limit, a failed sign-in, a missing
+    /// folder or an access level: resuming runs into the same wall (or cannot resume at all).
+    /// </summary>
+    internal static bool SendResumesStop(string stopReason)
+        => stopReason is not ("usage_limit" or "authentication_failed" or "project_path_missing" or "above_access_level");
+
     internal static string StoppedSessionSentence(string stopReason, string? turnError)
         => stopReason switch
         {
@@ -842,8 +849,6 @@ public sealed class MessagePipeline(
             "authentication_failed" => "This session stopped because its provider sign-in failed.",
             "project_path_missing" => "This session's working folder no longer exists.",
             "above_access_level" => "This session was stopped because it is above the access level allowed here.",
-            "native_mcp_policy_changed" => "This session was stopped to apply a change to its tools.",
-            "dismissed" => "This session was dismissed.",
             _ => "This session is stopped.",
         };
 
