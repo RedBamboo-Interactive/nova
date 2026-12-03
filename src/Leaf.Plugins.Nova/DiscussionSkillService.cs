@@ -82,7 +82,10 @@ public sealed class DiscussionSkillService(
 
     /// <summary>
     /// Attaches, writes the scratch copy, and gives the Agent the whole SKILL.md as a note. Returns the
-    /// attachments and whether this call added one (false: it was already attached, nothing was sent).
+    /// attachments, whether this call added one (false: it was already attached, nothing was sent), and
+    /// the SKILL.md path when a copy is there to open. A copy that cannot be written now (an asset whose
+    /// home cannot be reached) fails neither the attach nor the note: the note then names no package,
+    /// and the next turn writes it.
     /// </summary>
     public async Task<(IReadOnlyList<CapabilityAttachment> Items, bool Added, string? SkillFile)?> AttachAsync(
         DiscussionRead discussion, LeafEntity skill, CapabilityAttachment attachment, string attachedByText, CancellationToken ct)
@@ -90,19 +93,27 @@ public sealed class DiscussionSkillService(
         var result = await store.AttachCapabilityAsync(discussion.EntityId, attachment, ct);
         if (result is not var (items, added)) return null;
         var root = await ScratchRootAsync(discussion, ct);
+        var copy = SkillCopyStatus.Current;
         string? skillFile = null;
         if (root is not null)
         {
-            try { skillFile = await DiscussionSkills.MaterializeAsync(skill, root, ReadAssetAsync, ct); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            try
             {
+                var written = await DiscussionSkills.MaterializeAsync(skill, root, ReadAssetAsync, ct);
+                copy = written.Status;
+                if (written.Present) skillFile = written.SkillFile;
+                if (written.Error is not null) LogNotRefreshed(written, skill.Slug, discussion.Id);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                copy = SkillCopyStatus.Unavailable;
                 logger.LogWarning(ex, "Could not write attached Skill {Skill} into discussion {Discussion}'s scratch", skill.Slug, discussion.Id);
             }
         }
         if (added)
         {
-            var file = skillFile ?? (root is null ? "(scratch unavailable)" : DiscussionSkills.SkillFile(root, skill.Slug));
-            await NotifyAsync(discussion, DiscussionSkills.AttachedNote(attachment, skill, file, attachedByText),
+            var file = root is null ? "(scratch unavailable)" : DiscussionSkills.SkillFile(root, skill.Slug);
+            await NotifyAsync(discussion, DiscussionSkills.AttachedNote(attachment, skill, file, attachedByText, copy),
                 $"skill-attached:{discussion.Id}:{attachment.EntityId}:{attachment.AttachedAt.UtcTicks}", ct);
         }
         return (items, added, skillFile);
@@ -138,7 +149,8 @@ public sealed class DiscussionSkillService(
     /// <summary>
     /// Writes every attached Skill that is missing or stale back into scratch, which may have been
     /// cleared while the discussion slept, and returns the lines this turn's context names them with.
-    /// Never fails the turn: a Skill that cannot be written is logged and still named.
+    /// Never fails the turn: a Skill whose update cannot be fetched now keeps its previous copy, or is
+    /// named as unavailable when it has none; it is logged, and the next turn tries again.
     /// </summary>
     public async Task<IReadOnlyList<string>> PrepareTurnAsync(DiscussionRead discussion, CancellationToken ct)
     {
@@ -155,10 +167,15 @@ public sealed class DiscussionSkillService(
         var lines = new List<string>();
         foreach (var attachment in attached)
         {
+            var copy = SkillCopyStatus.Current;
             try
             {
                 if (await ResolveSkillAsync(attachment.EntityId, ct) is { } skill)
-                    await DiscussionSkills.MaterializeAsync(skill, root, ReadAssetAsync, ct);
+                {
+                    var written = await DiscussionSkills.MaterializeAsync(skill, root, ReadAssetAsync, ct);
+                    copy = written.Status;
+                    if (written.Error is not null) LogNotRefreshed(written, attachment.Slug, discussion.Id);
+                }
                 else
                 {
                     lines.Add($"Attached Skill: {attachment.Name} ({attachment.Slug}) no longer exists in the Skill library. Say so once if it matters here.");
@@ -169,10 +186,16 @@ public sealed class DiscussionSkillService(
             {
                 logger.LogWarning(ex, "Could not refresh attached Skill {Skill} for discussion {Discussion}", attachment.Slug, discussion.Id);
             }
-            lines.Add(DiscussionSkills.ContextLine(attachment, root));
+            lines.Add(DiscussionSkills.ContextLine(attachment, root, copy));
         }
         return lines;
     }
+
+    private void LogNotRefreshed(SkillCopy copy, string slug, string discussionId)
+        => logger.LogWarning(copy.Error, copy.Status == SkillCopyStatus.Previous
+                ? "Could not update attached Skill {Skill} for discussion {Discussion}; its previous copy stays and the next turn tries again"
+                : "Could not write attached Skill {Skill} for discussion {Discussion}; it is unavailable until a later turn writes it",
+            slug, discussionId);
 
     /// <summary>Sends Nova's own note about an attachment change (a Skill, or an MCP server with <paramref name="source"/> mcp).</summary>
     internal async Task NotifyAsync(DiscussionRead discussion, string content, string idempotencyKey, CancellationToken ct,

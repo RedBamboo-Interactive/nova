@@ -45,12 +45,12 @@ public sealed class DiscussionSkillTests : IDisposable
         public List<string> Published { get; } = [];
         public IPluginEvents Events { get; }
 
-        public World(string scratchRoot, LeafEntity optional, LeafEntity other)
+        public World(string scratchRoot, LeafEntity optional, LeafEntity other, IAssets? assets = null, params LeafEntity[] more)
         {
-            F = new CallbackDeliveryTests.Fixture(extraEntities: [optional, other]);
+            F = new CallbackDeliveryTests.Fixture(extraEntities: [optional, other, .. more]);
             F.Entities.PatchAsync(F.AgentId, new JsonObject { ["optional_skills"] = new JsonArray(optional.Slug) }).GetAwaiter().GetResult();
             Service = new DiscussionSkillService(F.Store, F.Entities, F.Agents, new Scratch(scratchRoot), F.Injector,
-                NullLogger<DiscussionSkillService>.Instance);
+                NullLogger<DiscussionSkillService>.Instance, assets);
             Events = CallbackDeliveryTests.Proxy.Create<IPluginEvents>((method, args) =>
             {
                 if (method == "PublishAsync") Published.Add((string)args[0]!);
@@ -63,7 +63,7 @@ public sealed class DiscussionSkillTests : IDisposable
         public void Dispose() => F.Dispose();
     }
 
-    private World NewWorld() => new(scratchRoot, optional, other);
+    private World NewWorld(IAssets? assets = null, params LeafEntity[] more) => new(scratchRoot, optional, other, assets, more);
 
     private static ClaimsPrincipal Signed(object identity) => new(new ClaimsIdentity(
     [
@@ -350,7 +350,7 @@ public sealed class DiscussionSkillTests : IDisposable
             new JsonObject { ["path"] = "ok.txt", ["kind"] = "text", ["content"] = "yes" }));
         var root = Path.Combine(scratchRoot, "guard");
 
-        var file = await DiscussionSkills.MaterializeAsync(skill, root, (_, _) => Task.FromResult<byte[]?>(null));
+        var file = (await DiscussionSkills.MaterializeAsync(skill, root, (_, _) => Task.FromResult<byte[]?>(null))).SkillFile;
 
         Assert.Equal("yes", File.ReadAllText(Path.Combine(Path.GetDirectoryName(file)!, "ok.txt")));
         Assert.False(File.Exists(Path.Combine(root, "escaped.txt")));
@@ -366,7 +366,7 @@ public sealed class DiscussionSkillTests : IDisposable
         var reads = new List<string>();
         Task<byte[]?> ReadAsset(string id, CancellationToken _) { reads.Add(id); return Task.FromResult<byte[]?>([1, 2, 3]); }
 
-        var file = await DiscussionSkills.MaterializeAsync(skill, root, ReadAsset);
+        var file = (await DiscussionSkills.MaterializeAsync(skill, root, ReadAsset)).SkillFile;
         await DiscussionSkills.MaterializeAsync(skill, root, ReadAsset);
         await DiscussionSkills.MaterializeAsync(skill with { UpdatedAt = skill.UpdatedAt.AddMinutes(1) }, root, ReadAsset);
 
@@ -385,6 +385,357 @@ public sealed class DiscussionSkillTests : IDisposable
         Assert.Equal(1 + CapabilityRequest.KeptSettled, kept.Count);
         Assert.Equal("r0", kept[0].Id);
         Assert.Equal("r13", kept[^1].Id);
+    }
+
+    // ── A refresh whose asset files cannot be read now (S7 A6, survey C26) ─────────────────────────────
+    // The new copy is built beside the current one and replaces it only once complete, so an asset the
+    // kernel cannot reach now leaves the previous copy exactly as it was, and the next turn tries again.
+
+    private const string Marker = ".leaf-skill-revision";
+
+    /// <summary>The asset store: bytes by id, ids that cannot be reached now, and every read in order.</summary>
+    private sealed class Assets : IAssets
+    {
+        public Dictionary<string, byte[]> Files { get; } = new()
+        {
+            ["p1.png"] = [1], ["b1.png"] = [2], ["p2.png"] = [11], ["b2.png"] = [12], ["q1.png"] = [5], ["q2.png"] = [6],
+        };
+        public HashSet<string> Unreachable { get; } = [];
+        public List<string> Reads { get; } = [];
+        public Action<string>? OnRead { get; set; }
+
+        public Task<AssetRef> UploadAsync(Stream content, string fileName, string? contentType = null, CancellationToken ct = default)
+            => throw new NotSupportedException();
+
+        public string GetUrl(string assetId) => "/api/assets/" + assetId;
+
+        public Task<AssetFile?> ReadAsync(string assetId, CancellationToken ct = default)
+        {
+            lock (Reads) Reads.Add(assetId);
+            OnRead?.Invoke(assetId);
+            ct.ThrowIfCancellationRequested();
+            // Any exception, as the kernel's AssetUnavailableException (0.1.20) or a transport error would be.
+            if (Unreachable.Contains(assetId)) throw new HttpRequestException($"The home of {assetId} cannot be reached now");
+            return Task.FromResult(Files.TryGetValue(assetId, out var bytes) ? new AssetFile(bytes, "image/png") : null);
+        }
+    }
+
+    private static JsonObject AssetEntry(string path, string assetId)
+        => new() { ["path"] = path, ["kind"] = "asset", ["asset_url"] = "/api/assets/" + assetId };
+
+    private static JsonObject TextEntry(string path, string content)
+        => new() { ["path"] = path, ["kind"] = "text", ["content"] = content };
+
+    private static LeafEntity Art() => Skill("art", "Art", "Draw.", "Use the palette.", new JsonArray(
+        AssetEntry("palette.png", "p1.png"), AssetEntry("img/brush.png", "b1.png"), TextEntry("notes.md", "v1 notes")));
+
+    /// <summary>The next version of <see cref="Art"/>: both assets new, notes.md dropped, guide.md added.</summary>
+    private static LeafEntity NextArt(LeafEntity art, params JsonObject[] files) => art with
+    {
+        UpdatedAt = art.UpdatedAt.AddMinutes(1),
+        Data = new JsonObject
+        {
+            ["description"] = "Draw.", ["instructions"] = "Use the new palette.",
+            ["files"] = new JsonArray(files.Length > 0 ? files
+                : [AssetEntry("palette.png", "p2.png"), AssetEntry("img/brush.png", "b2.png"), TextEntry("guide.md", "v2 guide")]),
+        },
+    };
+
+    /// <summary>Every file under a folder, by its path inside it, with its bytes.</summary>
+    private static Dictionary<string, byte[]> Snapshot(string folder)
+        => Directory.GetFiles(folder, "*", SearchOption.AllDirectories)
+            .ToDictionary(f => Path.GetRelativePath(folder, f).Replace('\\', '/'), File.ReadAllBytes);
+
+    private static void AssertSame(Dictionary<string, byte[]> expected, Dictionary<string, byte[]> actual)
+    {
+        Assert.Equal(expected.Keys.Order(), actual.Keys.Order());
+        foreach (var (path, bytes) in expected) Assert.True(bytes.SequenceEqual(actual[path]), path);
+    }
+
+    /// <summary>What attached-skills holds: the Skill folders, and nothing else (no staging or backup folder).</summary>
+    private static string[] Entries(string skillFolder)
+        => Directory.GetFileSystemEntries(Path.GetDirectoryName(skillFolder)!).Select(Path.GetFileName).Order().ToArray()!;
+
+    private static string NormalLine(string name, string slug, string skillFile)
+        => $"Attached Skill: {name} ({slug}), at {skillFile.Replace('\\', '/')}. Follow it in this discussion.";
+
+    private async Task<(World W, Assets Store, LeafEntity Art, string File)> AttachArt(Assets? store = null, params LeafEntity[] more)
+    {
+        store ??= new Assets();
+        var art = Art();
+        var w = NewWorld(store, [art, .. more]);
+        var (status, body) = await Attach(w, Person(), "art");
+        Assert.Equal(200, status);
+        var file = body.GetProperty("skillFile").GetString()!;
+        Assert.True(File.Exists(file));
+        return (w, store, art, file);
+    }
+
+    [Fact]
+    public async Task An_asset_that_cannot_be_read_keeps_the_previous_copy_whole_and_says_the_update_is_delayed()
+    {
+        var (w, store, art, file) = await AttachArt();
+        using var _ = w;
+        var folder = Path.GetDirectoryName(file)!;
+        var before = Snapshot(folder);
+        Assert.Equal([1], before["palette.png"]);
+        Assert.Equal([2], before["img/brush.png"]);
+        Assert.Equal("v1 notes", File.ReadAllText(Path.Combine(folder, "notes.md")));
+        w.F.Replace(NextArt(art));
+        store.Unreachable.Add("b2.png");
+
+        var lines = await w.Service.PrepareTurnAsync((await w.F.Store.GetAsync("target"))!, default);
+
+        AssertSame(before, Snapshot(folder));
+        Assert.Equal(art.UpdatedAt.UtcTicks.ToString(), File.ReadAllText(Path.Combine(folder, Marker)));
+        Assert.Equal(["art"], Entries(folder));
+        var line = Assert.Single(lines);
+        Assert.Contains(file.Replace('\\', '/'), line);
+        Assert.Contains("previous version", line);
+        Assert.Contains("could not be fetched yet", line);
+        Assert.Contains("b2.png", store.Reads);
+    }
+
+    [Fact]
+    public async Task The_next_turn_with_the_asset_readable_installs_the_whole_new_version()
+    {
+        var (w, store, art, file) = await AttachArt();
+        using var _ = w;
+        var folder = Path.GetDirectoryName(file)!;
+        var next = NextArt(art);
+        w.F.Replace(next);
+        store.Unreachable.Add("b2.png");
+        await w.Service.PrepareTurnAsync((await w.F.Store.GetAsync("target"))!, default);
+        store.Unreachable.Clear();
+
+        var lines = await w.Service.PrepareTurnAsync((await w.F.Store.GetAsync("target"))!, default);
+
+        var after = Snapshot(folder);
+        Assert.Equal([Marker, "SKILL.md", "guide.md", "img/brush.png", "palette.png"], after.Keys.Order(StringComparer.Ordinal));
+        Assert.Equal([11], after["palette.png"]);
+        Assert.Equal([12], after["img/brush.png"]);
+        Assert.Contains("Use the new palette.", File.ReadAllText(file));
+        Assert.Equal(next.UpdatedAt.UtcTicks.ToString(), File.ReadAllText(Path.Combine(folder, Marker)));
+        Assert.Equal(["art"], Entries(folder));
+        Assert.Equal(NormalLine("Art", "art", file), Assert.Single(lines));
+
+        // Up to date now: one marker read, no asset read.
+        var reads = store.Reads.Count;
+        Assert.Equal(NormalLine("Art", "art", file), Assert.Single(await w.Service.PrepareTurnAsync((await w.F.Store.GetAsync("target"))!, default)));
+        Assert.Equal(reads, store.Reads.Count);
+    }
+
+    [Fact]
+    public async Task With_no_previous_copy_a_failed_write_names_no_folder_and_says_unavailable_until_a_turn_writes_it()
+    {
+        var (w, store, art, file) = await AttachArt();
+        using var _ = w;
+        var folder = Path.GetDirectoryName(file)!;
+        Directory.Delete(folder, recursive: true); // scratch cleared while the discussion slept
+        store.Unreachable.Add("b1.png");
+
+        var lines = await w.Service.PrepareTurnAsync((await w.F.Store.GetAsync("target"))!, default);
+
+        Assert.False(Directory.Exists(folder));
+        Assert.Empty(Entries(folder));
+        var line = Assert.Single(lines);
+        Assert.Contains("Art (art)", line);
+        Assert.Contains("temporarily unavailable", line);
+        Assert.DoesNotContain("attached-skills", line);
+        Assert.DoesNotContain("SKILL.md", line);
+
+        store.Unreachable.Clear();
+        lines = await w.Service.PrepareTurnAsync((await w.F.Store.GetAsync("target"))!, default);
+
+        Assert.Equal(NormalLine("Art", "art", file), Assert.Single(lines));
+        var written = Snapshot(folder);
+        Assert.Equal([1], written["palette.png"]);
+        Assert.Equal([2], written["img/brush.png"]);
+        Assert.Equal(art.UpdatedAt.UtcTicks.ToString(), File.ReadAllText(Path.Combine(folder, Marker)));
+    }
+
+    [Fact]
+    public async Task Attaching_while_an_asset_cannot_be_read_records_the_attach_and_sends_the_note_without_a_path()
+    {
+        var store = new Assets();
+        store.Unreachable.Add("b1.png");
+        var art = Art();
+        using var w = NewWorld(store, art);
+
+        var (status, body) = await Attach(w, Person(), "art");
+
+        Assert.Equal(200, status);
+        Assert.Equal("attached", body.GetProperty("status").GetString());
+        Assert.True(body.GetProperty("attached").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, body.GetProperty("skillFile").ValueKind);
+        Assert.Equal("art", Assert.Single((await w.Target()).AttachedSkills).Slug);
+        var note = Assert.Single(Notes(w));
+        Assert.Contains("Laurent attached the Skill \"Art\"", note);
+        Assert.Contains("Use the palette.", note);
+        Assert.DoesNotContain("attached-skills", note);
+        var file = DiscussionSkills.SkillFile((await w.Service.ScratchRootAsync(await w.Target(), default))!, "art");
+        var folder = Path.GetDirectoryName(file)!;
+        Assert.False(Directory.Exists(folder));
+        Assert.Empty(Entries(folder));
+        Assert.Equal(["discussion.changed"], w.Published);
+
+        // Asked again before the copy exists: still attached, no second note, and no path to a missing file.
+        var (again, repeat) = await Attach(w, Agent(w), "art");
+        Assert.Equal(200, again);
+        Assert.False(repeat.GetProperty("attached").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, repeat.GetProperty("skillFile").ValueKind);
+        Assert.Single(Notes(w));
+
+        store.Unreachable.Clear();
+        var lines = await w.Service.PrepareTurnAsync((await w.F.Store.GetAsync("target"))!, default);
+
+        Assert.Equal(NormalLine("Art", "art", file), Assert.Single(lines));
+        Assert.Equal([2], File.ReadAllBytes(Path.Combine(folder, "img", "brush.png")));
+        Assert.Single(Notes(w));
+    }
+
+    [Fact]
+    public async Task A_missing_asset_still_completes_the_update_as_before()
+    {
+        var (w, store, art, file) = await AttachArt();
+        using var _ = w;
+        var folder = Path.GetDirectoryName(file)!;
+        var next = NextArt(art);
+        w.F.Replace(next);
+        store.Files.Remove("p2.png"); // missing or not allowed: null, not an error
+
+        var lines = await w.Service.PrepareTurnAsync((await w.F.Store.GetAsync("target"))!, default);
+
+        var after = Snapshot(folder);
+        Assert.Equal([Marker, "SKILL.md", "guide.md", "img/brush.png"], after.Keys.Order(StringComparer.Ordinal));
+        Assert.Equal([12], after["img/brush.png"]);
+        Assert.Equal(next.UpdatedAt.UtcTicks.ToString(), File.ReadAllText(Path.Combine(folder, Marker)));
+        Assert.Equal(NormalLine("Art", "art", file), Assert.Single(lines));
+    }
+
+    [Fact]
+    public async Task Cancellation_still_propagates_and_leaves_the_previous_copy()
+    {
+        var (w, store, art, file) = await AttachArt();
+        using var _ = w;
+        var folder = Path.GetDirectoryName(file)!;
+        var before = Snapshot(folder);
+        w.F.Replace(NextArt(art));
+        using var cts = new CancellationTokenSource();
+        store.OnRead = id => { if (id == "b2.png") cts.Cancel(); };
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            async () => await w.Service.PrepareTurnAsync((await w.F.Store.GetAsync("target"))!, cts.Token));
+
+        AssertSame(before, Snapshot(folder));
+        Assert.Equal(["art"], Entries(folder));
+    }
+
+    [Fact]
+    public async Task A_read_that_times_out_on_its_own_is_a_failed_read_not_a_cancellation()
+    {
+        var art = Art();
+        var root = Path.Combine(scratchRoot, "timeout");
+        var file = (await DiscussionSkills.MaterializeAsync(art, root, (_, _) => Task.FromResult<byte[]?>([1]))).SkillFile;
+        var before = Snapshot(Path.GetDirectoryName(file)!);
+
+        var copy = await DiscussionSkills.MaterializeAsync(NextArt(art), root,
+            (id, _) => id == "b2.png" ? throw new TaskCanceledException("The request timed out") : Task.FromResult<byte[]?>([9]));
+
+        Assert.Equal(SkillCopyStatus.Previous, copy.Status);
+        Assert.IsType<TaskCanceledException>(copy.Error);
+        AssertSame(before, Snapshot(Path.GetDirectoryName(file)!));
+        Assert.Equal(["art"], Entries(Path.GetDirectoryName(file)!));
+    }
+
+    [Fact]
+    public async Task A_leftover_staging_folder_is_cleaned_and_never_named()
+    {
+        var (w, store, art, file) = await AttachArt();
+        using var _ = w;
+        var folder = Path.GetDirectoryName(file)!;
+        var parent = Path.GetDirectoryName(folder)!;
+        void Leftovers()
+        {
+            foreach (var name in new[] { ".art.staging", ".art.previous" })
+            {
+                Directory.CreateDirectory(Path.Combine(parent, name, "img"));
+                File.WriteAllText(Path.Combine(parent, name, "img", "half.png"), "crash");
+            }
+        }
+        Leftovers();
+        w.F.Replace(NextArt(art));
+
+        var lines = await w.Service.PrepareTurnAsync((await w.F.Store.GetAsync("target"))!, default);
+
+        Assert.Equal(["art"], Entries(folder));
+        Assert.Equal(NormalLine("Art", "art", file), Assert.Single(lines));
+        Assert.Equal([12], File.ReadAllBytes(Path.Combine(folder, "img", "brush.png")));
+
+        // Left over beside a copy that is already up to date: cleaned too, still without an asset read.
+        Leftovers();
+        var reads = store.Reads.Count;
+        lines = await w.Service.PrepareTurnAsync((await w.F.Store.GetAsync("target"))!, default);
+
+        Assert.Equal(["art"], Entries(folder));
+        Assert.Equal(NormalLine("Art", "art", file), Assert.Single(lines));
+        Assert.Equal(reads, store.Reads.Count);
+    }
+
+    [Fact]
+    public async Task Of_two_skills_only_the_one_whose_asset_fails_is_delayed()
+    {
+        var pics = Skill("pics", "Pics", "Pictures.", "Show pictures.", new JsonArray(AssetEntry("q.png", "q1.png")));
+        var (w, store, art, file) = await AttachArt(null, pics);
+        using var _ = w;
+        Assert.Equal(200, (await Attach(w, Person(), "pics")).Status);
+        var target = await w.F.Store.GetAsync("target");
+        var picsFile = DiscussionSkills.SkillFile((await w.Service.ScratchRootAsync(target!, default))!, "pics");
+        var artBefore = Snapshot(Path.GetDirectoryName(file)!);
+        w.F.Replace(NextArt(art));
+        var nextPics = pics with
+        {
+            UpdatedAt = pics.UpdatedAt.AddMinutes(1),
+            Data = new JsonObject { ["description"] = "Pictures.", ["instructions"] = "Show new pictures.", ["files"] = new JsonArray(AssetEntry("q.png", "q2.png")) },
+        };
+        w.F.Replace(nextPics);
+        store.Unreachable.Add("b2.png");
+
+        var lines = await w.Service.PrepareTurnAsync((await w.F.Store.GetAsync("target"))!, default);
+
+        Assert.Equal(2, lines.Count);
+        Assert.Contains("previous version", lines[0]);
+        Assert.Contains("Art (art)", lines[0]);
+        Assert.Equal(NormalLine("Pics", "pics", picsFile), lines[1]);
+        AssertSame(artBefore, Snapshot(Path.GetDirectoryName(file)!));
+        Assert.Equal([6], File.ReadAllBytes(Path.Combine(Path.GetDirectoryName(picsFile)!, "q.png")));
+        Assert.Contains("Show new pictures.", File.ReadAllText(picsFile));
+        Assert.Equal(nextPics.UpdatedAt.UtcTicks.ToString(), File.ReadAllText(Path.Combine(Path.GetDirectoryName(picsFile)!, Marker)));
+        Assert.Equal(["art", "pics"], Entries(Path.GetDirectoryName(file)!));
+    }
+
+    [Fact]
+    public async Task A_file_held_open_in_the_current_copy_keeps_it_whole_until_a_later_turn()
+    {
+        var (w, store, art, file) = await AttachArt();
+        using var _ = w;
+        var folder = Path.GetDirectoryName(file)!;
+        var before = Snapshot(folder);
+        var next = NextArt(art);
+        w.F.Replace(next);
+
+        IReadOnlyList<string> lines;
+        using (new FileStream(Path.Combine(folder, "img", "brush.png"), FileMode.Open, FileAccess.Read, FileShare.Read))
+            lines = await w.Service.PrepareTurnAsync((await w.F.Store.GetAsync("target"))!, default);
+
+        AssertSame(before, Snapshot(folder));
+        Assert.Equal(["art"], Entries(folder));
+        Assert.Contains("previous version", Assert.Single(lines));
+
+        lines = await w.Service.PrepareTurnAsync((await w.F.Store.GetAsync("target"))!, default);
+
+        Assert.Equal(NormalLine("Art", "art", file), Assert.Single(lines));
+        Assert.Equal(next.UpdatedAt.UtcTicks.ToString(), File.ReadAllText(Path.Combine(folder, Marker)));
     }
 
     // ── The session's access level (Laurent, 2026-11-29: at Auto or Full the Agent never asks) ──────────

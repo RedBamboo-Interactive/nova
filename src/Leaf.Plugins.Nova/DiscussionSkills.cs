@@ -128,6 +128,29 @@ public sealed record CapabilityRequest(
     }
 }
 
+/// <summary>What a Skill's scratch copy is after <see cref="DiscussionSkills.MaterializeAsync"/>.</summary>
+public enum SkillCopyStatus
+{
+    /// <summary>The copy matches the Skill entity.</summary>
+    Current,
+
+    /// <summary>The update failed; the previous whole copy is still there, and the next call tries again.</summary>
+    Previous,
+
+    /// <summary>The write failed and there was no copy before; nothing is there to open.</summary>
+    Unavailable,
+}
+
+/// <summary>
+/// The outcome of one refresh: where SKILL.md is (or would be), what is there, and the failure that
+/// kept it from being current, for the caller to log once.
+/// </summary>
+public sealed record SkillCopy(string SkillFile, SkillCopyStatus Status, Exception? Error = null)
+{
+    /// <summary>Whether a whole copy is at <see cref="SkillFile"/> to open.</summary>
+    public bool Present => Status != SkillCopyStatus.Unavailable;
+}
+
 /// <summary>A library Skill as the attach surfaces show it.</summary>
 public sealed record SkillSummary(string EntityId, string Slug, string Name, string Description);
 
@@ -194,26 +217,96 @@ public static class DiscussionSkills
         => Path.Combine(SkillFolder(scratchRoot, slug), "SKILL.md");
 
     /// <summary>
-    /// Writes the Skill into <paramref name="scratchRoot"/> when it is missing or older than the entity.
-    /// Scratch may be cleared after inactivity, so every turn and session start calls this; an
-    /// up-to-date copy costs one small file read. Returns the SKILL.md path.
+    /// Brings the Skill's copy in <paramref name="scratchRoot"/> up to the entity when it is missing or
+    /// older. Scratch may be cleared after inactivity, so every turn and session start calls this; an
+    /// up-to-date copy costs one small file read and no asset read.
+    /// <para>
+    /// The new copy is built whole in a staging folder beside the current one (<see cref="StagingFolder"/>),
+    /// every asset read first, and replaces the current folder only once its SKILL.md, package and
+    /// marker are all written. Windows cannot replace a folder in one step, so the swap is two renames
+    /// on the same volume: the current folder becomes <see cref="PreviousFolder"/>, then staging takes
+    /// its name, then the previous one is deleted. A reader sees the old folder or the new one, and for
+    /// the instant between the renames no folder at that path; never a mix of the two. A file held open
+    /// in the current folder stops the first rename, which then changes nothing.
+    /// </para>
+    /// <para>
+    /// If anything fails before the swap completes (an asset whose home cannot be reached now, a write,
+    /// a locked folder), the current folder and its marker stay exactly as they were, staging is
+    /// removed, and the marker still names the old revision, so the next call tries again. The result
+    /// says whether the copy at <see cref="SkillCopy.SkillFile"/> is current, the previous version, or
+    /// absent. A null asset (missing, or not readable by this caller) is skipped and the update
+    /// completes. Cancellation of <paramref name="ct"/> propagates, with the current folder kept.
+    /// </para>
     /// </summary>
-    public static async Task<string> MaterializeAsync(LeafEntity skill, string scratchRoot,
+    public static async Task<SkillCopy> MaterializeAsync(LeafEntity skill, string scratchRoot,
         Func<string, CancellationToken, Task<byte[]?>> readAsset, CancellationToken ct = default)
     {
         var folder = SkillFolder(scratchRoot, skill.Slug);
         var skillFile = Path.Combine(folder, "SKILL.md");
         var revision = skill.UpdatedAt.UtcTicks.ToString();
-        var marker = Path.Combine(folder, FingerprintFile);
-        if (File.Exists(skillFile) && File.Exists(marker)
-            && (await File.ReadAllTextAsync(marker, ct)).Trim() == revision)
-            return skillFile;
+        var staging = StagingFolder(scratchRoot, skill.Slug);
+        var previous = PreviousFolder(scratchRoot, skill.Slug);
 
-        // Rewritten whole, so a file the Skill no longer has does not linger.
-        if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
-        Directory.CreateDirectory(folder);
-        var root = Path.GetFullPath(folder) + Path.DirectorySeparatorChar;
-        await File.WriteAllTextAsync(skillFile, CompileSkillMarkdown(skill), Utf8NoBom, ct);
+        // One refresh of a folder at a time in this process: a turn and an attach may overlap, and
+        // both use the same staging name.
+        var gate = Gates.GetOrAdd(Path.GetFullPath(folder), _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(ct);
+        try
+        {
+            if (File.Exists(skillFile) && File.Exists(Path.Combine(folder, FingerprintFile))
+                && (await File.ReadAllTextAsync(Path.Combine(folder, FingerprintFile), ct)).Trim() == revision)
+            {
+                // Left by a crash after an earlier swap; nothing names them, so they just go.
+                TryDelete(staging);
+                TryDelete(previous);
+                return new SkillCopy(skillFile, SkillCopyStatus.Current);
+            }
+
+            try
+            {
+                // A crash mid-refresh leaves these behind.
+                DeleteIfPresent(staging);
+                DeleteIfPresent(previous);
+                await WriteCopyAsync(skill, staging, revision, readAsset, ct);
+                Swap(folder, staging, previous);
+                return new SkillCopy(skillFile, SkillCopyStatus.Current);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                TryDelete(staging);
+                throw;
+            }
+            catch (Exception ex)
+            {
+                // Includes a read that timed out on its own: that is the asset not reachable now.
+                TryDelete(staging);
+                var kept = File.Exists(skillFile) && File.Exists(Path.Combine(folder, FingerprintFile));
+                return new SkillCopy(skillFile, kept ? SkillCopyStatus.Previous : SkillCopyStatus.Unavailable, ex);
+            }
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Where a refresh builds the new copy: a sibling of the Skill folders whose name starts with a dot,
+    /// which <see cref="SafeSegment"/> never produces, so no Skill slug can name it.
+    /// </summary>
+    internal static string StagingFolder(string scratchRoot, string slug)
+        => Path.Combine(scratchRoot, FolderName, "." + SafeSegment(slug) + ".staging");
+
+    /// <summary>Where the current copy waits during a swap, for the moment before it is deleted.</summary>
+    internal static string PreviousFolder(string scratchRoot, string slug)
+        => Path.Combine(scratchRoot, FolderName, "." + SafeSegment(slug) + ".previous");
+
+    private static async Task WriteCopyAsync(LeafEntity skill, string staging, string revision,
+        Func<string, CancellationToken, Task<byte[]?>> readAsset, CancellationToken ct)
+    {
+        Directory.CreateDirectory(staging);
+        var root = Path.GetFullPath(staging) + Path.DirectorySeparatorChar;
+        await File.WriteAllTextAsync(Path.Combine(staging, "SKILL.md"), CompileSkillMarkdown(skill), Utf8NoBom, ct);
 
         if (skill.Data["files"] is JsonArray files)
         {
@@ -221,7 +314,7 @@ public static class DiscussionSkills
             {
                 var relative = Text(file, "path").Trim().Replace('\\', '/');
                 if (relative.Length == 0 || relative.Equals("SKILL.md", StringComparison.OrdinalIgnoreCase)) continue;
-                var target = Path.GetFullPath(Path.Combine(folder, relative));
+                var target = Path.GetFullPath(Path.Combine(staging, relative));
                 // RedLeaf validates package paths; this is the last guard against one leaving the folder.
                 if (!target.StartsWith(root, StringComparison.OrdinalIgnoreCase)) continue;
                 Directory.CreateDirectory(Path.GetDirectoryName(target)!);
@@ -235,26 +328,81 @@ public static class DiscussionSkills
                 if (bytes is not null) await File.WriteAllBytesAsync(target, bytes, ct);
             }
         }
-        await File.WriteAllTextAsync(marker, revision, ct);
-        return skillFile;
+        // Last, so a staging folder with a marker is a whole copy.
+        await File.WriteAllTextAsync(Path.Combine(staging, FingerprintFile), revision, ct);
     }
 
-    /// <summary>Removes a detached Skill's copy. Only this folder is touched; the Skill entity stays.</summary>
-    public static void Remove(string scratchRoot, string slug)
+    /// <summary>
+    /// Puts the complete <paramref name="staging"/> copy at <paramref name="folder"/>. If the second
+    /// rename fails, the current copy is moved back before the failure is reported.
+    /// </summary>
+    private static void Swap(string folder, string staging, string previous)
     {
-        var folder = SkillFolder(scratchRoot, slug);
-        try { if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true); }
+        if (!Directory.Exists(folder))
+        {
+            Directory.Move(staging, folder);
+            return;
+        }
+        Directory.Move(folder, previous);
+        try
+        {
+            Directory.Move(staging, folder);
+        }
+        catch
+        {
+            try { Directory.Move(previous, folder); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+            throw;
+        }
+        // The new copy is in place; a previous folder that cannot go now goes on the next call.
+        TryDelete(previous);
+    }
+
+    private static void DeleteIfPresent(string folder)
+    {
+        if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
+    }
+
+    private static void TryDelete(string folder)
+    {
+        try { DeleteIfPresent(folder); }
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
     }
 
-    /// <summary>The note the Agent receives when a Skill is attached: the whole SKILL.md, to act on now.</summary>
-    public static string AttachedNote(CapabilityAttachment attachment, LeafEntity skill, string skillFile, string by)
-        => $"""
-            {by} attached the Skill "{attachment.Name}" ({attachment.Slug}) to this discussion. Follow it here from now on, as you follow your default Skills. It applies to this discussion only. Its package is at {Path.GetDirectoryName(skillFile)!.Replace('\\', '/')}; every turn names it, so reopen SKILL.md there if this note is no longer in your context.
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, SemaphoreSlim> Gates =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Removes a detached Skill's copy, and anything a refresh of it left. Only these folders are touched; the Skill entity stays.</summary>
+    public static void Remove(string scratchRoot, string slug)
+    {
+        TryDelete(SkillFolder(scratchRoot, slug));
+        TryDelete(StagingFolder(scratchRoot, slug));
+        TryDelete(PreviousFolder(scratchRoot, slug));
+    }
+
+    /// <summary>
+    /// The note the Agent receives when a Skill is attached: the whole SKILL.md, to act on now. Where
+    /// the copy could not be written yet (<paramref name="copy"/>), it says so instead of pointing at a
+    /// package that is not there; the next turn writes it and names it.
+    /// </summary>
+    public static string AttachedNote(CapabilityAttachment attachment, LeafEntity skill, string skillFile, string by,
+        SkillCopyStatus copy = SkillCopyStatus.Current)
+    {
+        var folder = Path.GetDirectoryName(skillFile)!.Replace('\\', '/');
+        var package = copy switch
+        {
+            SkillCopyStatus.Unavailable => "Its package files could not be fetched yet, so there is no copy to open; a later turn writes it and names where it is. Meanwhile this note is its whole text.",
+            SkillCopyStatus.Previous => $"Its package is at {folder}, but the copy there is still its previous version: the update could not be fetched yet. This note is the current text; a later turn updates the package and every turn names it.",
+            _ => $"Its package is at {folder}; every turn names it, so reopen SKILL.md there if this note is no longer in your context.",
+        };
+        return $"""
+            {by} attached the Skill "{attachment.Name}" ({attachment.Slug}) to this discussion. Follow it here from now on, as you follow your default Skills. It applies to this discussion only. {package}
 
             {CompileSkillMarkdown(skill).TrimEnd()}
             """;
+    }
 
     public static string DetachedNote(CapabilityAttachment attachment, string by)
         => $"{by} detached the Skill \"{attachment.Name}\" ({attachment.Slug}) from this discussion. Stop following it here, unless it is also one of your default Skills.";
@@ -262,9 +410,21 @@ public static class DiscussionSkills
     public static string DeclinedNote(CapabilityRequest request, string by)
         => $"{by} declined your request to attach the Skill \"{request.Name}\" ({request.Slug}) to this discussion. Carry on without it, and do not ask again for it here unless {by} raises it.";
 
-    /// <summary>The line every turn carries for each attached Skill, so compaction cannot drop it.</summary>
-    public static string ContextLine(CapabilityAttachment attachment, string scratchRoot)
-        => $"Attached Skill: {attachment.Name} ({attachment.Slug}), at {SkillFile(scratchRoot, attachment.Slug).Replace('\\', '/')}. Follow it in this discussion.";
+    /// <summary>
+    /// The line every turn carries for each attached Skill, so compaction cannot drop it. When the
+    /// latest version could not be fetched, it says the copy is the previous one, or, with no copy at
+    /// all, that the Skill is unavailable for now, naming no file.
+    /// </summary>
+    public static string ContextLine(CapabilityAttachment attachment, string scratchRoot, SkillCopyStatus copy = SkillCopyStatus.Current)
+    {
+        var at = SkillFile(scratchRoot, attachment.Slug).Replace('\\', '/');
+        return copy switch
+        {
+            SkillCopyStatus.Previous => $"Attached Skill: {attachment.Name} ({attachment.Slug}), at {at}. Follow it in this discussion. The copy there is its previous version: an update could not be fetched yet, and the next turn tries again.",
+            SkillCopyStatus.Unavailable => $"Attached Skill: {attachment.Name} ({attachment.Slug}) is temporarily unavailable: its files could not be fetched yet, and the next turn tries again. It is still attached; follow what you already have of it, and say so if something it needs is missing.",
+            _ => $"Attached Skill: {attachment.Name} ({attachment.Slug}), at {at}. Follow it in this discussion.",
+        };
+    }
 
     /// <summary>The stored asset id of a Skill package file's <c>/api/assets/{id}</c> URL.</summary>
     internal static string? AssetId(string? assetUrl)

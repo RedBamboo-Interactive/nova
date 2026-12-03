@@ -390,6 +390,12 @@ public sealed class CallbackDeliveryTests
             liveEvents = new LiveEvents(Store, Injector, agents);
         }
 
+        /// <summary>Replaces a stored entity whole, as an edit elsewhere would (a new UpdatedAt, new data).</summary>
+        public void Replace(LeafEntity entity)
+        {
+            lock (all) all[Array.FindIndex(all, e => e.Id == entity.Id)] = entity;
+        }
+
         public async Task<int> Complete(string? id, string status = "Idle", string? stopReason = null,
             string? reason = null, string? deliveredMessageUid = null, string? promptMessageUid = null, bool executionObserved = false,
             int? backgroundTasksRunning = null, int? deliverySequence = null, string? workState = null,

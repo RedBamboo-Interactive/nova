@@ -58,7 +58,7 @@ public static class DiscussionSkillEndpoints
                 return discussion is null ? DiscussionEndpoints.NotFound()
                     : await AttachAsync(discussion, request, ctx, skills, events, redCompute.ProbeSessionAsync);
             })
-            .WithSummary("Attaches a library Skill to this discussion only, beside the Agent's defaults. Body: skill (entity id or slug), optional reason. A person attaches any Skill at once. The discussion's own Agent attaches any library Skill at once when its own session here runs at Auto or Full, and otherwise one on its optional_skills or skills list (200, attached); anything else becomes a request the person approves or declines on a card (202, status approval_requested). On attach the Agent gets the whole SKILL.md as a note after its current turn, the package is written to <scratch>/attached-skills/<slug>/, and every later turn names it, so it survives compaction, restarts and resumes. Another discussion never sees it.");
+            .WithSummary("Attaches a library Skill to this discussion only, beside the Agent's defaults. Body: skill (entity id or slug), optional reason. A person attaches any Skill at once. The discussion's own Agent attaches any library Skill at once when its own session here runs at Auto or Full, and otherwise one on its optional_skills or skills list (200, attached); anything else becomes a request the person approves or declines on a card (202, status approval_requested). On attach the Agent gets the whole SKILL.md as a note after its current turn, the package is written to <scratch>/attached-skills/<slug>/, and every later turn names it, so it survives compaction, restarts and resumes. skillFile is null while no copy is there: a package file that cannot be fetched now fails neither the attach nor the note, and the next turn writes it. Another discussion never sees it.");
 
         group.MapDelete("/discussions/{id}/skills/{skill}", async (string id, string skill, HttpContext ctx,
                 DiscussionStore store, DiscussionSkillService skills,
@@ -131,14 +131,15 @@ public static class DiscussionSkillEndpoints
             return Results.NotFound(new { error = "skill_not_found", message = $"No Skill '{request.Skill}' in the library. GET /discussions/{discussion.Id}/skills?library=true lists them." });
         var now = DateTimeOffset.UtcNow;
 
-        // Already here, whoever attached it: nothing to ask or send.
+        // Already here, whoever attached it: nothing to ask or send. A copy not written yet is not named.
         if (discussion.AttachedSkills.Any(a => a.EntityId == skill.Id.ToString()))
             return Results.Ok(new
             {
                 status = "attached",
                 attached = false,
                 skillFile = (await skills.ScratchRootAsync(discussion, ct)) is { } root
-                    ? DiscussionSkills.SkillFile(root, skill.Slug).Replace('\\', '/')
+                    && DiscussionSkills.SkillFile(root, skill.Slug) is var existing && File.Exists(existing)
+                    ? existing.Replace('\\', '/')
                     : null,
                 items = discussion.AttachedSkills,
             });
