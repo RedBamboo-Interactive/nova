@@ -59,9 +59,35 @@ public sealed class SessionPageInfo
     public string? Status { get; set; }
     public string? StopReason { get; set; }
     public string? Title { get; set; }
+    public string? WorkState { get; set; }
+    public string? Provider { get; set; }
+    public string? ProviderEntity { get; set; }
+    public string? NodeId { get; set; }
+    public string? ProviderSessionId { get; set; }
+    public string? JobId { get; set; }
+    public SessionPageLastTurn? LastTurn { get; set; }
     /// <summary>Live background tasks RedCompute overlays on the page; passed through as-is.</summary>
     public JsonElement? BackgroundTasks { get; set; }
     public bool? SupportsRollback { get; set; }
+}
+
+/// <summary>Safe latest-turn fields for provider authentication recovery in chat.</summary>
+public sealed class SessionPageLastTurn
+{
+    public string? AuthenticationAction { get; set; }
+    public string? Outcome { get; set; }
+    public string? TurnId { get; set; }
+    public string? EndedAt { get; set; }
+    public SessionPageAuthenticationTarget? AuthenticationTarget { get; set; }
+}
+
+/// <summary>The binding recorded when this turn failed. Older Compute responses omit it.</summary>
+public sealed class SessionPageAuthenticationTarget
+{
+    public string? Provider { get; set; }
+    public string? ProviderEntity { get; set; }
+    public string? NodeId { get; set; }
+    public string? ProviderSessionId { get; set; }
 }
 
 /// <summary>Authoritative keyset facts returned by RedCompute.</summary>

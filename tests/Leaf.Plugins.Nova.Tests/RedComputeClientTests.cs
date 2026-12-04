@@ -66,6 +66,57 @@ public sealed class RedComputeClientTests
         Assert.Equal("newer", page.Page.NewestCursor);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TranscriptPagePreservesFailureAttributionSeparatelyFromTheCurrentBinding(bool hasTarget)
+    {
+        var attribution = hasTarget
+            ? """
+              ,"authenticationTarget":{"provider":"codex","providerEntity":"codex-default","nodeId":"remote-node","providerSessionId":"remote-native"}
+              """
+            : "";
+        var gateway = new StaticComputeGateway(
+            $$$"""
+            {"session":{"id":"logical-session","status":"Idle","provider":"codex","providerEntity":"codex-default",
+              "nodeId":"local-node","providerSessionId":"local-native",
+              "lastTurn":{"authenticationAction":"reconnect","outcome":"failed","turnId":"remote-turn",
+                "endedAt":"2026-12-04T14:00:00Z","error":"raw provider detail"{{{attribution}}} } },
+              "messages":[{"id":81,"sessionId":"logical-session","role":"assistant","eventType":"text","content":"Earlier output",
+                "epoch":"epoch-1","sequence":81,"timestamp":"2026-12-04T13:59:00Z"}],
+              "page":{"epoch":"epoch-1","direction":"newest","fromSequence":81,"throughSequence":81,"boundaryComplete":true}}
+            """);
+
+        var result = await new RedComputeClient(gateway).GetTranscriptPageAsync("logical-session", 20);
+        Assert.True(result.Success);
+        var page = Assert.IsType<SessionTranscriptPage>(result.Value);
+        var session = JsonSerializer.SerializeToElement(page.Session, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        Assert.Equal("local-node", session.GetProperty("nodeId").GetString());
+        Assert.Equal("local-native", session.GetProperty("providerSessionId").GetString());
+
+        var turn = session.GetProperty("lastTurn");
+        Assert.Equal("reconnect", turn.GetProperty("authenticationAction").GetString());
+        Assert.Equal("remote-turn", turn.GetProperty("turnId").GetString());
+        Assert.False(turn.TryGetProperty("error", out _));
+        var target = turn.GetProperty("authenticationTarget");
+        if (hasTarget)
+        {
+            Assert.Equal("codex", target.GetProperty("provider").GetString());
+            Assert.Equal("codex-default", target.GetProperty("providerEntity").GetString());
+            Assert.Equal("remote-node", target.GetProperty("nodeId").GetString());
+            Assert.Equal("remote-native", target.GetProperty("providerSessionId").GetString());
+        }
+        else
+        {
+            Assert.Equal(JsonValueKind.Null, target.ValueKind);
+        }
+
+        var message = Assert.Single(page.Messages);
+        Assert.Equal("epoch-1", page.Page.Epoch);
+        Assert.Equal("epoch-1", message.Epoch);
+        Assert.Equal(81, message.Sequence);
+    }
+
     [Fact]
     public async Task Ordered_logical_history_preserves_each_turns_harness_across_a_return()
     {

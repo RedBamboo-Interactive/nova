@@ -9,6 +9,7 @@ import type { BackgroundTaskInfo, ChatInputPart, ChatQueueSummary, MessageBlock,
 import { abandonPermissions, canonicalUserMessageUids, isTranscriptPageMetadata, toPersistedTranscriptPage, closePermission, DeferredInvalidationCoordinator, DurableTranscriptPager, isPermissionQuestion, permissionPendingQuestion, processStreamEvent, readPermissionRequest, rebuildBlocks, TranscriptAccumulator, visibleApprovals } from "@redbamboo/chat"
 import { addPermissionNotice, readPermissionNotice, type PermissionNotice } from "../lib/permission-notices"
 import { answeredQuestionState, clearedQuestionState, liveQuestionFields, mayHoldPendingControls, permissionDecisionRequest, restorePendingQuestions, settleAcceptedDecision, type ApprovalLifecycle } from "../lib/permission-approvals"
+import { projectProviderRecovery, type RecoveryReceipt, type RecoverySession } from "../lib/provider-authentication-recovery"
 
 /** The shared approval lifecycle; Nova only projects it. */
 const APPROVALS: ApprovalLifecycle = {
@@ -315,6 +316,7 @@ export function useDiscussions(eventResolver?: EventResolver) {
   // Why each discussion's session is stopped, as the last session read or event said (null: not stopped).
   // Fed by every arrival path (hydrateRuntime: list read, history load, admission; session.updated; session.ended).
   const [stopReasons, setStopReasons] = useState<Record<string, string | null>>({})
+  const [recoveryReceipts, setRecoveryReceipts] = useState<Record<string, RecoveryReceipt>>({})
   const recordStopReason = useCallback((id: string, sessionStatus: string | undefined, stopReason?: string | null) => {
     const next = stopReasonOf(sessionStatus, stopReason)
     setStopReasons(previous => (previous[id] ?? null) === next ? previous : { ...previous, [id]: next })
@@ -340,7 +342,7 @@ export function useDiscussions(eventResolver?: EventResolver) {
   // Snapshot arbitration also observes stream/send events; keep it separate
   // from the session-update generation that owns delayed settlement work.
   const runtimeReadGenerationRef = useRef<Record<string, number>>({})
-  const handleWsEventRef = useRef<((event: WsEvent) => void) | null>(null)
+  const handleWsEventRef = useRef<((event: WsEvent, settling?: boolean) => void) | null>(null)
   const confidentialInvalidations = useMemo(() => new DeferredInvalidationCoordinator<string>({
     setTimeout: (callback, delayMs) => environment.window.setTimeout(callback, delayMs),
     clearTimeout: (handle) => environment.window.clearTimeout(handle),
@@ -444,6 +446,27 @@ export function useDiscussions(eventResolver?: EventResolver) {
   const lastSendAtRef = useRef<Record<string, number>>({})
   const connectionGenerationRef = useRef(0)
   const runtimeReadOrderRef = useRef(0)
+  const recoveryOrders = useRef<Record<string, number>>({})
+  const recoveryMounted = useRef(true)
+  useEffect(() => {
+    recoveryMounted.current = true
+    return () => { recoveryMounted.current = false }
+  }, [])
+  const recordRecovery = useCallback((id: string, order: number, session?: RecoverySession) => {
+    if (!recoveryMounted.current || order <= (recoveryOrders.current[id] ?? 0)) return
+    recoveryOrders.current[id] = order
+    setRecoveryReceipts(previous => {
+      const receipt = previous[id]
+      const next = session
+        ? projectProviderRecovery(receipt, session)
+        : receipt?.recovery ? { ...receipt, recovery: null } : receipt
+      if (next === receipt) return previous
+      if (next) return { ...previous, [id]: next }
+      const remaining = { ...previous }
+      delete remaining[id]
+      return remaining
+    })
+  }, [])
   const appliedQuestionReadRef = useRef<Record<string, number>>({})
   const lastQuestionFrameRef = useRef<Record<string, { sessionId: string; epoch: string; sequence: number }>>({})
   const captureRuntimeRead = useCallback((id: string) => ({
@@ -467,8 +490,9 @@ export function useDiscussions(eventResolver?: EventResolver) {
       && (runtimeReadGenerationRef.current[id] ?? 0) === read.generation
       && connectionGenerationRef.current === read.connection
   }, [])
-  const hydrateRuntime = useCallback((id: string, session: { id: string; status?: string; workState?: string | null; stopReason?: string | null; supportsSteering?: boolean; supportsRollback?: boolean; backgroundTasks?: BackgroundTaskInfo[] } | null | undefined, read: ReturnType<typeof captureRuntimeRead>) => {
+  const hydrateRuntime = useCallback((id: string, session: (RecoverySession & { status?: string; stopReason?: string | null; supportsSteering?: boolean; supportsRollback?: boolean; backgroundTasks?: BackgroundTaskInfo[] }) | null | undefined, read: ReturnType<typeof captureRuntimeRead>) => {
     if (!session?.status || session.id !== read.sessionId || !runtimeReadIsCurrent(id, read)) return
+    recordRecovery(id, read.order, session)
     if (typeof session.supportsSteering === "boolean")
       setSteeringSupport(previous => ({ ...previous, [id]: session.supportsSteering! }))
     if (typeof session.supportsRollback === "boolean")
@@ -499,7 +523,7 @@ export function useDiscussions(eventResolver?: EventResolver) {
       delete activeObservedAfterSendRef.current[id]
       setDiscussions(prev => applySessionStatus(prev, id, status, session.stopReason ?? undefined))
     }
-  }, [clearStreamingLatch, latchStreaming, runtimeReadIsCurrent, recordStopReason])
+  }, [clearStreamingLatch, latchStreaming, runtimeReadIsCurrent, recordStopReason, recordRecovery])
 
   /**
    * History does not carry actionable controls. Restore them from the current
@@ -726,6 +750,7 @@ export function useDiscussions(eventResolver?: EventResolver) {
 
   const retireHistoryPaging = useCallback((id: string) => {
     historyLifecycleRef.current.retire(id)
+    recordRecovery(id, ++runtimeReadOrderRef.current)
     invalidateHistoryGeneration(loadGenerationRef.current, id)
     transcriptAccumulatorsRef.current.get(id)?.reset()
     durableTranscriptPagersRef.current.get(id)?.reset()
@@ -739,7 +764,7 @@ export function useDiscussions(eventResolver?: EventResolver) {
     delete legacyHistoryTailRef.current[id]
     loadedRef.current.delete(id)
     setHistoryLoadFailures((prev) => clearHistoryLoadFailure(prev, id))
-  }, [])
+  }, [recordRecovery])
 
   const commitHistoryPage = useCallback((
     id: string,
@@ -1734,7 +1759,7 @@ export function useDiscussions(eventResolver?: EventResolver) {
     }
   }, [toast])
 
-  const handleWsEvent = useCallback((event: WsEvent) => {
+  const handleWsEvent = useCallback((event: WsEvent, settling = false) => {
     const activityData = event.data as Record<string, unknown>
     const linked = new Set(Object.values(delegationActivityRef.current).flatMap(activity => activity.linkedSessionIds))
     if (invalidatesDelegationActivity(event.type, activityData, linked, new Set(discussionsRef.current.map(d => d.id)))) {
@@ -1748,6 +1773,7 @@ export function useDiscussions(eventResolver?: EventResolver) {
       const discId = sessionToDiscussion.get(sessionId)
       if (!discId) return
 
+      recordRecovery(discId, ++runtimeReadOrderRef.current)
       // Confidential stream and lifecycle frames are deliberately replaced by
       // this opaque invalidation. Recover through the authorized transcript API;
       // never reconstruct content from the ambient WebSocket payload.
@@ -1794,11 +1820,13 @@ export function useDiscussions(eventResolver?: EventResolver) {
         void refreshDiscussions()
       }
     } else if (event.type === "session.updated") {
-      const session = event.data as { id: string; status: string; workState?: string; stopReason?: string; title?: string; supportsSteering?: boolean; supportsRollback?: boolean; backgroundTasks?: BackgroundTaskInfo[] }
+      const session = event.data as RecoverySession & { status: string; stopReason?: string; title?: string; supportsSteering?: boolean; supportsRollback?: boolean; backgroundTasks?: BackgroundTaskInfo[] }
       const discId = sessionToDiscussion.get(session.id)
       if (!discId) return
       const known = discussionsRef.current.find((d) => d.id === discId)
       if (!known || isClosed(known.status) || isDiscussionArchivePending(discId) || !historyLifecycleRef.current.canRun(discId)) return
+      if (!settling && known.sessionId === session.id)
+        recordRecovery(discId, ++runtimeReadOrderRef.current, session)
       recordStopReason(discId, session.status, session.stopReason)
       if (typeof session.supportsSteering === "boolean")
         setSteeringSupport(previous => ({ ...previous, [discId]: session.supportsSteering! }))
@@ -1844,7 +1872,7 @@ export function useDiscussions(eventResolver?: EventResolver) {
               // Re-run the one settlement path after the pre-Active grace.
               // Any newer lifecycle event cancels this stale callback.
               if (sessionUpdateGenerationRef.current[discId] === updateGeneration)
-                handleWsEventRef.current?.(event)
+                handleWsEventRef.current?.(event, true)
             },
             Math.max(0, SEND_GRACE_MS - (nowMs - (lastSendAtRef.current[discId] ?? 0))) + 50,
           )
@@ -1903,6 +1931,7 @@ export function useDiscussions(eventResolver?: EventResolver) {
       const { id, stopReason } = event.data as { id: string; stopReason?: string }
       const discId = sessionToDiscussion.get(id)
       if (!discId) return
+      recordRecovery(discId, ++runtimeReadOrderRef.current)
       recordStopReason(discId, "Stopped", stopReason)
       sessionUpdateGenerationRef.current[discId] =
         (sessionUpdateGenerationRef.current[discId] ?? 0) + 1
@@ -2211,7 +2240,7 @@ export function useDiscussions(eventResolver?: EventResolver) {
         return { ...prev, [discId]: reconciled.messages }
       })
     }
-  }, [sessionToDiscussion, clearQuestion, commitQuestionState, clearStreamingLatch, refreshDiscussions, refreshSummaries, refreshArchivedDiscussions, refreshDelegationActivity, delegationInvalidations, loadMessages, reloadAfterRollback, catchUpMessages, environment.window, latchStreaming, acknowledgeRead, transcriptAccumulator, confidentialInvalidations, reconcileStreaming, readPendingQuestions, resetHistoryPaging, retireHistoryPaging])
+  }, [sessionToDiscussion, clearQuestion, commitQuestionState, clearStreamingLatch, refreshDiscussions, refreshSummaries, refreshArchivedDiscussions, refreshDelegationActivity, delegationInvalidations, loadMessages, reloadAfterRollback, catchUpMessages, environment.window, latchStreaming, acknowledgeRead, transcriptAccumulator, confidentialInvalidations, reconcileStreaming, readPendingQuestions, resetHistoryPaging, retireHistoryPaging, recordRecovery])
   handleWsEventRef.current = handleWsEvent
 
   const handleUpstreamDisconnect = useCallback(() => {
@@ -2219,6 +2248,8 @@ export function useDiscussions(eventResolver?: EventResolver) {
     streamingRef.current = {}
     resumePendingRef.current = {}
     setUpstreamConnected(false)
+    setRecoveryReceipts(previous => Object.fromEntries(Object.entries(previous)
+      .map(([id, receipt]) => [id, { ...receipt, recovery: null }])))
     setStreaming({})
     questionStatesRef.current = {}
     setPendingQuestions({})
@@ -2393,6 +2424,7 @@ export function useDiscussions(eventResolver?: EventResolver) {
     upsertDiscussion(updated)
   }, [])
 
+  const recovery = activeDiscussion ? recoveryReceipts[activeDiscussion.id]?.recovery : null
   return {
     discussions: visibleDiscussions,
     discussionListLoadState,
@@ -2418,6 +2450,7 @@ export function useDiscussions(eventResolver?: EventResolver) {
     isInterrupting,
     isResumePending,
     activeStopReason,
+    activeProviderRecovery: recovery?.sessionId === activeDiscussion?.sessionId ? recovery : null,
     isSpawning,
     pendingQuestion: activePendingQuestion,
     questionOutcome: activeQuestionOutcome,

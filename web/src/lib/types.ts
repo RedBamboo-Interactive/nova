@@ -1,4 +1,5 @@
 import type { SkillAttachment, SkillRequest } from "./discussion-skills"
+import type { RecoverySession } from "./provider-authentication-recovery"
 
 export interface DelegationSessionActivity {
   sessionId: string
@@ -160,8 +161,7 @@ export interface DiscussionHistoryOverlay extends DiscussionMessage {
   held?: boolean | null
 }
 
-export interface DiscussionHistorySession {
-  id: string
+export interface DiscussionHistorySession extends RecoverySession {
   status: string
   stopReason?: string | null
   title?: string | null

@@ -42,6 +42,7 @@ import { LiveQuotaContext, providerUsageStore, type LiveQuotaContextValue } from
 import { useReactions } from "../hooks/use-reactions"
 import { useDisc, useNovaPendingContext, useSidebarGrouping } from "../App"
 import { useSessionStats } from "../hooks/use-session-stats"
+import { ProviderRecoveryNotice } from "../components/discussion/provider-recovery-notice"
 import { DelegatedCostSummary, DiscussionCostPanel, useDiscussionCost } from "../components/discussion/discussion-cost"
 import { useSessionInfoSources } from "../hooks/use-session-info-sources"
 import { DiscussionRunOnSetting, runOnAvailable } from "../components/run-on"
@@ -311,6 +312,7 @@ export function ChatView({
     isInterrupting,
     isResumePending,
     activeStopReason,
+    activeProviderRecovery,
     isSpawning,
     pendingQuestion,
     questionOutcome,
@@ -2005,6 +2007,9 @@ export function ChatView({
 
   const historyPending = historyRenderPending || (isLoadingMessages && activeMessages.length === 0)
   const showDiscussionNotices = !journalOpen && !activeDiscussion?.ownedBy
+  const showProviderRecovery = showDiscussionNotices && !discussionClosed
+    && activeDiscussion?.type !== "heartbeat" && activeDiscussion?.status !== "thinking"
+    && upstreamConnected && !historyPending && !isStreaming && !isInterrupting && !isResumePending && !pendingQuestion
   const chatArea = activeDiscussion && !discussionSelectionPending ? (
     <div className="flex-1 flex flex-col min-h-0 min-w-0 relative">
       {voiceSession.phase !== "idle" && voiceSession.phase !== "closed" && (
@@ -2065,6 +2070,12 @@ export function ChatView({
           targetPluginId="nova"
           slotId="discussion-notices"
           context={{ discussionId: activeDiscussion.id, isStreaming }}
+        />
+      )}
+      {showProviderRecovery && activeProviderRecovery && (
+        <ProviderRecoveryNotice
+          key={JSON.stringify([activeDiscussion.id, activeProviderRecovery.key])}
+          recovery={activeProviderRecovery}
         />
       )}
       <LiveReportHostProvider host={liveReportHost}>
