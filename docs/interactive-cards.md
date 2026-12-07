@@ -1,0 +1,375 @@
+# Interactive cards in Leaf chat
+
+Status: design and implementation plan, 2026-12-07. Discussion `ed966be2`. Nothing here is built yet.
+Prototype evidence lives in Nova memory under `artifacts/ed966be2/` (OpenUI prototype and design-system mock).
+
+## Product decision
+
+An Agent can put a live, interactive card inside a normal chat reply: choices, sliders, a colour, a pick among
+images, a table to filter, a decision with consequences that recompute as the person explores. The person's
+choices reach the Agent in two ways:
+
+- **Without Send.** Every change is saved as the person makes it. The Agent sees where things were left on its
+  next turn and can read it at any time. An unsent value is "where you left it", never an answer: the Agent may
+  say "you left it on plum, shall I go with that?" but does not act on it as a confirmed choice.
+- **With Send.** A button in the card posts a real turn from the person, carrying the values. Send means
+  "I have decided, act now".
+
+One component set serves every interactive or media surface in chat:
+
+1. cards the Agent writes (`openui-lang` fenced blocks);
+2. the native question card shown when a session pauses to ask something;
+3. images, videos, audio parts and RedLeaf entity embeds.
+
+Plain things stay plain to write. A single image stays `![alt](url)`, a voice message stays an audio part, an
+entity stays a lone link. They render through the same components, so the person never sees two styles of the
+same thing. A card is used only when interaction or composition earns it. Transcripts, search, dreaming, export,
+Discord and notifications keep reading the plain forms.
+
+Everything respects the Leaf design system. Components wrap `@redbamboo/ui`, use semantic tokens only, and follow
+light, dark, contrast and cozy. The Agent gets no styling controls at all.
+
+## Why OpenUI
+
+[OpenUI](https://github.com/thesysdev/openui) (MIT, `@openuidev/*` 1.3.0, spec 1.0) is a compact, line-oriented
+language for model-written UI, a streaming parser, and a React runtime. It fits because:
+
+- **Inline mode** is prose with fenced `openui-lang` blocks, which is exactly our host-block model.
+- **We own every pixel.** OpenUI renders nothing itself. Each component is a React component we define with a Zod
+  schema, so the library is ours and the prompt is generated from it.
+- **Client-side interaction.** `$variables`, expressions, `@Filter/@Sort/@Each`, forms and validation run in the
+  browser with no model round trip. `@ToAssistant(message, context)` returns structured values.
+- **Streaming and forgiveness.** Every partial program renders, and an error removes only the smallest broken piece.
+- **Evidence.** The prototype rendered three hand-written cards and one written cold by a separate Sonnet run that
+  saw only the generated prompt. The cold program was valid on the first try. The design-system mock ran inside
+  the real `ChatMessage` with `@redbamboo/ui` and adapted to light and high contrast with no changes.
+
+What we do not take: the stock `@openuidev/react-ui` library (Radix, d3, katex, its own look), `Query`/`Mutation`
+in the first release, the stock inline-mode rules (written for editing dashboards), devtools, and telemetry.
+
+## Audit findings that shape the design
+
+Verified in code on 2026-12-07.
+
+- **Host blocks exist but have no identity.** `ChatBlockRenderersProvider` (`chat/src/components/host-blocks.tsx`)
+  maps fenced languages to components; `HostBlock` (`streaming-text.tsx:319`) renders them for authored text only.
+  `ChatBlockProps` carries only `source` and `language`. No context exposes the message uid, so a card cannot know
+  where to save its state. Nova is the only host that registers a renderer (`NOVA_BLOCKS`, `ChatView.tsx:253`).
+- **The message key is `MessageBlock.id`.** It is the turn uid, minted by the provider and stamped on every streamed
+  and persisted record, or `${uid}:segment:N` for later segments around ambient events, both live
+  (`process-stream-event.ts:368`) and on reload (`rebuild-blocks.ts:148`). Fallback ids
+  (`assistant-${Date.now()}`, `db-${rec.id}`) are unstable and must never key state.
+- **Reactions are the template for side data.** Route, actor resolution, WebSocket delta, watermark cursor and
+  context lines (`ReactionContext.cs`, `NovaContextBuilder.BuildDeltaContext`, `MessagePipeline.GetReactionNotesAsync`)
+  map almost one to one. Two differences: reactions live in a kernel stream, and their trigger machinery would be
+  wrong for draft state.
+- **The question card is a closed design.** `QuestionOption` is `label` + `description`; answers are positional,
+  multi-select comma-joined (`QuestionAnswerPayload`). It renders its own rows from `Badge`, `Button`, `Dialog`,
+  `Input`. It never sends `decline`. Nova and Code both post `/ai-session/sessions/{sid}/question`.
+- **Media widgets are separate from `@redbamboo/ui`.** `ImageThumbnail`, `VideoThumbnail`, `MediaLightbox` and
+  `AudioPlayerWidget` in chat do not use the ui package's `MediaViewer`, `ImageLightbox` or `AudioPlayer`.
+  `EntityMarkdownCard` does use `EntityCard`. There is no image picker anywhere; the colour picker exists only as
+  `PropertyColor` inside the property editor.
+- **Hosts.** `@redbamboo/chat` is bundled into each plugin (Nova, Code, leaf-discord, roleplay, Storyboard) and is
+  never federation-shared; `@redbamboo/ui` is a singleton everywhere. Anything we add to chat ships in every bundle.
+- **Tests.** Chat has node unit tests and SSR/Playwright runners (`chat/tests/host-blocks/run.cjs`,
+  `artifacts-panel/run.cjs` with theme screenshots). ui has per-component Playwright stories with
+  light/dark/low/high contrast (`ui/tests/media-overlays`). Nothing tests cozy.
+- **OpenUI supply chain.**
+  - `@openuidev/lang-core` has a `postinstall` that sends install telemetry to PostHog unless
+    `OPENUI_TELEMETRY_DISABLED=1` or `DO_NOT_TRACK=1`. Runtime telemetry is opt-in.
+  - The React web entry auto-mounts an "Inspect" devtools widget when `NODE_ENV === "development"`. It downloads
+    `https://cdn.jsdelivr.net/npm/@openuidev/devtools@0/...` at runtime, a floating major tag. Production builds
+    remove it (Nova defines `NODE_ENV=production`), but every dev server and worktree test host would execute
+    remote code.
+
+Side findings, not blocking:
+
+- `DiscussionsService.GetReactionsAsync` reads oldest-first and clamps to 1,000 records; the GET endpoint passes no
+  `since`. In a busy discussion every reaction after the first thousand silently disappears.
+- `IPluginEvents.PublishAsync` mirrors every plugin event into `os:events`. Frequent side-data writes add rows there.
+- Cozy mode has no automated coverage in ui or chat.
+
+## Architecture
+
+### Layers and ownership
+
+```
+@redbamboo/ui            tokens, primitives (Card, Button, Slider, Badge, Dialog, EntityCard, MediaViewer...)
+  └─ @redbamboo/chat
+       └─ cards/components   plain React components: Choice, ImageChoice, ColorField, Media... (no OpenUI)
+       └─ cards/library      OpenUI definitions over those components, library id leaf-cards@1
+       └─ cards/host         CardHost contract, openui-lang host block, state keying
+       └─ question-card, streaming-text, chat-message   consume cards/components
+Nova (plugin)            CardHost implementation, card-state storage, context lines, Skill seed
+Code, other hosts        get rendering for free; supply a CardHost when they want persistence
+```
+
+The library lives in `@redbamboo/chat` under `src/cards/`. Chat already owns "what an authored block is"; every
+surface that needs the components is in chat; and a separate package would add a second bundled dependency to
+every plugin for no gain. `@openuidev/react-lang` stays confined to `cards/library` and `cards/host`, so the
+question card and media components do not depend on OpenUI at all.
+
+### Component library: leaf-cards@1
+
+Two layers per component: a plain React component built from `@redbamboo/ui`, and an OpenUI definition that binds
+its props. The question card and media renderers use the plain layer directly.
+
+First set:
+
+| Group | Components |
+|---|---|
+| Structure | `Card` (root), `Stack`, `Text`, `Tag`, `Metric`, `Divider` |
+| Data | `Table`, `BarChart` (ui `charts`), `List` |
+| Input | `Choice`, `MultiChoice`, `TextField`, `Slider`, `Toggle`, `ColorField`, `ImageChoice`, `EntityField` |
+| Media | `Image`, `Gallery`, `Video`, `Audio`, `Entity` |
+| Action | `Button`, `Buttons` |
+
+Contract rules, enforced by tests:
+
+- **No styling handles.** No `className`, `style`, colour or size-in-pixels prop on any schema. Variants are
+  semantic enums (`default | secondary | outline`, `normal | muted`). A colour the person picks is data.
+- **Semantic tokens only** in component code (`bg-card`, `text-muted-foreground`, `ring-primary`), never raw colours.
+- **Positional props are append-only.** Stored programs have no prop names. Never reorder or remove a prop; a new
+  required prop needs a default. A golden-fixture test keeps a program for every component and must keep parsing
+  and rendering identically.
+- **Library versioning.** The library carries `id: "leaf-cards"`, `version`. A breaking change becomes a new
+  library id rather than a silent reinterpretation of stored messages.
+- **Media sources** resolve through the host's `resolveImageSrc`, the same policy as markdown images.
+- **Actions allowed:** `@ToAssistant`, `@OpenUrl` (http/https only, new tab, `noopener`), `@Set`, `@Reset`.
+  No `toolProvider` is given to the renderer and the prompt sets `toolCalls: false`; any `Query`/`Mutation`
+  renders its default and reports an error.
+
+### Message identity for host blocks
+
+`ChatBlockProps` gains two fields, additive and backward compatible:
+
+- `messageKey`: the owning `MessageBlock.id`. Absent for fallback ids, in which case the card renders but does not
+  persist.
+- `blockIndex`: the ordinal of this language's block within the message, counted in source order. Blocks only ever
+  append while streaming, so the ordinal is stable.
+
+`ChatMessage` provides them through a small context read by `HostBlock`. Nova's `live-report` ignores them.
+The renderer map must be referentially stable; a new object remounts every block and wipes its state, which the
+prototype hit.
+
+### CardHost contract
+
+```ts
+interface CardHost {
+  load(key: CardKey): CardState | undefined          // synchronous, from a preloaded map
+  save(key: CardKey, state: Json, title: string): void // debounced by the host
+  send(key: CardKey, event: CardSendEvent): void      // @ToAssistant
+  openUrl(url: string): void
+}
+type CardKey = { messageKey: string; blockIndex: number }
+type CardState = { state: Json; revision: number; changedAt?: string; sentAt?: string }
+```
+
+Without a `CardHost`, cards still render and work locally, and `@ToAssistant` falls back to the existing
+`reply(text)` path. That gives Code and the other hosts rendering on day one.
+
+### Card state in Nova
+
+Storage is a Nova-owned stream through the plugin-scoped `IRecordStreams` (`card-states`), not a kernel stream.
+Each record holds `{discussionId, messageKey, blockIndex, title, library, state, revision, actor, sentAt}`.
+`ExternalId = <discussionId>:<messageKey>:<blockIndex>`, and the newest record wins.
+
+Endpoints, under `/api/apps/nova/discussions/{id}`:
+
+- `PUT cards/{messageKey}/{blockIndex}` with `{state, title, library, expectedRevision}` returns `{revision}`.
+  The writer must be the person who owns the discussion. An Agent execution is refused: the Agent never writes the
+  person's choices. Bodies are capped (16 KB, JSON object, bounded depth) and `expectedRevision` rejects lost updates.
+- `GET cards` returns the latest state per block. It is used on discussion open, and the Agent can read it with its
+  execution bearer under `DiscussionAccessPolicy.CanRead`.
+- `GET cards/{messageKey}/{blockIndex}` returns one block.
+
+A `discussion.card-state` event carries `{discussionId, messageKey, blockIndex, revision}` so other clients reload
+that block. The web client debounces saves at about one second after the last change and only writes a real
+difference, which keeps `os:events` growth proportional to decisions rather than drags.
+
+### Send
+
+`@ToAssistant(message, context)` posts a normal user message whose text is the message. The structured part rides
+in message metadata as `card: {messageKey, blockIndex, state, context}`. The server stamps `sentAt` on the card
+record. The user bubble shows the text plus a compact values chip. User-typed text never renders host blocks, so
+nothing in the bubble is executable.
+
+### What the Agent sees
+
+A `CardContext` mirrors `ReactionContext`:
+
+- A watermark `cards_noted` on the discussion entity.
+- `BuildDeltaContext` adds one line per block changed since the watermark, for example:
+  `Card "Tomorrow's look" on your message 4f2a91c0: look = Cobalt merino, accent = #c74b7a (changed 2 min ago, not sent)`.
+- The full context gets a `Cards changed since your last message:` section.
+- The lines are bounded: at most a few blocks per turn, with values truncated and a pointer to the GET route for
+  the rest.
+- It is fold-only. A draft change never starts, steers or debounces a turn. Only Send does, through the normal
+  message path.
+
+A turn that comes from Send includes the card's values in the user message the Agent receives, in the same
+`key = value` form.
+
+### Prompt
+
+A Nova Skill seed, `seeds/skills/interactive-cards`, carries:
+
+- the component signatures generated from `leaf-cards@1` by `library.prompt()` at build time;
+- the OpenUI syntax and built-in function sections;
+- Nova's own rules instead of the stock inline-mode ones:
+  - prose first; a card only when choosing, comparing, tuning or exploring is easier by hand than in words;
+  - one card per decision, written in the person's language;
+  - `@ToAssistant` messages read as if the person typed them;
+  - unsent state is where they left it, not an answer;
+  - no `Query`/`Mutation`.
+
+A drift test regenerates the signature section and fails when the seed is stale.
+
+### Native questions
+
+`QuestionCard` keeps its protocol: the provider's pause, `requestId`, positional `answers` and `response`, posted
+to `/question`. Only its rendering changes to `cards/components`: `Choice`/`MultiChoice` rows, `TextField` for
+"Other" and free text, the same buttons and spacing as cards. `QuestionOption` gains an optional `image` (and
+`preview` if a provider supplies one). When options carry images they render as `ImageChoice`. A visible
+"Decline" sends the `decline` field the payload already supports. Nova and Code both inherit the change through chat.
+
+### Media and embeds
+
+- Markdown `img` and video links map to `Image`/`Video`.
+- Audio parts map to `Audio`, which keeps the avatar ring of `AudioPlayerWidget` but is built on ui `AudioPlayer`.
+- Lone-link entity paragraphs map to `Entity` over `EntityCard`.
+- The lightbox becomes ui `MediaViewer`.
+
+Authoring formats do not change, and nothing in stored transcripts changes.
+
+### Safety summary
+
+- **What renders a card.** Agent-authored text only. User text and pasted content never execute.
+- **What a card can do.** It can change only local state, send the person's own turn when they click, or open an
+  http(s) link in a new tab. No data access and no writes.
+- **Who writes card state.** The person only. Agents read.
+- **Supply chain.**
+  - Pin `@openuidev/react-lang` and `@openuidev/lang-core` to exact versions.
+  - Block their install scripts in the workspace and set `OPENUI_TELEMETRY_DISABLED=1` in build environments.
+  - Alias `@openuidev/devtools` to an empty module in every host's Vite config, so no build mode can fetch the
+    CDN bundle.
+  - Review each upgrade's diff before taking it.
+
+## Implementation plan
+
+Each stream gets its own branch and Code worktree. Shared-package work lands before host work that consumes it.
+
+### Phase 0: dependency intake
+
+Repo: redbamboo-packages · `feature/interactive-cards`.
+
+- Add pinned `@openuidev/react-lang` (and `zod` if not already present) to `packages/chat`.
+- Block lifecycle scripts for `@openuidev/*`, document the telemetry variable, and add the devtools alias to the
+  chat test Vite configs.
+- Measure the minified and gzipped bundle delta in Nova and Code builds and set a budget.
+
+Acceptance:
+
+- A clean install runs no OpenUI script.
+- A dev server makes no request to jsdelivr (checked in a Playwright network log).
+- The bundle delta is recorded.
+
+### Phase 1: leaf-cards@1 library
+
+Repo: redbamboo-packages.
+
+- Build the plain components and OpenUI definitions for the first set, plus the `ColorField` popover (extract
+  `PropertyColor`'s popover) and a new `ImageChoice`.
+- Tests:
+  - a schema lint (no styling props);
+  - golden fixtures (one program per component);
+  - a cold-generation fixture (the Sonnet picker);
+  - a Playwright matrix: every component in light, dark, low and high contrast, plus a cozy pass on a cozy
+    backdrop. This is the first cozy test in the repo.
+
+Acceptance: all green, plus screenshots reviewed by Laurent.
+
+### Phase 2: host block and identity
+
+Repo: redbamboo-packages.
+
+- Add `messageKey` and `blockIndex` to `ChatBlockProps`, with the providing context in `ChatMessage`.
+- Add a built-in `openui-lang` renderer in chat using the `CardHost` contract, with stable renderer identity, state
+  restore, streaming (inputs disabled until the stream ends) and an error policy. A broken card shows a small
+  "this card couldn't render" with its source collapsed, never a blank space.
+
+Acceptance:
+
+- The SSR test in `chat/tests/host-blocks` covers keys.
+- A Playwright test proves state survives a parent re-render, a stream and a reload. It must also prove that a
+  segmented message gives the same `messageKey` live and after reload.
+
+### Phase 3: Nova persistence, context and prompt
+
+Repo: nova · `feature/interactive-cards`.
+
+- Backend:
+  - the `card-states` stream and the three routes, with the human-only writer check, size caps and revisions;
+  - the `discussion.card-state` event;
+  - `CardContext` with the `cards_noted` cursor, wired into `BuildDeltaContext` and the full context;
+  - the `sentAt` stamp and card metadata on Send turns;
+  - tests modelled on `ReactionContextTests`.
+- Web: the `CardHost` implementation (preload on discussion open, debounced save, WebSocket sync, Send through the
+  discussion message path) and the values chip on user bubbles.
+- The Skill seed `interactive-cards` with the drift test, and a protocol note in `seeds/protocols`.
+
+Acceptance, in a disposable test host:
+
+- Two browser clients see the same card state.
+- A change without Send appears in the Agent's next context line.
+- Send produces one user turn with values.
+- An Agent execution cannot write card state.
+
+### Phase 4: question card on shared components
+
+Repos: redbamboo-packages, then nova and codered for any wiring.
+
+- Re-render `QuestionCard` with `cards/components`, add the optional `image`/`preview` on options and the Decline
+  action, and keep the protocol and both hosts' request shapes unchanged.
+
+Acceptance: the existing `question-card` tests pass, and new Playwright cases cover single, multi, Other, free
+text, images and Decline in Nova and Code.
+
+### Phase 5: media and embeds
+
+Repo: redbamboo-packages.
+
+- Map markdown images and videos, audio parts and entity embeds to the library's media components.
+- Move the lightbox to `MediaViewer`, and rebuild the `AudioPlayerWidget` look on `AudioPlayer`.
+
+Acceptance: visual parity screenshots for every existing media form, with the artifacts-panel and media-overlays
+tests green.
+
+### Phase 6: live acceptance and rollout
+
+- After each merge, rebuild through the canonical path.
+- Verify in the real Nova:
+  - cozy and non-cozy;
+  - light and dark;
+  - a card written by Nova in a real discussion;
+  - reload and a second device;
+  - the next-turn context line;
+  - Send;
+  - a native question in Code.
+- Enable the Skill on Nova.
+- Watch for a week before considering `Query` (read-only, allowlisted, the person's own browser session) as a
+  separate design.
+
+### Order and size
+
+Phases 0 to 2 are one focused packages stream, roughly the size of the reactions feature on the client side.
+Phase 3 is comparable to reactions on the backend (8 to 12 files plus tests). Phases 4 and 5 are independent of
+each other once phase 1 lands, and can run in parallel worktrees.
+
+## Open decisions for Laurent
+
+1. Library home: `@redbamboo/chat/src/cards` (recommended) or a new `@redbamboo/cards` package.
+2. Images inside cards: the same policy as markdown images (recommended), or Leaf assets only.
+3. Name shown in Settings and docs: "Cards"?
+4. Whether the reactions 1,000-record bug gets fixed in this stream or on its own.
