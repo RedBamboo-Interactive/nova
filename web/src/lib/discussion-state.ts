@@ -10,10 +10,11 @@ import { delegationActivityLabel } from "./delegation-activity.ts"
  * The one answer a discussion row gives to "whose turn is it?", strongest first:
  * red, something actually broke (the only use of red: never "needs you"); teal, yours (it needs you, or a prepared
  * step waits for you to launch it); gold, it is doing something now; magenta, it moves elsewhere (delegated work, an
- * orchestration, another discussion it waits on); muted, done (a check, not a square); grey, resting, closed or its
+ * orchestration, another discussion it waits on); teal again for done, but as a check, not a square, and ranked
+ * below everything that moves; grey, resting, closed or its
  * node offline. Gold and magenta animate, as neither is idling.
  */
-export type DiscussionColour = "red" | "teal" | "gold" | "magenta" | "muted" | "grey"
+export type DiscussionColour = "red" | "teal" | "gold" | "magenta" | "grey"
 
 /** What a discussion's state is, before how it looks. */
 export type DiscussionStateKind = "needs_you" | "turn_failed" | "delegation_failed" | "offline" | "working" | "orchestrated" | "delegated" | "waiting_on" | "done" | "idle" | "sleeping" | "closed"
@@ -69,7 +70,7 @@ export interface DiscussionState {
   colour: DiscussionColour
   /**
    * The square animates while the discussion is not idling: gold (it works) and magenta (it progresses without you,
-   * even while its session rests between steps). Teal, muted and grey stay still.
+   * even while its session rests between steps). Teal and grey stay still.
    */
   moving: boolean
   /**
@@ -124,11 +125,12 @@ export const STATE_COLOURS: Record<DiscussionColour, string> = {
   teal: "var(--color-accent-teal)",
   gold: "var(--color-accent-gold)",
   magenta: DELEGATION_MAGENTA,
-  muted: "var(--color-text-muted)",
   grey: "var(--color-text-disabled)",
 }
 
-const PRIORITY: Record<DiscussionColour, number> = { red: 50, teal: 35, gold: 30, magenta: 20, muted: 10, grey: 0 }
+const PRIORITY: Record<DiscussionColour, number> = { red: 50, teal: 35, gold: 30, magenta: 20, grey: 0 }
+/** Done wears teal as a check, yet ranks below everything that moves: a finished discussion never outranks a turn. */
+const DONE_PRIORITY = 10
 const QUESTION_PRIORITY = 60
 const OFFLINE_PRIORITY = 40
 
@@ -255,7 +257,7 @@ export function discussionState({ discussion, delegations, backgroundTasks, awai
 
   if (summary?.text.status === "complete") {
     const achieved = summary.text.label.trim()
-    return state("done", "muted", achieved ? `Done · ${achieved}` : "Done", preparedAction(summary))
+    return state("done", "teal", achieved ? `Done · ${achieved}` : "Done", preparedAction(summary), DONE_PRIORITY)
   }
   return discussion.status === "idle" ? state("idle", "grey", "Idle") : state("sleeping", "grey", "Sleeping")
 }

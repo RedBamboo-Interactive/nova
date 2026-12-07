@@ -31,7 +31,7 @@ function DiscussionStateSquare({ state }: { state: DiscussionState }) {
     <span data-slot="discussion-state" data-state-colour={state.colour} data-state-moving={state.moving || undefined}
       role="img" aria-label={state.label} title={state.label} className="inline-flex shrink-0">
       {state.mark === "check"
-        ? <span aria-hidden="true" data-slot="discussion-state-check-badge" className="inline-flex size-3 items-center justify-center rounded-[3px] bg-card"><i data-slot="discussion-state-check" className="ph-bold ph-check text-text-muted" style={{ fontSize: 10, lineHeight: 1 }} /></span>
+        ? <span aria-hidden="true" data-slot="discussion-state-check-badge" className="inline-flex size-3 items-center justify-center rounded-[3px] bg-card"><i data-slot="discussion-state-check" className="ph-bold ph-check" style={{ fontSize: 10, lineHeight: 1, color: STATE_COLOURS[state.colour] }} /></span>
         : <MorphSpinner color={STATE_COLOURS[state.colour]} paused={!state.moving} />}
     </span>
   )

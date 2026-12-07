@@ -59,7 +59,7 @@ The row, the sidebar square and the activity row say whose turn it is, never a v
 | `needs_you` | teal, its `userAction` | None; when the server resolved it through another discussion (`via`), opens that discussion |
 | `waiting` on `discussion:<id>` the server did not resolve | magenta, "Waiting on <title>" | None |
 | `waiting` on `external`, or `in_progress` with nothing driving it | teal, "Waiting · <label>" / "Paused · <label>" | The prepared `action`, when there is one |
-| `complete` | muted check glyph, title dimmed, "Done · <label>" | The prepared wrap-up `action` |
+| `complete` | teal check glyph (ranked below anything that moves), title dimmed, "Done · <label>" | The prepared wrap-up `action` |
 | Resting | grey square, no activity row | None |
 | Closed (archived or archiving) | grey square, "Closed"; seen only in the archive list | None |
 

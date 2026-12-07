@@ -84,9 +84,9 @@ test("delegated: magenta, the delegation's own glyph and words, one square for a
   assertOneTriplet(group, STATE_COLOURS.magenta, "ph-bold ph-code", "1 delegation running…")
 })
 
-test("done: muted, the check, what was achieved", () => {
-  assertOneTriplet(row({ discussion: base, summary: summary({}) }).group, STATE_COLOURS.muted, "ph-bold ph-check", "Done · Shipped the fix")
-  assertOneTriplet(row({ discussion: { ...base, status: "stopped" }, summary: summary({}) }).group, STATE_COLOURS.muted, "ph-bold ph-check", "Done · Shipped the fix")
+test("done: teal, the check, what was achieved", () => {
+  assertOneTriplet(row({ discussion: base, summary: summary({}) }).group, STATE_COLOURS.teal, "ph-bold ph-check", "Done · Shipped the fix")
+  assertOneTriplet(row({ discussion: { ...base, status: "stopped" }, summary: summary({}) }).group, STATE_COLOURS.teal, "ph-bold ph-check", "Done · Shipped the fix")
 })
 
 test("no row when there is nothing to say: idle, sleeping, unclear, no summary, closed", () => {
@@ -132,7 +132,7 @@ test("errors are red, offline is grey with the plug, and each is the whole row w
   assert.equal(offline.state.action, null)
 })
 
-test("state rows carry no glyph beside their words; Done is one check, in muted, and no square", () => {
+test("state rows carry no glyph beside their words; Done is one teal check, and no square", () => {
   for (const [input, words] of [
     [{ discussion: base, summary: summary({ status: "needs_you", userAction: "Approve it" }) }, "Approve it"],
     [{ discussion: base, summary: summary({ status: "in_progress", label: "Mid-task" }) }, "Paused · Mid-task"],
@@ -142,7 +142,7 @@ test("state rows carry no glyph beside their words; Done is one check, in muted,
     assert.equal(group!.icon, undefined, words)
   }
   const { group } = row({ discussion: base, summary: summary({}) })
-  assert.deepEqual([group!.icon, group!.items[0].shape, group!.items[0].color], [undefined, "check", STATE_COLOURS.muted])
+  assert.deepEqual([group!.icon, group!.items[0].shape, group!.items[0].color], [undefined, "check", STATE_COLOURS.teal])
 })
 
 test("the state's button is the row's action, and only a row with a state carries one", () => {

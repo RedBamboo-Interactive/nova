@@ -99,9 +99,9 @@ const table: Row[] = [
   ["an ongoing orchestration drives a waiting summary", { discussion: discussion(ongoing), summaryView: view("waiting"), agentHasHeartbeat: true }, "magenta", "orchestrated", "Waiting on delegated work"],
   ["an older server's orchestration, no state: ongoing", { discussion: discussion({ orchestrated: true, orchestration: { dueAt: null, chain: 0 } }), agentHasHeartbeat: true }, "magenta", "orchestrated", "The Heartbeat keeps it moving"],
 
-  // ── resting (grey) and done (muted) ──
+  // ── resting (grey) and done (a teal check) ──
   ["idle, nothing pending", { discussion: discussion() }, "grey", "idle", "Idle"],
-  ["idle with a complete summary", { discussion: discussion(), summaryView: view("complete") }, "muted", "done", "Done · Sandbox launch"],
+  ["idle with a complete summary", { discussion: discussion(), summaryView: view("complete") }, "teal", "done", "Done · Sandbox launch"],
   ["idle with an unclear summary", { discussion: discussion(), summaryView: view("unclear") }, "grey", "idle", "Idle"],
   ["idle under a settled orchestration", { discussion: discussion(settled), agentHasHeartbeat: true }, "grey", "idle", "Idle"],
   ["Orchestrated without a Heartbeat is not driven", { discussion: discussion(ongoing), agentHasHeartbeat: false }, "grey", "idle", "Idle"],
@@ -116,7 +116,7 @@ const table: Row[] = [
 
   // ── grey: sleeping ──
   ["stopped, nothing pending", { discussion: discussion({ status: "stopped" }) }, "grey", "sleeping", "Sleeping"],
-  ["stopped with a complete summary", { discussion: discussion({ status: "stopped" }), summaryView: view("complete") }, "muted", "done", "Done · Sandbox launch"],
+  ["stopped with a complete summary", { discussion: discussion({ status: "stopped" }), summaryView: view("complete") }, "teal", "done", "Done · Sandbox launch"],
   ["stopped under a settled orchestration", { discussion: discussion({ status: "stopped", ...settled }), agentHasHeartbeat: true }, "grey", "sleeping", "Sleeping"],
   ["stopped with no summary at all", { discussion: discussion({ status: "stopped" }), summaryView: undefined }, "grey", "sleeping", "Sleeping"],
   ["archived, whatever is pending", { discussion: discussion({ status: "archived", ...ongoing }), awaitingAnswer: true, delegations: delegating, agentHasHeartbeat: true }, "grey", "closed", "Closed"],
@@ -181,7 +181,7 @@ test("the words: a pending approval, a resolved wait, and an orchestration that 
     "Waiting on Profiling RedLeaf for CPU, RAM, disk, latency")
 })
 
-test("gold and magenta move, as neither is idling; teal, muted and grey are still", () => {
+test("gold and magenta move, as neither is idling; teal and grey are still", () => {
   for (const [, input] of table) {
     const state = discussionState(input)
     assert.equal(state.moving, state.colour === "gold" || state.colour === "magenta", state.label)
@@ -189,14 +189,14 @@ test("gold and magenta move, as neither is idling; teal, muted and grey are stil
 })
 
 test("every colour is reachable from the table", () => {
-  assert.deepEqual(new Set(table.map(row => row.at(2))), new Set(["red", "teal", "gold", "magenta", "muted", "grey"]))
+  assert.deepEqual(new Set(table.map(row => row.at(2))), new Set(["red", "teal", "gold", "magenta", "grey"]))
 })
 
-test("priority is teal > gold > magenta > muted > grey, one signal added at a time", () => {
+test("priority is teal > gold > magenta > done > grey, one signal added at a time", () => {
   // Start grey and add each signal in turn: the colour only ever rises.
   const steps: [DiscussionStateInput, DiscussionColour][] = [
     [{ discussion: discussion({ status: "stopped" }) }, "grey"],
-    [{ discussion: discussion(), summaryView: view("complete") }, "muted"],
+    [{ discussion: discussion(), summaryView: view("complete") }, "teal"],
     [{ discussion: discussion(ongoing), agentHasHeartbeat: true }, "magenta"],
     [{ discussion: discussion(ongoing), agentHasHeartbeat: true, delegations: delegating }, "magenta"],
     [{ discussion: discussion(ongoing), agentHasHeartbeat: true, delegations: delegating, backgroundTasks: task }, "gold"],
@@ -216,6 +216,11 @@ test("a collapsed group takes its strongest state", () => {
   assert.equal(strongestState(states)?.colour, "gold")
   assert.equal(strongestState([...states, discussionState({ discussion: discussion(), awaitingAnswer: true })])?.colour, "teal")
   assert.equal(strongestState(states.slice(0, 2))?.colour, "grey")
+  // Done is teal but ranks below anything that moves and below a real turn.
+  const done = discussionState({ discussion: discussion(), summaryView: view("complete") })
+  assert.equal(strongestState([done, states[3]])?.colour, "magenta")
+  assert.equal(strongestState([done, discussionState({ discussion: discussion(), awaitingAnswer: true })])?.kind, "needs_you")
+  assert.equal(strongestState([done, states[0]])?.kind, "done")
   assert.equal(strongestState([]), null)
 })
 
@@ -239,7 +244,6 @@ test("the colours: the design system's activity tokens, the same the square alwa
     teal: "var(--color-accent-teal)",
     gold: "var(--color-accent-gold)",
     magenta: "var(--color-accent-magenta, rgb(236 72 153))",
-    muted: "var(--color-text-muted)",
     grey: "var(--color-text-disabled)",
   })
   const source = readFileSync(new URL("./discussion-state.ts", import.meta.url), "utf8")
@@ -303,10 +307,10 @@ test("waiting on an outside condition, or stalled mid-task: teal with the prepar
   }
 })
 
-test("complete: Done, the check, muted, with the wrap-up button", () => {
+test("complete: Done, the teal check, with the wrap-up button", () => {
   const done = discussionState({ discussion: discussion(), summaryView: withText(view("complete"), { label: "Forest raider animation accepted", action: WRAP }) })
   assert.deepEqual([done.kind, done.colour, done.mark, done.moving, done.icon, done.words, done.action],
-    ["done", "muted", "check", false, "ph-bold ph-check", "Done · Forest raider animation accepted", WRAP])
+    ["done", "teal", "check", false, "ph-bold ph-check", "Done · Forest raider animation accepted", WRAP])
   assert.equal(discussionState({ discussion: discussion(), summaryView: view("complete") }).action, null)
 })
 
