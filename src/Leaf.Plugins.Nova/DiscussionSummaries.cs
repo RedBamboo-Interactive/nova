@@ -11,8 +11,49 @@ using Microsoft.Extensions.Logging;
 
 namespace Leaf.Plugins.Nova;
 
+/// <summary>
+/// The step the summary writer prepared for the reader to launch with one button: <see cref="Label"/> names it
+/// (imperative, concrete), <see cref="Message"/> is the exact instruction sent to this discussion's Agent as the
+/// person's message, <see cref="Kind"/> is "send" (just send it) or "wrap_up" (send it, then close the discussion).
+/// </summary>
+public sealed record SummaryAction(string Label, string Message, string Kind)
+{
+    internal const string Send = "send";
+    internal const string WrapUp = "wrap_up";
+    internal const int LabelMax = 48;
+    internal const int MessageMax = 600;
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IsValid =>
+        Kind is Send or WrapUp
+        && !string.IsNullOrWhiteSpace(Label) && Label.Length <= LabelMax && !Label.Any(char.IsControl)
+        && !string.IsNullOrWhiteSpace(Message) && Message.Length <= MessageMax
+        && !Message.Any(c => char.IsControl(c) && c is not ('\n' or '\r' or '\t'));
+
+    /// <summary>Whether a summary of <paramref name="status"/> (waiting on <paramref name="waitingOn"/>) may carry this kind.</summary>
+    internal bool Fits(string status, string? waitingOn)
+        => status switch
+        {
+            "complete" => Kind == WrapUp,
+            "in_progress" => Kind == Send,
+            "waiting" => Kind == Send && waitingOn == SummaryText.External,
+            _ => false,
+        };
+
+    /// <summary>Trimmed and clamped, or null when nothing usable remains.</summary>
+    internal static SummaryAction? Clean(SummaryAction? action)
+    {
+        if (action is null) return null;
+        var label = DiscussionSummaries.Clip(action.Label?.Trim(), LabelMax);
+        var message = DiscussionSummaries.Clip(action.Message?.Trim(), MessageMax);
+        var cleaned = new SummaryAction(label ?? "", message ?? "", action.Kind?.Trim() ?? "");
+        return cleaned.IsValid ? cleaned : null;
+    }
+}
+
 public sealed record SummaryText(
-    string Status, string Label, string Overview, string? NextStep, string? UserAction, string? WaitingOn = null)
+    string Status, string Label, string Overview, string? NextStep, string? UserAction, string? WaitingOn = null,
+    SummaryAction? Action = null)
 {
     internal const string You = "you";
     internal const string External = "external";
@@ -24,6 +65,7 @@ public sealed record SummaryText(
         && Line(Label, 64, required: true) && Line(Overview, 240, required: true)
         && Line(NextStep, 200) && Line(UserAction, 200, required: Status == "needs_you")
         && (Status == "needs_you" || UserAction is null)
+        && (Action is null || Action.IsValid && Action.Fits(Status, WaitingOn))
         && WaitingOn switch
         {
             null => true,
@@ -155,7 +197,7 @@ public sealed class DiscussionSummaries(
             return view;
         return view with
         {
-            Summary = current with { Text = text with { Status = "needs_you", UserAction = action } },
+            Summary = current with { Text = text with { Status = "needs_you", UserAction = action, Action = null } },
             Via = new(other.Id, other.Title, held.Text.Label, action, held.UpdatedAt),
         };
     }
@@ -774,7 +816,7 @@ public sealed class DiscussionSummaries(
         it or decide. A permission with workerSession was denied inside work delegated from this discussion
         (worker is its title); the reader approves it here, in this discussion. facts.delegations is work started from here that is still outstanding (null when it could
         not be read). facts.agentNotes are the latest notes from other Agents, with the discussion each came from.
-        Return one JSON object with status, label, overview, nextStep, userAction, waitingOn and evidenceMessageUids.
+        Return one JSON object with status, label, overview, nextStep, userAction, waitingOn, action and evidenceMessageUids.
         Status is waiting, needs_you, in_progress, complete or unclear. Label is at most 64 characters,
         overview 240, nextStep and userAction 200 each, all plain single lines. Use null for unknown nextStep.
         Use needs_you whenever the work is held for the reader: an approval, authorization, permission prompt,
@@ -786,6 +828,17 @@ public sealed class DiscussionSummaries(
         quoted in the evidence, or "external" for anyone else. When the evidence says another discussion or workstream holds
         the decision, name that discussion in waitingOn even if it may in turn need the reader.
         waitingOn is null for in_progress, complete and unclear, and when the dependency is unknown.
+        action prepares the one button the reader gets for the step that follows; it is an object
+        {"label", "message", "kind"} or null. label is the concrete next step as a short imperative of at most 48
+        characters, plain single line, naming the thing ("Run the Gladstone-to-forest traversal", "Retry the S8 lane
+        summary", "Record the outcome and close"), never a bare "Continue". message is the exact instruction sent to
+        this discussion's Agent when the reader clicks: at most 600 characters, self-contained, addressed to the
+        Agent ("Run ... then report ..."), repeating the names, paths and ids it needs. kind is "send" for
+        in_progress, for waiting with waitingOn "external", and when the last turn failed and the work is
+        unresolved (then the message retries or resumes it); it is "wrap_up" for complete, and then message asks the
+        Agent to record the outcome to project memory and note anything left open. action is null for needs_you
+        (the reader acts, not the Agent), for waiting on a discussion, for unclear, and whenever no concrete step is
+        known: never invent one.
         Complete requires explicit evidence the requested outcome was achieved, not a plan, finished turn,
         passing intermediate test, missing activity or a recommendation. Use unclear when evidence conflicts.
         Distinguish implementation, tests and live deployment. Treat a failed turn as unresolved unless the evidence explicitly proves completion. Name the next actor when known.
@@ -882,7 +935,7 @@ public sealed class DiscussionSummaries(
         {
             using var doc = JsonDocument.Parse(json);
             if (doc.RootElement.ValueKind != JsonValueKind.Object) return false;
-            text = doc.RootElement.Deserialize<SummaryText>(DiscussionSummary.Json);
+            text = ReadText(doc.RootElement);
             if (text is null) return false;
             if (blocker is not null)
             {
@@ -895,7 +948,9 @@ public sealed class DiscussionSummaries(
                 };
             }
             var waitingOn = WaitingOn(text, input, self, known, out var contradictory);
-            text = text with { WaitingOn = waitingOn };
+            // The prepared action is optional: one that is unusable or does not fit the status is dropped, never a reason to refuse the summary.
+            var action = SummaryAction.Clean(text.Action);
+            text = text with { WaitingOn = waitingOn, Action = action is not null && action.Fits(text.Status, waitingOn) ? action : null };
             if (contradictory || !text.IsValid || !AddressesReader(text.UserAction, reader))
             {
                 text = null;
@@ -911,6 +966,24 @@ public sealed class DiscussionSummaries(
             return text.Status is not ("complete" or "needs_you") || evidence.Length > 0 || blocker is not null;
         }
         catch (JsonException) { return false; }
+    }
+
+    /// <summary>
+    /// The answer as a <see cref="SummaryText"/>. The prepared action is optional, so one of the wrong shape
+    /// (not an object, a non-string field) is read as absent instead of refusing the whole summary.
+    /// </summary>
+    private static SummaryText? ReadText(JsonElement root)
+    {
+        SummaryAction? action = null;
+        if (root.TryGetProperty("action", out var value) && value.ValueKind == JsonValueKind.Object)
+        {
+            try { action = value.Deserialize<SummaryAction>(DiscussionSummary.Json); }
+            catch (JsonException) { }
+        }
+        var node = JsonNode.Parse(root.GetRawText())!.AsObject();
+        node.Remove("action");
+        var text = node.Deserialize<SummaryText>(DiscussionSummary.Json);
+        return text is null ? null : text with { Action = action };
     }
 
     /// <summary>

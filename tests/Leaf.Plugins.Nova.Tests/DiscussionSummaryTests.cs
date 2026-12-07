@@ -303,6 +303,102 @@ public sealed partial class DiscussionSummaryTests
             "Usernames: choose which to keep", uids: "blocked"), evidence, out _, out _, "eval", reader: "Sam"));
     }
 
+    private static string AnswerWithAction(string status, object? action, string? waitingOn = null, string? userAction = null)
+        => JsonSerializer.Serialize(new { status, label = "Paused mid-task", overview = "You are mid-way.", nextStep = (string?)null,
+            userAction, waitingOn, action, evidenceMessageUids = new[] { "checked" } }, DiscussionSummary.Json);
+
+    private static readonly DiscussionSummaries.Evidence[] ActionEvidence = [new("checked", "assistant", "The traversal remains.")];
+
+    [Theory]
+    [InlineData("in_progress", "send", null)]
+    [InlineData("waiting", "send", "external")]
+    [InlineData("complete", "wrap_up", null)]
+    public void A_prepared_action_that_fits_the_status_is_kept(string status, string kind, string? waitingOn)
+    {
+        var raw = AnswerWithAction(status, new { label = "  Run the Gladstone-to-forest traversal ", message = "Run the traversal, then report.", kind }, waitingOn);
+        Assert.True(DiscussionSummaries.TryParse(raw, ActionEvidence, out var text, out _));
+        Assert.Equal(new SummaryAction("Run the Gladstone-to-forest traversal", "Run the traversal, then report.", kind), text!.Action);
+    }
+
+    [Theory]
+    [InlineData("needs_you", "send", null)]              // the person acts, not the Agent
+    [InlineData("waiting", "send", "discussion:other-1")] // the other discussion holds the next move
+    [InlineData("unclear", "send", null)]
+    [InlineData("in_progress", "wrap_up", null)]         // wrap_up is for complete only
+    [InlineData("complete", "send", null)]
+    [InlineData("in_progress", "launch", null)]
+    public void A_prepared_action_that_does_not_fit_is_dropped_without_refusing_the_summary(string status, string kind, string? waitingOn)
+    {
+        var raw = AnswerWithAction(status, new { label = "Go", message = "Do it.", kind }, waitingOn,
+            userAction: status == "needs_you" ? "Approve the launch" : null);
+        Assert.True(DiscussionSummaries.TryParse(raw, ActionEvidence, out var text, out _, known: new HashSet<string> { "other-1" }));
+        Assert.Null(text!.Action);
+    }
+
+    [Fact]
+    public void A_prepared_action_is_clamped_and_unusable_ones_are_dropped()
+    {
+        var long_ = new string('x', 700);
+        Assert.True(DiscussionSummaries.TryParse(AnswerWithAction("in_progress", new { label = new string('L', 80), message = long_, kind = "send" }),
+            ActionEvidence, out var clamped, out _));
+        Assert.Equal(SummaryAction.LabelMax, clamped!.Action!.Label.Length);
+        Assert.Equal(SummaryAction.MessageMax, clamped.Action.Message.Length);
+        foreach (var bad in new object?[]
+                 {
+                     new { label = "", message = "m", kind = "send" }, new { label = "a\nb", message = "m", kind = "send" },
+                     new { label = "Go", message = "  ", kind = "send" }, null, "text",
+                 })
+        {
+            Assert.True(DiscussionSummaries.TryParse(AnswerWithAction("in_progress", bad), ActionEvidence, out var text, out _));
+            Assert.Null(text!.Action);
+        }
+        // A blocker decides needs_you, so a prepared action never rides along.
+        Assert.True(DiscussionSummaries.TryParse(AnswerWithAction("in_progress", new { label = "Go", message = "m", kind = "send" }),
+            ActionEvidence, out var held, out _, blocker: new DiscussionSummaries.Blocker("Sandbox", "Sandbox launch", "Approve the Sandbox launch", null, null)));
+        Assert.Equal("needs_you", held!.Status);
+        Assert.Null(held.Action);
+    }
+
+    [Fact]
+    public void Older_records_without_an_action_still_parse_and_the_action_round_trips()
+    {
+        var old = JsonSerializer.Deserialize<SummaryText>(
+            """{"status":"in_progress","label":"Building","overview":"The build runs.","nextStep":null,"userAction":null}""", DiscussionSummary.Json);
+        Assert.NotNull(old);
+        Assert.Null(old!.Action);
+        Assert.True(old.IsValid);
+        var withAction = old with { Action = new SummaryAction("Retry the S8 lane summary", "Retry it.", "send") };
+        Assert.True(withAction.IsValid);
+        var round = JsonSerializer.Deserialize<SummaryText>(JsonSerializer.Serialize(withAction, DiscussionSummary.Json), DiscussionSummary.Json);
+        Assert.Equal(withAction, round);
+        Assert.False((old with { Action = new SummaryAction("Go", "m", "wrap_up") }).IsValid); // wrap_up needs complete
+        Assert.False((old with { Status = "needs_you", UserAction = "Approve it", WaitingOn = "you", Action = withAction.Action }).IsValid);
+    }
+
+    [Fact]
+    public void A_resolved_wait_presents_as_needs_you_with_no_prepared_action()
+    {
+        var waiting = new SummaryText("waiting", "Waits on B", "B must finish.", null, null, "discussion:deploy-3");
+        var needsYou = new SummaryText("needs_you", "Approval", "Ready.", null, "Approve it", "you");
+        var view = DiscussionSummaries.Views([Discussion("a-1", waiting), Discussion("deploy-3", needsYou)], true).First(v => v.DiscussionId == "a-1");
+        Assert.Equal("needs_you", view.Summary!.Text.Status);
+        Assert.Null(view.Summary.Text.Action);
+    }
+
+    [Fact]
+    public void The_prompt_asks_for_the_prepared_action_with_its_limits_and_kinds()
+    {
+        var prompt = DiscussionSummaries.SystemPrompt("Sam");
+        Assert.Contains("userAction, waitingOn, action and evidenceMessageUids", prompt);
+        Assert.Contains("at most 48", prompt);
+        Assert.Contains("at most 600 characters", prompt);
+        Assert.Contains("\"send\" for", prompt);
+        Assert.Contains("\"wrap_up\" for complete", prompt);
+        Assert.Contains("record the outcome to project memory", prompt);
+        Assert.Contains("action is null for needs_you", prompt);
+        Assert.Contains("never a bare \"Continue\"", prompt);
+    }
+
     [Fact]
     public void The_prompt_names_the_reader_and_tells_other_Agents_apart_from_them()
     {

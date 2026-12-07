@@ -40,11 +40,30 @@ Nova injects a short capability hint into the discussion context. Agents retriev
 | `GET /discussion-summaries/settings` | Read `{enabled}` for the signed beneficiary. |
 | `PUT /discussion-summaries/settings` | Save `{enabled: true|false}` as the person. |
 | `GET /discussions/{id}/summary` | Read `enabled`, `version`, `stale` and the current or most recent `summary`. |
-| `PUT /discussions/{id}/summary` | Send `{expectedVersion, text: {status, label, overview, nextStep, userAction}}`. Use the outer `version` returned by GET, and keep `userAction` null unless the status is `needs_you`. |
+| `PUT /discussions/{id}/summary` | Send `{expectedVersion, text: {status, label, overview, nextStep, userAction, waitingOn, action}}`. Use the outer `version` returned by GET, keep `userAction` null unless the status is `needs_you`, and omit `action` or keep it null unless it fits (see below). |
 
 A `409 summary_changed_or_disabled` response supplies the current view. Re-read it before deciding whether the correction still applies. A mutation confirms persistence and returns the updated view. The generated result includes its Fast job ID when available, the transcript epoch and high-water sequence, and the evidence message UIDs.
 
 The same ownership rules protect the sidebar, API, context and worker. Confidential, foreign-app, LIVE and Heartbeat discussions are excluded from this first release. Ordinary access checks still apply and no raw provider result or transcript is exposed through summary endpoints or WebSocket events.
+
+## Status states and the prepared action
+
+The row, the sidebar square and the activity row say whose turn it is, never a vague "stopped":
+
+| State | Look | Button |
+| --- | --- | --- |
+| A question or approval waits | teal square, "Answer the question" / "Approve or deny the request" | Focuses the pending prompt in this discussion |
+| `needs_you` | teal, its `userAction` | None; when the server resolved it through another discussion (`via`), opens that discussion |
+| `waiting` on `discussion:<id>` the server did not resolve | magenta, "Waiting on <title>" | None |
+| `waiting` on `external`, or `in_progress` with nothing driving it | teal, "Waiting · <label>" / "Paused · <label>" | The prepared `action`, when there is one |
+| `complete` | muted check glyph, title dimmed, "Done · <label>" | The prepared wrap-up `action` |
+| Resting | grey square, no activity row | None |
+
+A summary with no prepared action shows its label words and no button.
+
+The summary writer prepares the button. `text.action` is optional: `{label, message, kind}`. `label` is the concrete next step as an imperative (at most 48 characters, one plain line), `message` is the exact instruction sent to the discussion's Agent when the person clicks (at most 600 characters, self-contained), and `kind` is `send` (for `in_progress`, `waiting` on `external`, or an unresolved failed turn) or `wrap_up` (for `complete`). It is null for `needs_you`, for a wait on another discussion, for `unclear`, and whenever no concrete step is known. An action that is malformed, over its limits after clamping, or does not fit the status is dropped and never refuses the summary; older records have none. A resolved wait (`via`) clears it.
+
+Click `send`: the message is posted into the discussion as the person's own, through the composer's send path. Click `wrap_up`: the same, then the discussion is closed through the ordinary archive path (with its Undo toast) once the turn it started was seen running and ended idle; a stopped session cancels the close. The Heartbeat's decision path (`/orchestration` decisions) does not prepare an action: an Orchestrated discussion is magenta and moves without a button.
 
 ## Acceptance
 
