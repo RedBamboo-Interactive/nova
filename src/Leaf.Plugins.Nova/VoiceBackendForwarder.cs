@@ -49,6 +49,7 @@ public sealed class VoiceBackendForwarder(ILogger<VoiceBackendForwarder>? logger
         public long? Watermark { get; set; }
         public HashSet<string> Delivered { get; } = new(StringComparer.Ordinal);
         public Dictionary<string, int> PendingDelegationPrompts { get; } = new(StringComparer.Ordinal);
+        public HashSet<string> CancelledDelegationPrompts { get; } = new(StringComparer.Ordinal);
         public bool Closed { get; set; }
     }
 
@@ -89,7 +90,7 @@ public sealed class VoiceBackendForwarder(ILogger<VoiceBackendForwarder>? logger
 
     /// <param name="answeredAssistantUids">Turns returned to the delegation; never spoken again.</param>
     public void DelegationFinished(string voiceSessionId, IEnumerable<string?> promptUids,
-        IEnumerable<string> answeredAssistantUids)
+        IEnumerable<string> answeredAssistantUids, bool cancelled = false)
     {
         if (!_sessions.TryGetValue(voiceSessionId, out var tracked)) return;
         lock (tracked.Lock)
@@ -97,6 +98,7 @@ public sealed class VoiceBackendForwarder(ILogger<VoiceBackendForwarder>? logger
             foreach (var uid in answeredAssistantUids) tracked.Delivered.Add(uid);
             foreach (var uid in promptUids.OfType<string>().Distinct(StringComparer.Ordinal))
             {
+                if (cancelled) tracked.CancelledDelegationPrompts.Add(uid);
                 if (!tracked.PendingDelegationPrompts.TryGetValue(uid, out var count)) continue;
                 if (count <= 1) tracked.PendingDelegationPrompts.Remove(uid);
                 else tracked.PendingDelegationPrompts[uid] = count - 1;
@@ -123,7 +125,8 @@ public sealed class VoiceBackendForwarder(ILogger<VoiceBackendForwarder>? logger
                     continue;
                 }
                 finals = SelectBackendFinals(snapshot, tracked.Watermark.Value,
-                    tracked.Delivered, tracked.PendingDelegationPrompts.Keys.ToHashSet(StringComparer.Ordinal));
+                    tracked.Delivered, tracked.PendingDelegationPrompts.Keys.ToHashSet(StringComparer.Ordinal),
+                    tracked.CancelledDelegationPrompts);
                 foreach (var final in finals) tracked.Delivered.Add(final.MessageUid);
             }
             for (var index = 0; index < finals.Count; index++)
@@ -174,7 +177,8 @@ public sealed class VoiceBackendForwarder(ILogger<VoiceBackendForwarder>? logger
     /// the final phase when present, else non-commentary text.
     /// </summary>
     internal static List<BackendFinal> SelectBackendFinals(SessionSnapshot snapshot, long watermark,
-        IReadOnlySet<string> delivered, IReadOnlySet<string> pendingDelegationPrompts)
+        HashSet<string> delivered, IReadOnlySet<string> pendingDelegationPrompts,
+        HashSet<string>? cancelledDelegationPrompts = null)
     {
         var groups = new List<(string Key, string? Prompt, long First, List<SessionMessage> Records)>();
         var index = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -203,6 +207,11 @@ public sealed class VoiceBackendForwarder(ILogger<VoiceBackendForwarder>? logger
                 || group.Key.StartsWith("voice:", StringComparison.Ordinal)
                 || group.Prompt is not null && pendingDelegationPrompts.Contains(group.Prompt))
                 continue;
+            if (group.Prompt is not null && cancelledDelegationPrompts?.Contains(group.Prompt) == true)
+            {
+                delivered.Add(group.Key);
+                continue;
+            }
             var text = group.Records
                 .Where(message => message.EventType == "text" && !string.IsNullOrWhiteSpace(message.Content))
                 .ToList();
@@ -213,6 +222,11 @@ public sealed class VoiceBackendForwarder(ILogger<VoiceBackendForwarder>? logger
             var content = NovaNoReply.WithoutTrailingMarker(string.Concat(selected.Select(message => message.Content))).Trim();
             if (content.Length > 0) finals.Add(new(group.Key, content));
         }
+        // Once its first settled snapshot is observed, retain the skipped assistant UIDs
+        // rather than suppressing later independent turns after the same user transcript.
+        cancelledDelegationPrompts?.ExceptWith(snapshot.Messages
+            .Where(message => message.Role == "user" && message.EventType == "text")
+            .Select(message => message.MessageUid).OfType<string>());
         return finals;
     }
 

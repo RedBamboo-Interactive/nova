@@ -346,10 +346,10 @@ public sealed class MessagePipeline(
         string? delivery = null, string? idempotencyKey = null, string? displayContent = null,
         string? requestedMessageUid = null,
         CancellationToken ct = default, bool humanInitiated = true, string? cause = null,
-        string? callerSessionId = null, bool attendSession = false)
+        string? callerSessionId = null, bool attendSession = false, bool dedicatedTurn = false)
         => SendCoreAsync(discussion, userId, content, images, null, device, input,
             delivery, idempotencyKey, displayContent, persistUserMessage: true,
-            requestedMessageUid, ct, humanInitiated, cause, callerSessionId, attendSession);
+            requestedMessageUid, ct, humanInitiated, cause, callerSessionId, attendSession, dedicatedTurn);
 
     /// <summary>
     /// Starts a real discussion turn while keeping its bootstrap instruction out of
@@ -400,7 +400,7 @@ public sealed class MessagePipeline(
         ResolvedDevice device, string input, string? delivery, string? idempotencyKey,
         string? displayContent, bool persistUserMessage, string? requestedMessageUid,
         CancellationToken ct = default, bool humanInitiated = true, string? cause = null,
-        string? callerSessionId = null, bool attendSession = false)
+        string? callerSessionId = null, bool attendSession = false, bool dedicatedTurn = false)
     {
         // Endpoint checks provide the immediate 409, while this authoritative
         // re-read protects every internal caller that sends by explicit record.
@@ -622,6 +622,11 @@ public sealed class MessagePipeline(
         var enrichedContent = contextBlock + priorBlock + content;
 
         string? messageUid = null;
+        var requestMetadata = new JsonObject
+        {
+            ["app"] = "nova", ["discussionId"] = discussion.Id, ["internalMessage"] = !persistUserMessage
+        };
+        if (dedicatedTurn) requestMetadata["dedicatedTurn"] = true;
         object requestBody;
         if (inputParts is { Length: > 0 })
         {
@@ -650,7 +655,7 @@ public sealed class MessagePipeline(
                 delivery,
                 displayContent = displayContent ?? content,
                 messageUid = requestedMessageUid,
-                metadata = new { app = "nova", discussionId = discussion.Id, internalMessage = !persistUserMessage },
+                metadata = requestMetadata,
             };
         }
         else
@@ -662,7 +667,7 @@ public sealed class MessagePipeline(
                 delivery,
                 displayContent = displayContent ?? content,
                 messageUid = requestedMessageUid,
-                metadata = new { app = "nova", discussionId = discussion.Id, internalMessage = !persistUserMessage },
+                metadata = requestMetadata,
             };
         }
 

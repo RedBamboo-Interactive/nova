@@ -473,6 +473,12 @@ public sealed class RedComputeClient(IComputeGateway gateway)
             $"/voice-session/sessions/{Uri.EscapeDataString(voiceSessionId)}/updates",
             body, provenance, ct);
 
+    internal Task<ProxyResult> InterruptSessionInputAsync(string sessionId, string queueItemId, string messageUid,
+        ComputeProvenance provenance, CancellationToken ct)
+        => SendProxyAsync(HttpMethod.Post,
+            $"/ai-session/sessions/{Uri.EscapeDataString(sessionId)}/input-queue/{Uri.EscapeDataString(queueItemId)}/interrupt?messageUid={Uri.EscapeDataString(messageUid)}",
+            null, provenance, ct);
+
     public async Task<ProxyResult> CloseVoiceSessionAsync(string voiceSessionId,
         ComputeProvenance provenance, CancellationToken ct = default)
         => await SendProxyAsync(HttpMethod.Post,

@@ -122,6 +122,24 @@ public sealed class VoiceBackendForwarderTests
     }
 
     [Fact]
+    public async Task Cancelled_delegation_suppresses_its_late_answer_but_keeps_the_next_watcher_update()
+    {
+        var (forwarder, sent) = Open(Snapshot("Idle"));
+        const string prompt = $"voice:{Voice}:interrupted:user";
+        var user = User(1, prompt, "Interrupted question");
+        var late = Assistant(2, "late", "Late reply");
+        forwarder.DelegationStarted(Voice, [prompt]);
+        forwarder.DelegationFinished(Voice, [prompt], [], cancelled: true);
+
+        await forwarder.OnSettledAsync(Discussion, AiSession, Snapshot("Idle", user, late));
+        Assert.Empty(sent);
+
+        await forwarder.OnSettledAsync(Discussion, AiSession,
+            Snapshot("Idle", user, late, Assistant(3, "watcher", "Independent update")));
+        Assert.Equal("assistant:watcher", Assert.Single(sent).UpdateId);
+    }
+
+    [Fact]
     public async Task Several_finals_speak_the_newest_and_send_the_rest_as_context()
     {
         var (forwarder, sent) = Open(Snapshot("Idle"));

@@ -31,8 +31,10 @@ public sealed class VoiceSessionService(
         public required string Model { get; init; }
         public required string Voice { get; init; }
         public required DateTimeOffset StartedAt { get; init; }
+        public bool SupportsDelegationCancellation { get; init; }
         public ConcurrentDictionary<string, PendingUtterance> DelegatedUtterances { get; } = new();
         public ConcurrentDictionary<string, byte> StartedDelegations { get; } = new();
+        public ConcurrentDictionary<string, CancellationTokenSource> RunningDelegations { get; } = new();
         public SemaphoreSlim LifecycleGate { get; } = new(1, 1);
         public SemaphoreSlim CausalGate { get; } = new(1, 1);
         public SemaphoreSlim DelegationAdmissionGate { get; } = new(1, 1);
@@ -123,6 +125,8 @@ public sealed class VoiceSessionService(
                             DiscussionId = discussion.Id,
                             AiSessionId = sessionId,
                             Provider = String(document.RootElement, "provider") ?? voiceBinding?.ProviderSlug ?? "voice-session",
+                            SupportsDelegationCancellation = document.RootElement.TryGetProperty(
+                                "supportsDelegationCancellation", out var cancellation) && cancellation.ValueKind == JsonValueKind.True,
                             Model = String(document.RootElement, "model") ?? "unknown",
                             Voice = String(document.RootElement, "voice") ?? voiceBinding?.ProviderVoiceId ?? "default",
                             StartedAt = DateTimeOffset.UtcNow,
@@ -248,6 +252,18 @@ public sealed class VoiceSessionService(
             return await PersistCasualTurnAsync(binding, role, content, messageUid, eventId, ct);
         }
 
+        if (type == "voice.delegation.cancelled")
+        {
+            var delegationId = String(data, "delegationId");
+            if (delegationId is null) return false;
+            if (binding.RunningDelegations.TryGetValue(delegationId, out var stop))
+            {
+                try { stop.Cancel(); }
+                catch (ObjectDisposedException) { }
+            }
+            return true;
+        }
+
         if (type == "voice.delegation.created")
         {
             var delegationId = String(data, "delegationId");
@@ -262,7 +278,9 @@ public sealed class VoiceSessionService(
                 binding.StartedDelegations.TryRemove(delegationId, out _);
                 return false;
             }
-            _ = RunDelegationAsync(binding, delegationId, utterance);
+            var stop = new CancellationTokenSource();
+            binding.RunningDelegations[delegationId] = stop;
+            _ = RunDelegationAsync(binding, delegationId, utterance, stop);
             return true;
         }
 
@@ -360,24 +378,26 @@ public sealed class VoiceSessionService(
     }
 
     private async Task RunDelegationAsync(Binding binding, string delegationId,
-        PendingUtterance utterance)
+        PendingUtterance utterance, CancellationTokenSource stop)
     {
         // The backend turn answering this prompt is spoken through the delegation update;
         // the backend-update forwarder must neither speak it first nor speak it again.
         var prompts = new List<string?> { utterance.MessageUid };
         IReadOnlyList<string> answered = [];
+        DiscussionRead? discussion = null;
+        SendMessageOutcome? outcome = null;
+        var ct = stop.Token;
         backendForwarder.DelegationStarted(binding.VoiceSessionId, prompts);
         try
         {
-            var discussion = await store.GetAsync(binding.DiscussionId);
-            if (discussion is null) return;
-            SendMessageOutcome outcome;
-            await binding.DelegationAdmissionGate.WaitAsync();
+            discussion = await store.GetAsync(binding.DiscussionId, ct);
+            if (discussion is null || discussion.SessionId != binding.AiSessionId) return;
+            await binding.DelegationAdmissionGate.WaitAsync(ct);
             try
             {
                 IReadOnlyList<VoiceCausalTurn> causalTurns;
                 long causalCutoff;
-                await binding.CausalGate.WaitAsync();
+                await binding.CausalGate.WaitAsync(ct);
                 try
                 {
                     causalTurns = binding.CausalTurns.ToList();
@@ -386,13 +406,15 @@ public sealed class VoiceSessionService(
                 finally { binding.CausalGate.Release(); }
 
                 var backendContent = BuildDelegatedVoiceContent(utterance.Content, causalTurns);
+                ct.ThrowIfCancellationRequested();
+                // Preserve the exact queue receipt even when barge-in arrives during admission.
                 outcome = await pipeline.SendAsync(discussion, discussion.OwnerId, backendContent,
                     images: null,
                     new ResolvedDevice { Name = "GPT-Live", Type = "voice", Platform = "WebRTC" },
                     input: "voice", delivery: null,
                     idempotencyKey: $"voice-delegation:{binding.VoiceSessionId}:{delegationId}",
                     displayContent: utterance.Content, requestedMessageUid: utterance.MessageUid,
-                    ct: CancellationToken.None);
+                    ct: CancellationToken.None, dedicatedTurn: binding.SupportsDelegationCancellation);
 
                 if (outcome.Success && causalCutoff > 0)
                 {
@@ -415,11 +437,12 @@ public sealed class VoiceSessionService(
                 prompts.Add(admittedUid);
                 backendForwarder.DelegationStarted(binding.VoiceSessionId, [admittedUid]);
             }
+            ct.ThrowIfCancellationRequested();
             if (!outcome.Success)
             {
                 await SendDelegationUpdateAsync(binding, discussion, delegationId,
                     "failed", $"I couldn't hand that to Nova: {outcome.ErrorMessage ?? "the request was not accepted"}",
-                    $"failed:{binding.VoiceSessionId}:{delegationId}", CancellationToken.None);
+                    $"failed:{binding.VoiceSessionId}:{delegationId}", ct);
                 return;
             }
 
@@ -434,28 +457,55 @@ public sealed class VoiceSessionService(
             if (outcome.Disposition != "delivered")
                 await SendDelegationUpdateAsync(binding, discussion, delegationId, "thinking",
                     "Nova has the request and will handle it after the current turn. No action has been claimed complete.",
-                    $"queued:{binding.VoiceSessionId}:{delegationId}", CancellationToken.None);
+                    $"queued:{binding.VoiceSessionId}:{delegationId}", ct);
 
             var result = await WaitForAssistantResultAsync(binding.AiSessionId,
-                outcome.MessageUid ?? utterance.MessageUid, TimeSpan.FromMinutes(10), CancellationToken.None);
+                outcome.MessageUid ?? utterance.MessageUid, TimeSpan.FromMinutes(10), ct);
             if (result is null)
             {
                 await SendDelegationUpdateAsync(binding, discussion, delegationId, "failed",
                     "Nova's backend did not produce a verified answer before the voice wait expired. The chat remains authoritative.",
-                    $"timeout:{binding.VoiceSessionId}:{delegationId}", CancellationToken.None);
+                    $"timeout:{binding.VoiceSessionId}:{delegationId}", ct);
                 return;
             }
             answered = result.MessageUids;
             await SendDelegationUpdateAsync(binding, discussion, delegationId, "commentary", result.Content,
-                $"result:{binding.VoiceSessionId}:{delegationId}", CancellationToken.None);
+                $"result:{binding.VoiceSessionId}:{delegationId}", ct);
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
         catch (Exception ex)
         {
             logger.LogError(ex, "Voice delegation {DelegationId} failed for {VoiceSessionId}", delegationId, binding.VoiceSessionId);
         }
         finally
         {
-            backendForwarder.DelegationFinished(binding.VoiceSessionId, prompts, answered);
+            binding.RunningDelegations.TryRemove(delegationId, out _);
+            var cancelled = ct.IsCancellationRequested;
+            backendForwarder.DelegationFinished(binding.VoiceSessionId, prompts, answered, cancelled);
+            stop.Dispose();
+            if (cancelled && discussion is not null && outcome is { Success: true, QueueItemId: { } itemId }
+                && outcome.SessionId == binding.AiSessionId)
+                await InterruptVoiceInputAsync(binding, discussion, itemId, utterance.MessageUid);
+        }
+    }
+
+    private async Task InterruptVoiceInputAsync(Binding binding, DiscussionRead discussion,
+        string itemId, string messageUid)
+    {
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            var provenance = await CreateProvenanceAsync(discussion,
+                "/api/apps/nova/callbacks/voice-session/interrupt-input", timeout.Token);
+            if (provenance is null) return;
+            var result = await redCompute.InterruptSessionInputAsync(
+                binding.AiSessionId, itemId, messageUid, provenance, timeout.Token);
+            if (result.StatusCode is < 200 or >= 300)
+                logger.LogWarning("Voice input {ItemId} could not be interrupted (HTTP {Status})", itemId, result.StatusCode);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Voice input {ItemId} could not be interrupted", itemId);
         }
     }
 
