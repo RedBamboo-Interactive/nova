@@ -35,6 +35,10 @@ const delegating: DiscussionDelegationActivity = {
   ongoingCount: 1, available: true, unknownCount: 0, linkedSessionIds: ["c1"],
   sessions: [{ sessionId: "c1", title: "Fix", repositoryId: null, repository: null, status: "running", available: true }],
 }
+const failedDelegation: DiscussionDelegationActivity = {
+  ongoingCount: 1, available: true, unknownCount: 0, linkedSessionIds: ["c3"],
+  sessions: [{ sessionId: "c3", title: "Fix", repositoryId: null, repository: null, status: "failed", available: true, errorCode: "deployment_target_failed" }],
+}
 const unknownOnly: DiscussionDelegationActivity = { ongoingCount: 0, available: true, unknownCount: 1, linkedSessionIds: ["c2"], sessions: [] }
 const task = [{ taskId: "t1", kind: "shell", status: "running" }] as unknown as DiscussionStateInput["backgroundTasks"]
 const finishedTask = [{ taskId: "t2", kind: "shell", status: "completed" }] as unknown as DiscussionStateInput["backgroundTasks"]
@@ -71,6 +75,9 @@ const table: Row[] = [
     { discussion: discussion(ongoing), summaryView: view("waiting"), agentHasHeartbeat: true }, "magenta", "orchestrated", "Waiting on delegated work"],
   ["in_progress, Orchestrated but no Heartbeat to drive it", { discussion: discussion(ongoing), summaryView: view("in_progress"), agentHasHeartbeat: false }, "teal", "needs_you", "Paused · Sandbox launch"],
   ["waiting on a discussion nothing resolved for the reader", { discussion: discussion(), summaryView: view("waiting", null, { summary: { ...view("waiting").summary!, text: { ...view("waiting").summary!.text, waitingOn: "discussion:other" } } }) }, "magenta", "waiting_on", "Waiting on another discussion"],
+  ["the last turn ended in an error", { discussion: discussion({ lastTurnError: { reason: "Provider returned 529", at: BASIS } }) }, "red", "turn_failed", "Turn failed · Provider returned 529"],
+  ["a failed delegated session", { discussion: discussion(), delegations: failedDelegation }, "red", "delegation_failed", "Delegated work failed · Fix: deployment target failed"],
+  ["its node is offline", { discussion: discussion(), offlineNode: { name: "Studio PC" } }, "grey", "offline", "Offline · Studio PC is unreachable; messages wait in the queue"],
   ["in_progress, with only unknown delegations", { discussion: discussion(), summaryView: view("in_progress"), delegations: unknownOnly }, "teal", "needs_you", "Paused · Sandbox launch"],
 
   // ── gold: doing stuff, animated ──
@@ -119,7 +126,7 @@ const table: Row[] = [
 for (const [name, input, colour, kind, words] of table) {
   test(`discussionState: ${name} → ${colour}`, () => {
     const { heading, icon } = STATE_PRESENTATION[kind]
-    const { action: _action, ...state } = discussionState(input)
+    const { action: _action, priority: _priority, ...state } = discussionState(input)
     assert.deepEqual(state, {
       kind, colour, moving: colour === "gold" || colour === "magenta", mark: kind === "done" ? "check" : "square", icon, words,
       label: words === heading || words.startsWith(`${heading} · `) ? words : `${heading}: ${words}`,
@@ -130,6 +137,9 @@ for (const [name, input, colour, kind, words] of table) {
 test("the presentation table covers every state, with the product's own glyphs, and a row only where there is something to say", () => {
   assert.deepEqual(STATE_PRESENTATION, {
     needs_you: { heading: "Needs you", icon: "ph-bold ph-hand-palm", row: true },
+    turn_failed: { heading: "Turn failed", icon: "ph-bold ph-warning-circle", row: true },
+    delegation_failed: { heading: "Delegated work failed", icon: "ph-bold ph-warning-circle", row: true },
+    offline: { heading: "Offline", icon: "ph-bold ph-plugs", row: true },
     working: { heading: "Working", icon: null, row: false },
     orchestrated: { heading: "Orchestrated", icon: "ph-bold ph-heartbeat", row: true },
     delegated: { heading: "Delegated work", icon: "ph-bold ph-code", row: true },
@@ -179,7 +189,7 @@ test("gold and magenta move, as neither is idling; teal, muted and grey are stil
 })
 
 test("every colour is reachable from the table", () => {
-  assert.deepEqual(new Set(table.map(row => row.at(2))), new Set(["teal", "gold", "magenta", "muted", "grey"]))
+  assert.deepEqual(new Set(table.map(row => row.at(2))), new Set(["red", "teal", "gold", "magenta", "muted", "grey"]))
 })
 
 test("priority is teal > gold > magenta > muted > grey, one signal added at a time", () => {
@@ -225,6 +235,7 @@ test("the resolver reads each source by discussion id", () => {
 
 test("the colours: the design system's activity tokens, the same the square always used; nothing ad hoc", () => {
   assert.deepEqual(STATE_COLOURS, {
+    red: "var(--color-accent-red)",
     teal: "var(--color-accent-teal)",
     gold: "var(--color-accent-gold)",
     magenta: "var(--color-accent-magenta, rgb(236 72 153))",
@@ -308,4 +319,85 @@ test("a driven discussion keeps its own colour over a stalled summary: no button
   const stalled = withText(view("in_progress"), { action: SEND })
   for (const input of [{ delegations: delegating }, { backgroundTasks: task }] as const)
     assert.equal(discussionState({ discussion: discussion(), summaryView: stalled, ...input }).action, null)
+})
+
+
+// ── genuine errors (red, its only use), offline, and what outranks what ──
+
+test("an error is red with a retry button naming the request; a delegated failure opens the failed session", () => {
+  const turn = discussionState({ discussion: discussion({ lastTurnError: { reason: "Provider returned 529", kind: "other", at: BASIS } }) })
+  assert.deepEqual([turn.kind, turn.colour, turn.moving, turn.mark, turn.action, turn.label],
+    ["turn_failed", "red", false, "square", { kind: "retry", label: "Retry the last request" }, "Turn failed · Provider returned 529"])
+  const delegated = discussionState({ discussion: discussion(), delegations: failedDelegation })
+  assert.deepEqual(delegated.action, { kind: "open_session", sessionId: "c3", label: "Open the failed session" })
+})
+
+test("an error describes the discussion only until a new turn or message", () => {
+  const error = { reason: "Provider returned 529", at: BASIS }
+  const running = discussionState({ discussion: discussion({ status: "thinking", lastTurnError: error }) })
+  assert.equal(running.colour, "gold")
+  // A message sent after the failed turn ended is a new attempt.
+  const written = discussionState({ discussion: discussion({ lastActivity: "2026-11-28T09:05:00.000Z", lastTurnError: error }) })
+  assert.equal(written.colour, "grey")
+  assert.equal(discussionState({ discussion: discussion({ lastTurnError: null }) }).colour, "grey")
+  assert.equal(discussionState({ discussion: discussion({ lastTurnError: { reason: "x", at: "not a date" } }) }).colour, "grey")
+})
+
+test("red is used by errors alone: nothing else is ever red", () => {
+  for (const [, input] of table) {
+    const state = discussionState(input)
+    assert.equal(state.colour === "red", state.kind === "turn_failed" || state.kind === "delegation_failed", state.label)
+  }
+})
+
+test("red outranks everything except an open question; an offline node outranks the rest but not red or a question", () => {
+  const error = { reason: "Provider returned 529", at: BASIS }
+  const loaded = { delegations: delegating, backgroundTasks: task, agentHasHeartbeat: true, summaryView: view("needs_you", "Approve it") }
+  assert.equal(discussionState({ discussion: discussion({ lastTurnError: error, ...ongoing }), ...loaded }).kind, "turn_failed")
+  assert.equal(discussionState({ discussion: discussion({ lastTurnError: error }), awaitingAnswer: "question" }).words, "Answer the question")
+  assert.equal(discussionState({ discussion: discussion(), delegations: failedDelegation, awaitingAnswer: "permission" }).kind, "needs_you")
+  assert.equal(discussionState({ discussion: discussion({ lastTurnError: error }), offlineNode: { name: "N" } }).kind, "turn_failed")
+  assert.equal(discussionState({ discussion: discussion(), delegations: failedDelegation, offlineNode: { name: "N" } }).kind, "delegation_failed")
+  assert.equal(discussionState({ discussion: discussion(), offlineNode: { name: "N" }, awaitingAnswer: true }).kind, "needs_you")
+  for (const extra of [
+    { discussion: discussion({ status: "thinking" }) }, { discussion: discussion(), delegations: delegating },
+    { discussion: discussion(ongoing), agentHasHeartbeat: true }, { discussion: discussion(), summaryView: view("complete") },
+    { discussion: discussion(), summaryView: view("in_progress") },
+  ] satisfies DiscussionStateInput[])
+    assert.deepEqual(discussionState({ ...extra, offlineNode: { name: "N" } }).kind, "offline", JSON.stringify(Object.keys(extra)))
+  const offline = discussionState({ discussion: discussion(), offlineNode: { name: "Studio PC" }, summaryView: view("complete") })
+  assert.deepEqual([offline.colour, offline.moving, offline.action, offline.icon], ["grey", false, null, "ph-bold ph-plugs"])
+})
+
+test("a collapsed group's strongest state: question, red, offline, your turn, gold, magenta, done, grey", () => {
+  const question = discussionState({ discussion: discussion(), awaitingAnswer: "question" })
+  const red = discussionState({ discussion: discussion({ lastTurnError: { reason: "x", at: BASIS } }) })
+  const offline = discussionState({ discussion: discussion(), offlineNode: { name: "N" } })
+  const teal = discussionState({ discussion: discussion(), summaryView: view("needs_you", "Approve it") })
+  const gold = discussionState({ discussion: discussion({ status: "thinking" }) })
+  const magenta = discussionState({ discussion: discussion(), delegations: delegating })
+  const done = discussionState({ discussion: discussion(), summaryView: view("complete") })
+  const grey = discussionState({ discussion: discussion({ status: "stopped" }) })
+  const order = [question, red, offline, teal, gold, magenta, done, grey]
+  for (let i = 0; i < order.length - 1; i++) {
+    assert.ok(order[i].priority > order[i + 1].priority, `${order[i].kind} > ${order[i + 1].kind}`)
+    assert.equal(strongestState([...order].reverse().slice(0, order.length - i))?.kind, order[i].kind)
+  }
+  assert.equal(strongestState([grey, red, gold])?.colour, "red")
+  assert.equal(strongestState([red, question])?.words, "Answer the question")
+})
+
+test("closed is grey and says Closed, whatever else is wrong with it", () => {
+  for (const status of ["archived", "archiving"] as const) {
+    const closed = discussionState({ discussion: discussion({ status, lastTurnError: { reason: "x", at: BASIS } }), delegations: failedDelegation, offlineNode: { name: "N" }, awaitingAnswer: true })
+    assert.deepEqual([closed.kind, closed.colour, closed.words, closed.label, closed.action, closed.moving], ["closed", "grey", "Closed", "Closed", null, false])
+  }
+  assert.deepEqual(STATE_PRESENTATION.closed, { heading: "Closed", icon: null, row: false })
+})
+
+test("the resolver hands each discussion its own offline node, by session", () => {
+  const stateOf = discussionStateResolver({ offlineSessionNodes: new Map([["s-a", { name: "Studio PC" }]]) })
+  assert.equal(stateOf(discussion({ id: "a" })).kind, "offline")
+  assert.equal(stateOf(discussion({ id: "b", sessionId: "s-b" })).kind, "idle")
+  assert.equal(stateOf(discussion({ id: "c", sessionId: null })).kind, "idle")
 })

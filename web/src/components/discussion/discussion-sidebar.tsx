@@ -125,8 +125,8 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
   const titleOf = useMemo(() => createDiscussionTitleResolver(discussions), [discussions])
   // Every row, chat or LIVE, and every collapsed group reads its state here and nowhere else.
   const stateOf = useMemo(() => discussionStateResolver({ delegationActivity, backgroundTasks, awaitingAnswer, summaryViews, heartbeatAgents,
-    titleOf: discussionTitleLookup(discussions) }),
-  [delegationActivity, backgroundTasks, awaitingAnswer, summaryViews, heartbeatAgents, discussions])
+    titleOf: discussionTitleLookup(discussions), offlineSessionNodes }),
+  [delegationActivity, backgroundTasks, awaitingAnswer, summaryViews, heartbeatAgents, discussions, offlineSessionNodes])
   const sections = useMemo(() => discussionSections(chat, grouping, groupSort), [chat, grouping, groupSort])
   const groupNames = useMemo(() => sections.flatMap(section => section.name === null ? [] : [section.name]), [sections])
   const draggedGroup = useRef<string | null>(null)
@@ -307,6 +307,8 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
   const renderArchivedItem = useCallback((discussion: DiscussionInfo) => {
     const item = discussion as ArchiveDiscussionItem
     const agent = showAvatars ? getAgent?.(discussion.agentId) : undefined
+    // The archive list is the one place Closed is seen: the same grey square the open list uses, from the same state.
+    const state = stateOf(discussion)
     return (
       <div
         data-discussion-id={discussion.id}
@@ -318,13 +320,18 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
           selected={discussion.id === activeDiscussionId}
           onClick={() => onSelect(discussion.id)}
           icon={agent ? (
-            <img
-              src={agent.avatarUrl}
-              alt={agent.name}
-              className="h-full w-full rounded-lg object-cover opacity-70"
-              onError={(event) => { event.currentTarget.style.display = "none" }}
-            />
-          ) : <i aria-hidden="true" className="ph-bold ph-archive text-text-muted" />}
+            <div className="relative flex h-full w-full items-center justify-center">
+              <img
+                src={agent.avatarUrl}
+                alt={agent.name}
+                className="h-full w-full rounded-lg object-cover opacity-70"
+                onError={(event) => { event.currentTarget.style.display = "none" }}
+              />
+              <div className="absolute -bottom-1 right-0 origin-bottom-right scale-75">
+                <DiscussionStateSquare state={state} />
+              </div>
+            </div>
+          ) : <DiscussionStateSquare state={state} />}
           title={
             <>
               {discussion.type === "live" && <i className="ph-bold ph-broadcast mr-1.5 text-[10px] text-status-live" />}
@@ -338,7 +345,7 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
         />
       </div>
     )
-  }, [activeDiscussionId, getAgent, showAvatars, onSelect, titleOf])
+  }, [activeDiscussionId, getAgent, showAvatars, onSelect, titleOf, stateOf])
 
   if (archiveMode) {
     return (

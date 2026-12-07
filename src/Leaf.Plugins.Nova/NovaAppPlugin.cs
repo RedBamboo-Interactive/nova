@@ -194,7 +194,8 @@ public sealed class NovaAppPlugin : ILeafPlugin
             sp.GetRequiredService<RedComputeClient>(),
             sp.GetRequiredService<EventInjector>(),
             sp.GetRequiredService<LiveEvents>(),
-            sp.GetRequiredService<ILogger<TransientTurnRecovery>>()));
+            sp.GetRequiredService<ILogger<TransientTurnRecovery>>(),
+            sp.GetRequiredKeyedService<IPluginEvents>(PluginId)));
         services.AddSingleton(sp => new ExtensionContributions(
             sp.GetRequiredKeyedService<IPluginExtensions>(PluginId),
             sp.GetRequiredService<LiveEvents>()));

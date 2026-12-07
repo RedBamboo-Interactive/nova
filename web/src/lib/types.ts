@@ -84,6 +84,11 @@ export interface DiscussionInfo {
     settledBy?: string | null
     settledAt?: string | null
   } | null
+  /**
+   * Set when its last turn ended in an error (a provider error, a crash; never a person's Stop): a short reason and when
+   * it ended. The server clears it once a later turn did not fail. Absent on an older server.
+   */
+  lastTurnError?: { reason: string; kind?: string | null; at: string } | null
   /** Worktrees this discussion works in, newest last. */
   worktrees?: WorktreeAttachment[]
   /** Skills attached to this discussion only, beside the Agent's defaults, newest last. */

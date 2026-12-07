@@ -136,6 +136,44 @@ public sealed class TransientTurnRecoveryTests
         Assert.Equal(2, port.Wakes.Count);
     }
 
+    // ---- The stored last-turn error: the row's red "Turn failed" ----
+
+    [Fact]
+    public async Task The_pass_stores_a_failed_turn_once_and_clears_it_when_a_later_turn_did_not_fail()
+    {
+        var now = FailedAt + TransientTurnRecoveryPolicy.Delays[0];
+        var broken = Discussion(id: "broken", sessionId: "s-broken");
+        var healed = Discussion(id: "healed", sessionId: "s-healed") with { LastTurnError = new("t0", "old", null, FailedAt) };
+        var stopped = Discussion(id: "stopped", sessionId: "s-stopped") with { LastTurnError = new("t0", "old", null, FailedAt) };
+        var same = Discussion(id: "same", sessionId: "s-same") with { LastTurnError = new("t5", Enotfound, null, FailedAt) };
+        var quiet = Discussion(id: "quiet", sessionId: "s-quiet");
+        var port = new FakePort([broken, healed, stopped, same, quiet]);
+        port.Probes["s-broken"] = Probe(turnId: "t1", transient: false);
+        port.Probes["s-healed"] = Probe(outcome: "completed", transient: false, turnId: "t1");
+        port.Probes["s-stopped"] = Probe(outcome: "interrupted", transient: false, turnId: "t1"); // a person's Stop
+        port.Probes["s-same"] = Probe(turnId: "t5", transient: false);                            // already stored
+        port.Probes["s-quiet"] = Probe(outcome: "completed", transient: false, turnId: "t1");     // nothing stored, nothing to clear
+        await new TransientTurnRecovery(port, NullLogger.Instance, () => now).RunOnceAsync(default);
+        Assert.Equal([("broken", "t1", "failed"), ("healed", "t1", "completed"), ("stopped", "t1", "interrupted")],
+            port.Recorded.OrderBy(r => r.DiscussionId).ToArray());
+    }
+
+    [Fact]
+    public void The_stored_error_is_a_short_single_line_reason_that_round_trips()
+    {
+        var at = FailedAt;
+        var error = LastTurnError.From("t1", "  Can't reach the\nAPI server\t(ENOTFOUND)  " + new string('x', 400), "transient", at);
+        Assert.StartsWith("Can't reach the API server (ENOTFOUND)", error.Reason);
+        Assert.Equal(LastTurnError.ReasonMax, error.Reason.Length);
+        Assert.DoesNotContain(error.Reason, char.IsControl);
+        Assert.Equal("The turn ended in an error", LastTurnError.From("t2", null, " ", at).Reason);
+        Assert.Null(LastTurnError.From("t2", null, " ", at).Kind);
+        var data = new JsonObject { [LastTurnError.DataKey] = error.ToJson() };
+        Assert.Equal(error, LastTurnError.Read(data));
+        Assert.Null(LastTurnError.Read(new JsonObject()));
+        Assert.Null(LastTurnError.Read(new JsonObject { [LastTurnError.DataKey] = new JsonObject { ["turnId"] = "t", ["reason"] = "", ["at"] = at.ToString("O") } }));
+    }
+
     // ---- Provider limits (2026-11-15: "You've hit your Fable limit") ----
 
     [Fact]
@@ -241,6 +279,14 @@ public sealed class TransientTurnRecoveryTests
                     ["state"] = decision.Verdict == Verdict.Wake ? "woken" : "exhausted",
                 };
             return Task.FromResult<TransientTurnRecoveryPolicy.Decision?>(decision);
+        }
+
+        public List<(string DiscussionId, string TurnId, string Outcome)> Recorded { get; } = [];
+
+        public Task<bool> RecordTurnOutcomeAsync(DiscussionRead discussion, LastTurn probe, CancellationToken ct)
+        {
+            Recorded.Add((discussion.Id, probe.TurnId!, probe.Outcome!));
+            return Task.FromResult(true);
         }
 
         public Task<bool> WakeAsync(DiscussionRead discussion, string content, JsonElement metadata, string key, CancellationToken ct)

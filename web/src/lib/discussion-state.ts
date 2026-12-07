@@ -8,14 +8,15 @@ import { delegationActivityLabel } from "./delegation-activity.ts"
 
 /**
  * The one answer a discussion row gives to "whose turn is it?", strongest first:
- * teal, yours (it needs you, or a prepared step waits for you to launch it); gold, it is doing something now;
- * magenta, it moves elsewhere (delegated work, an orchestration, another discussion it waits on); muted, done
- * (a check, not a square); grey, resting. Gold and magenta animate, as neither is idling.
+ * red, something actually broke (the only use of red: never "needs you"); teal, yours (it needs you, or a prepared
+ * step waits for you to launch it); gold, it is doing something now; magenta, it moves elsewhere (delegated work, an
+ * orchestration, another discussion it waits on); muted, done (a check, not a square); grey, resting, closed or its
+ * node offline. Gold and magenta animate, as neither is idling.
  */
-export type DiscussionColour = "teal" | "gold" | "magenta" | "muted" | "grey"
+export type DiscussionColour = "red" | "teal" | "gold" | "magenta" | "muted" | "grey"
 
 /** What a discussion's state is, before how it looks. */
-export type DiscussionStateKind = "needs_you" | "working" | "orchestrated" | "delegated" | "waiting_on" | "done" | "idle" | "sleeping" | "closed"
+export type DiscussionStateKind = "needs_you" | "turn_failed" | "delegation_failed" | "offline" | "working" | "orchestrated" | "delegated" | "waiting_on" | "done" | "idle" | "sleeping" | "closed"
 
 export interface StatePresentation {
   /** What the state is called: the tooltip's lead and the Status dialog's title. */
@@ -24,7 +25,8 @@ export interface StatePresentation {
   icon: string | null
   /**
    * Whether the open discussion's activity row shows it. Working is the session's own row ("Thinking…"); idle,
-   * sleeping and closed have nothing to say, so no row: the list square still shows grey at a glance.
+   * sleeping and closed have nothing to say, so no row: the list square still shows grey at a glance. Closed is
+   * only ever seen in the archive list, as an archived discussion is not open.
    */
   row: boolean
 }
@@ -35,6 +37,9 @@ export interface StatePresentation {
  */
 export const STATE_PRESENTATION: Record<DiscussionStateKind, StatePresentation> = {
   needs_you: { heading: "Needs you", icon: "ph-bold ph-hand-palm", row: true },
+  turn_failed: { heading: "Turn failed", icon: "ph-bold ph-warning-circle", row: true },
+  delegation_failed: { heading: "Delegated work failed", icon: "ph-bold ph-warning-circle", row: true },
+  offline: { heading: "Offline", icon: "ph-bold ph-plugs", row: true },
   working: { heading: "Working", icon: null, row: false },
   orchestrated: { heading: "Orchestrated", icon: BEHAVIOUR_ICONS.orchestrated, row: true },
   delegated: { heading: "Delegated work", icon: BUILTIN_EVENTS.delegation!.icon ?? null, row: true },
@@ -53,6 +58,9 @@ export const STATE_PRESENTATION: Record<DiscussionStateKind, StatePresentation> 
 export type StateAction =
   | { kind: "answer"; label: string }
   | { kind: "open_discussion"; label: string; discussionId: string }
+  | { kind: "open_session"; label: string; sessionId: string }
+  /** Resends the last message the person sent into this discussion; the label names that request. */
+  | { kind: "retry"; label: string }
   | { kind: "send"; label: string; message: string }
   | { kind: "wrap_up"; label: string; message: string }
 
@@ -64,6 +72,11 @@ export interface DiscussionState {
    * even while its session rests between steps). Teal, muted and grey stay still.
    */
   moving: boolean
+  /**
+   * How strongly it claims the row, for a collapsed group: a pending question, then an error (red), then an offline
+   * node, then your turn (teal), gold, magenta, done, and grey last.
+   */
+  priority: number
   /** Done is a check glyph, every other state a square. */
   mark: "square" | "check"
   /** The row's one button; null when there is nothing to launch (the words alone then say what is going on). */
@@ -95,6 +108,8 @@ export interface DiscussionStateInput {
   agentHasHeartbeat?: boolean
   /** Names the discussion an orchestration waits on. */
   titleOf?: DiscussionTitleLookup
+  /** Set while the node its session lives on is offline (@redbamboo/chat's useOfflineSessionNodes). */
+  offlineNode?: { name: string } | null
 }
 
 // Older hosts have no accent-magenta token: fall back to the established delegation event colour.
@@ -105,6 +120,7 @@ const DELEGATION_MAGENTA = `var(--color-accent-magenta, ${BUILTIN_EVENTS.delegat
  * Gold is the theme's working colour; magenta is the chat activity row's delegation colour.
  */
 export const STATE_COLOURS: Record<DiscussionColour, string> = {
+  red: "var(--color-accent-red)",
   teal: "var(--color-accent-teal)",
   gold: "var(--color-accent-gold)",
   magenta: DELEGATION_MAGENTA,
@@ -112,7 +128,9 @@ export const STATE_COLOURS: Record<DiscussionColour, string> = {
   grey: "var(--color-text-disabled)",
 }
 
-const RANK: Record<DiscussionColour, number> = { teal: 4, gold: 3, magenta: 2, muted: 1, grey: 0 }
+const PRIORITY: Record<DiscussionColour, number> = { red: 50, teal: 35, gold: 30, magenta: 20, muted: 10, grey: 0 }
+const QUESTION_PRIORITY = 60
+const OFFLINE_PRIORITY = 40
 
 function runningTasks(tasks: readonly BackgroundTaskInfo[] | undefined) {
   return tasks?.filter(task => !task.status || task.status === "running") ?? []
@@ -126,10 +144,11 @@ function plural(count: number, one: string, many: string) {
   return `${count} ${count === 1 ? one : many}`
 }
 
-function state(kind: DiscussionStateKind, colour: DiscussionColour, words: string, action: StateAction | null = null): DiscussionState {
+function state(kind: DiscussionStateKind, colour: DiscussionColour, words: string, action: StateAction | null = null,
+  priority = PRIORITY[colour]): DiscussionState {
   const { heading, icon } = STATE_PRESENTATION[kind]
   return {
-    kind, colour, moving: colour === "gold" || colour === "magenta", mark: kind === "done" ? "check" : "square", action, icon, words,
+    kind, colour, priority, moving: colour === "gold" || colour === "magenta", mark: kind === "done" ? "check" : "square", action, icon, words,
     label: words === heading || words.startsWith(`${heading} · `) ? words : `${heading}: ${words}`,
   }
 }
@@ -161,7 +180,26 @@ function decisionLine(summary: DiscussionSummary | null, titleOf?: DiscussionTit
   return summary?.text.label.trim() || "The Heartbeat keeps it moving"
 }
 
-export function discussionState({ discussion, delegations, backgroundTasks, awaitingAnswer, summaryView, agentHasHeartbeat = false, titleOf }: DiscussionStateInput): DiscussionState {
+/** The last turn's error, while it still describes the discussion: not running again, nothing written since. */
+function currentTurnError(discussion: DiscussionInfo) {
+  const error = discussion.lastTurnError
+  if (!error?.reason || discussion.status === "thinking") return null
+  const at = Date.parse(error.at)
+  // A message sent after the failed turn ended is a new attempt: the error no longer describes the discussion.
+  return Number.isNaN(at) || Date.parse(discussion.lastActivity) > at + 2000 ? null : error
+}
+
+function failedDelegation(delegations: DiscussionDelegationActivity | undefined) {
+  return delegations?.sessions.find(session => session.status === "failed") ?? null
+}
+
+function delegationReason(session: DiscussionDelegationActivity["sessions"][number]) {
+  const reason = (session.blockedReason || session.errorCode || "").replace(/_/g, " ").trim()
+  const title = session.title?.trim()
+  return [title, reason].filter(Boolean).join(": ") || "it did not finish"
+}
+
+export function discussionState({ discussion, delegations, backgroundTasks, awaitingAnswer, summaryView, agentHasHeartbeat = false, titleOf, offlineNode }: DiscussionStateInput): DiscussionState {
   if (discussion.status === "archived" || discussion.status === "archiving") return state("closed", "grey", "Closed")
 
   const summary: DiscussionSummary | null = currentDiscussionSummary(discussion, summaryView)
@@ -172,12 +210,24 @@ export function discussionState({ discussion, delegations, backgroundTasks, awai
   // No client signal says a non-open discussion has queued input, so queued input is not an input here.
   const driven = working || tasks > 0 || delegated > 0 || orchestrated
 
-  // teal: it is the person's turn.
+  // An open question or approval outranks everything: nothing moves until the person answers.
   if (awaitingAnswer) {
     const permission = awaitingAnswer === "permission"
     return state("needs_you", "teal", permission ? "Approve or deny the request" : awaitingAnswer === "question" ? "Answer the question" : "Waiting for your response",
-      { kind: "answer", label: permission ? "Go to the request" : "Go to the question" })
+      { kind: "answer", label: permission ? "Go to the request" : "Go to the question" }, QUESTION_PRIORITY)
   }
+
+  // red: something actually broke. The only use of red.
+  const turnError = currentTurnError(discussion)
+  if (turnError) return state("turn_failed", "red", `Turn failed · ${turnError.reason}`, { kind: "retry", label: "Retry the last request" })
+  const failed = failedDelegation(delegations)
+  if (failed) return state("delegation_failed", "red", `Delegated work failed · ${delegationReason(failed)}`,
+    failed.sessionId ? { kind: "open_session", sessionId: failed.sessionId, label: "Open the failed session" } : null)
+
+  // grey: its session's node is unreachable; what the person sends waits in the queue.
+  if (offlineNode) return state("offline", "grey", `Offline · ${offlineNode.name} is unreachable; messages wait in the queue`, null, OFFLINE_PRIORITY)
+
+  // teal: it is the person's turn.
   if (summary?.text.status === "needs_you") {
     const via = summaryView?.via
     return state("needs_you", "teal", actionLine(summary), via
@@ -213,7 +263,7 @@ export function discussionState({ discussion, delegations, backgroundTasks, awai
 /** The strongest of several states, for a collapsed group; null when there are none. */
 export function strongestState(states: readonly DiscussionState[]): DiscussionState | null {
   let best: DiscussionState | null = null
-  for (const state of states) if (!best || RANK[state.colour] > RANK[best.colour]) best = state
+  for (const state of states) if (!best || state.priority > best.priority) best = state
   return best
 }
 
@@ -225,6 +275,8 @@ export interface DiscussionStateSources {
   summaryViews?: Readonly<Record<string, DiscussionSummaryView | undefined>>
   heartbeatAgents?: ReadonlySet<string | null>
   titleOf?: DiscussionTitleLookup
+  /** Nodes that are offline, by the session that lives on them. */
+  offlineSessionNodes?: ReadonlyMap<string, { name: string }>
 }
 
 /** One discussion's state from a list's sources: the sidebar, its collapsed groups and the LIVE report all use it. */
@@ -237,5 +289,6 @@ export function discussionStateResolver(sources: DiscussionStateSources): (discu
     summaryView: sources.summaryViews?.[discussion.id],
     agentHasHeartbeat: sources.heartbeatAgents?.has(discussion.agentId) ?? false,
     titleOf: sources.titleOf,
+    offlineNode: discussion.sessionId ? sources.offlineSessionNodes?.get(discussion.sessionId) : undefined,
   })
 }

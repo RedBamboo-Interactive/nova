@@ -180,6 +180,28 @@ public sealed class DiscussionListingTests
         Assert.False(page.HasMore);
     }
 
+    [Fact]
+    public async Task A_failed_turn_is_stored_once_and_a_later_turn_that_did_not_fail_clears_it()
+    {
+        var entity = Discussion("turn-error", DiscussionStatus.Idle, DateTimeOffset.UtcNow, "agent-a", sessionId: "s1");
+        var store = new DiscussionStore(new ContractEntityStore(entity), new NoIoDiscussions());
+        var endedAt = DateTimeOffset.UtcNow;
+        RedComputeClient.SessionLastTurn Probe(string turn, string outcome, string? error = null)
+            => new(true, "Idle", null, turn, outcome, endedAt, error, false, "other");
+
+        Assert.False(await store.RecordTurnOutcomeAsync(entity.Id, Probe("t1", "completed")));
+        Assert.True(await store.RecordTurnOutcomeAsync(entity.Id, Probe("t2", "failed", "Provider returned 529")));
+        var failed = (await store.GetAsync("turn-error"))!.LastTurnError!;
+        Assert.Equal(("t2", "Provider returned 529", "other"), (failed.TurnId, failed.Reason, failed.Kind));
+        Assert.False(await store.RecordTurnOutcomeAsync(entity.Id, Probe("t2", "failed", "Provider returned 529")));
+        // The row projection carries it, for the client's red state.
+        Assert.Equal("Provider returned 529", JsonSerializer.SerializeToNode(
+            DiscussionStore.ToInfo((await store.GetAsync("turn-error"))!))!["lastTurnError"]!["reason"]!.GetValue<string>());
+        // A person's Stop ends the next turn as interrupted: not an error, and the old one is no longer the last turn.
+        Assert.True(await store.RecordTurnOutcomeAsync(entity.Id, Probe("t3", "interrupted")));
+        Assert.Null((await store.GetAsync("turn-error"))!.LastTurnError);
+    }
+
     private static LeafEntity Discussion(
         string id, string status, DateTimeOffset lastActivity, string? agentId,
         string type = "chat", string? title = null, string? sessionId = null)

@@ -126,6 +126,8 @@ internal interface ITransientTurnRecoveryPort
     /// or Exhausted decision before it is acted on. Null when the discussion is closed, foreign or gone.</summary>
     Task<TransientTurnRecoveryPolicy.Decision?> TryClaimAsync(DiscussionRead discussion, RedComputeClient.SessionLastTurn probe,
         DateTimeOffset now, CancellationToken ct);
+    /// <summary>Keeps the discussion's stored last-turn error true to this probe; true when it changed.</summary>
+    Task<bool> RecordTurnOutcomeAsync(DiscussionRead discussion, RedComputeClient.SessionLastTurn probe, CancellationToken ct);
     Task<bool> WakeAsync(DiscussionRead discussion, string content, JsonElement metadata, string key, CancellationToken ct);
     Task NotifyOwnerAsync(DiscussionRead discussion, string content, string key, CancellationToken ct);
     /// <summary>One LIVE line per provider-limit episode (<paramref name="episodeKey"/>), however many discussions report it.</summary>
@@ -147,8 +149,8 @@ public sealed class TransientTurnRecovery
     private readonly Func<DateTimeOffset> clock;
 
     public TransientTurnRecovery(DiscussionStore store, RedComputeClient redCompute, EventInjector injector, LiveEvents live,
-        ILogger<TransientTurnRecovery> logger)
-        : this(new Port(store, redCompute, injector, live), logger, null)
+        ILogger<TransientTurnRecovery> logger, Leaf.Sdk.Services.IPluginEvents? events = null)
+        : this(new Port(store, redCompute, injector, live, events), logger, null)
     {
     }
 
@@ -186,6 +188,11 @@ public sealed class TransientTurnRecovery
         foreach (var discussion in candidates)
         {
             var probe = await port.ProbeAsync(discussion.SessionId!, ct);
+            // The row's red "Turn failed" state reads this; a later turn that did not fail clears it.
+            if (probe.Reachable && probe.TurnId is not null && (probe.Outcome == "failed"
+                    ? discussion.LastTurnError?.TurnId != probe.TurnId
+                    : discussion.LastTurnError is { } held && held.TurnId != probe.TurnId))
+                await port.RecordTurnOutcomeAsync(discussion, probe, ct);
             if (!probe.Reachable || probe.Outcome != "failed" || probe.TurnId is null) continue;
             // A usage limit or failed sign-in is never retried (RedCompute marks it non-transient):
             // LIVE hears it once per episode, at once, instead of the thread just going quiet.
@@ -239,7 +246,7 @@ public sealed class TransientTurnRecovery
     private static DateTimeOffset Utc(DateTime value)
         => new(DateTime.SpecifyKind(value, value.Kind == DateTimeKind.Unspecified ? DateTimeKind.Utc : value.Kind).ToUniversalTime());
 
-    private sealed class Port(DiscussionStore store, RedComputeClient redCompute, EventInjector injector, LiveEvents live)
+    private sealed class Port(DiscussionStore store, RedComputeClient redCompute, EventInjector injector, LiveEvents live, Leaf.Sdk.Services.IPluginEvents? events)
         : ITransientTurnRecoveryPort
     {
         public async Task<IReadOnlyList<DiscussionRead>> ListOpenAsync(CancellationToken ct) => await store.ListOpenAsync(ct: ct);
@@ -253,6 +260,24 @@ public sealed class TransientTurnRecovery
 
         // Unsolicited: may reach an open discussion, never revive a closed one. The key makes the
         // stream record and RedCompute's admission idempotent too.
+        public async Task<bool> RecordTurnOutcomeAsync(DiscussionRead discussion, RedComputeClient.SessionLastTurn probe, CancellationToken ct)
+        {
+            var changed = await store.RecordTurnOutcomeAsync(discussion.EntityId, probe, ct);
+            if (changed && events is not null)
+            {
+                try
+                {
+                    await events.PublishAsync("discussion.changed", new JsonObject
+                    {
+                        ["discussionId"] = discussion.Id, ["change"] = "turn_error",
+                        ["timestamp"] = DateTimeOffset.UtcNow.ToString("O"), ["confidential"] = false,
+                    }, ct);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException) { _ = ex; }
+            }
+            return changed;
+        }
+
         public Task<bool> WakeAsync(DiscussionRead discussion, string content, JsonElement metadata, string key, CancellationToken ct)
             => injector.InjectIfOpenAsync(discussion, content, TransientTurnRecoveryPolicy.EventSource,
                 metadata, discussion.OwnerId, key, ct);

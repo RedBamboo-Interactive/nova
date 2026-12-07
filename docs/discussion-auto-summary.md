@@ -53,13 +53,25 @@ The row, the sidebar square and the activity row say whose turn it is, never a v
 | State | Look | Button |
 | --- | --- | --- |
 | A question or approval waits | teal square, "Answer the question" / "Approve or deny the request" | Focuses the pending prompt in this discussion |
+| The last turn ended in an error | red square, "Turn failed · <reason>" | "Retry “<the request in a few words>”": resends the person's last message |
+| A delegated session of this discussion failed | red square, "Delegated work failed · <title: reason>" | "Open the failed session" |
+| Its session's node is offline | grey square and the offline node icon, "Offline · <node> is unreachable; messages wait in the queue" | None (Nova has no move or migrate action) |
 | `needs_you` | teal, its `userAction` | None; when the server resolved it through another discussion (`via`), opens that discussion |
 | `waiting` on `discussion:<id>` the server did not resolve | magenta, "Waiting on <title>" | None |
 | `waiting` on `external`, or `in_progress` with nothing driving it | teal, "Waiting · <label>" / "Paused · <label>" | The prepared `action`, when there is one |
 | `complete` | muted check glyph, title dimmed, "Done · <label>" | The prepared wrap-up `action` |
 | Resting | grey square, no activity row | None |
+| Closed (archived or archiving) | grey square, "Closed"; seen only in the archive list | None |
 
 A summary with no prepared action shows its label words and no button.
+
+Red is used for errors alone, never for "needs you". Priority, strongest first: an open question or approval, red (an error), an offline node, your turn (teal), working (gold), moving elsewhere (magenta), done, then grey. A collapsed group takes its strongest member by that order.
+
+### The last-turn error
+
+RedCompute records how each session's latest turn ended (`session.lastTurn`: `outcome` completed, failed, interrupted or stopped; `error`; `errorKind`; `endedAt`). A person's Stop ends a turn as interrupted or stopped, never failed. The existing 60-second turn-recovery pass already reads that record for every open discussion, so it also keeps `lastTurnError {reason, kind, at}` on the discussion (data key `last_turn_error`, serialized on the discussion info): a failed turn stores its error once per turn, and a later turn that did not fail clears it. The reason is one plain line of at most 160 characters. Storing or clearing it publishes `discussion.changed` with `change: "turn_error"`, so clients re-read the list. The client treats the error as current only while the session is not running and nothing was written after the failed turn ended.
+
+Limits: the error appears up to a minute after the turn failed, because Nova polls RedCompute's session read; it would be immediate if RedCompute pushed the turn's outcome (a `lastTurn` carried on `session.updated`, or a dedicated turn-ended event) which Nova does not receive today. Discussions with no activity for over three and a half hours are not re-read, so their stored error stays until their next turn.
 
 The summary writer prepares the button. `text.action` is optional: `{label, message, kind}`. `label` is the concrete next step as an imperative (at most 48 characters, one plain line), `message` is the exact instruction sent to the discussion's Agent when the person clicks (at most 600 characters, self-contained), and `kind` is `send` (for `in_progress`, `waiting` on `external`, or an unresolved failed turn) or `wrap_up` (for `complete`). It is null for `needs_you`, for a wait on another discussion, for `unclear`, and whenever no concrete step is known. An action that is malformed, over its limits after clamping, or does not fit the status is dropped and never refuses the summary; older records have none. A resolved wait (`via`) clears it.
 

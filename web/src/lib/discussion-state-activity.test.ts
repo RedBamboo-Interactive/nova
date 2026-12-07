@@ -116,3 +116,14 @@ test("ChatView feeds the row through it and draws no status pill or Dialog of it
   assert.match(chatView, /hostActivity=\{hostRowActivity\}/)
   assert.doesNotMatch(chatView, /DiscussionStatusChip|StatusChipButton|discussion-status-bar|withOrchestrationActivity|<Dialog\b/)
 })
+
+test("errors are red, offline is grey with the plug, and each is the whole row with its words", () => {
+  const failed = row({ discussion: { ...base, lastTurnError: { reason: "Provider returned 529", at: BASIS } } })
+  assertOneTriplet(failed.group, STATE_COLOURS.red, "ph-bold ph-warning-circle", "Turn failed · Provider returned 529")
+  assert.deepEqual([failed.group!.items[0].title, failed.group!.items[0].running], ["Turn failed", false])
+  assert.deepEqual(failed.state.action, { kind: "retry", label: "Retry the last request" })
+
+  const offline = row({ discussion: base, offlineNode: { name: "Studio PC" } })
+  assertOneTriplet(offline.group, STATE_COLOURS.grey, "ph-bold ph-plugs", "Offline · Studio PC is unreachable; messages wait in the queue")
+  assert.equal(offline.state.action, null)
+})

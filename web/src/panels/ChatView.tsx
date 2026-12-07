@@ -47,6 +47,7 @@ import { ProviderRecoveryNotice } from "../components/discussion/provider-recove
 import { StateActionButton } from "../components/discussion/state-action-button"
 import { WRAP_UP_START_TIMEOUT_MS, focusPendingPrompt, wrapUpStep, type WrapUpPhase } from "../lib/discussion-state-action"
 import type { StateAction } from "../lib/discussion-state"
+import { lastPersonRequest, retryLabel } from "../lib/last-person-request"
 import { DelegatedCostSummary, DiscussionCostPanel, useDiscussionCost } from "../components/discussion/discussion-cost"
 import { useSessionInfoSources } from "../hooks/use-session-info-sources"
 import { DiscussionRunOnSetting, runOnAvailable } from "../components/run-on"
@@ -72,7 +73,7 @@ import { fadeOutgoingTranscript } from "../lib/discussion-transcript-fade"
 import { isDiscussionSelectionCurrent, resolveRequestedDiscussionId } from "../lib/discussion-view-selection"
 import { NOVA_DRAFT_STORAGE_KEY, opensChat } from "../lib/new-discussion-draft"
 import { captureMonitorVisualSource, listMonitorVisualSources, monitorCaptureToContext, type MonitorVisualSource } from "../lib/visual-capture"
-import { delegationEventPath } from "../lib/delegation-session-link"
+import { delegationEventPath, delegationSessionPath } from "../lib/delegation-session-link"
 import { AGENT_NOTE_KEY } from "../lib/agent-note"
 import { AgentNoteExchange } from "../components/discussion/agent-note-exchange"
 import type { DiscussionInfo } from "../lib/types"
@@ -801,9 +802,9 @@ export function ChatView({
     reply: (text) => { void handleSend(text) },
     stateOf: discussionStateResolver({
       delegationActivity, backgroundTasks: backgroundTasksByDiscussion, awaitingAnswer: awaitingAnswerByDiscussion,
-      summaryViews: disc.summaryViews, heartbeatAgents, titleOf: discussionTitleLookup(discussions),
+      summaryViews: disc.summaryViews, heartbeatAgents, titleOf: discussionTitleLookup(discussions), offlineSessionNodes,
     }),
-  }), [discussions, grouping.view, handleSend, settings.groupDiscussions, delegationActivity, backgroundTasksByDiscussion, awaitingAnswerByDiscussion, disc.summaryViews, heartbeatAgents])
+  }), [discussions, grouping.view, handleSend, settings.groupDiscussions, delegationActivity, backgroundTasksByDiscussion, awaitingAnswerByDiscussion, disc.summaryViews, heartbeatAgents, offlineSessionNodes])
 
   const handleSendInput = useCallback((input: ChatInputPart[], attachments: UploadedAttachment[], options?: SendOptions) => {
     if (!activeDiscussionId) return
@@ -1111,6 +1112,17 @@ export function ChatView({
     switch (action.kind) {
       case "answer": focusPendingPrompt(); return
       case "open_discussion": handleSelectDiscussion(action.discussionId); return
+      case "open_session": {
+        const path = delegationSessionPath({ sessionId: action.sessionId })
+        if (path) navigate(path)
+        return
+      }
+      case "retry": {
+        // Resends the person's own last message through the composer's send path.
+        const request = lastPersonRequest(activeMessages)
+        if (request) await sendMessage(activeDiscussionId, request)
+        return
+      }
       case "send":
       case "wrap_up": {
         const id = activeDiscussionId
@@ -1378,7 +1390,7 @@ export function ChatView({
   // An Orchestrated discussion waiting on another names it, from the Heartbeat's decision (the current summary).
   const discussionTitle = useMemo(() => discussionTitleLookup(discussions), [discussions])
   const activeState = activeDiscussion ? discussionStateResolver({
-    delegationActivity, backgroundTasks: backgroundTasksByDiscussion, summaryViews: disc.summaryViews, heartbeatAgents, titleOf: discussionTitle,
+    delegationActivity, backgroundTasks: backgroundTasksByDiscussion, summaryViews: disc.summaryViews, heartbeatAgents, titleOf: discussionTitle, offlineSessionNodes,
     awaitingAnswer: { [activeDiscussion.id]: pendingQuestion ? (pendingQuestion.kind === "permission" ? "permission" : "question")
       : awaitingAnswerByDiscussion[activeDiscussion.id] },
   })(activeDiscussion) : null
@@ -2120,7 +2132,8 @@ export function ChatView({
         />
       )}
       {activeState?.action && !isStreaming && (
-        <StateActionButton action={activeState.action} busy={actionBusyFor === activeDiscussion?.id || wrapUp?.id === activeDiscussion?.id} onRun={handleStateAction} />
+        <StateActionButton action={activeState.action.kind === "retry"
+          ? { ...activeState.action, label: retryLabel(lastPersonRequest(activeMessages)) } : activeState.action} busy={actionBusyFor === activeDiscussion?.id || wrapUp?.id === activeDiscussion?.id} onRun={handleStateAction} />
       )}
       <LiveReportHostProvider host={liveReportHost}>
         <ChatBlockRenderersProvider renderers={NOVA_BLOCKS}>

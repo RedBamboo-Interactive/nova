@@ -4,6 +4,8 @@ import type { StateAction } from "../../lib/discussion-state"
 const ICONS: Record<StateAction["kind"], string> = {
   answer: "ph-bold ph-arrow-down",
   open_discussion: "ph-bold ph-arrow-square-out",
+  open_session: "ph-bold ph-arrow-square-out",
+  retry: "ph-bold ph-arrow-clockwise",
   send: "ph-bold ph-play",
   wrap_up: "ph-bold ph-archive",
 }

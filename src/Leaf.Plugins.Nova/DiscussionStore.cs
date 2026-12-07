@@ -72,6 +72,41 @@ public static class DiscussionTitleSource
 }
 
 /// <summary>
+/// A turn of this discussion's own session that ended in an error (a provider error, a crash): a short human
+/// <see cref="Reason"/>, RedCompute's error <see cref="Kind"/> (usage_limit, authentication, transient, other) and when
+/// it ended. Stored from RedCompute's lastTurn record, once per turn, and cleared when a later turn did not fail.
+/// </summary>
+public sealed record LastTurnError(string TurnId, string Reason, string? Kind, DateTimeOffset At)
+{
+    public const string DataKey = "last_turn_error";
+    internal const int ReasonMax = 160;
+
+    internal static LastTurnError From(string turnId, string? error, string? kind, DateTimeOffset at)
+    {
+        var clean = new string((error ?? "").Select(c => char.IsControl(c) ? ' ' : c).ToArray());
+        var line = string.Join(' ', clean.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        var reason = line.Length == 0 ? "The turn ended in an error"
+            : line.Length <= ReasonMax ? line : line[..(ReasonMax - 1)] + "…";
+        return new(turnId, reason, string.IsNullOrWhiteSpace(kind) ? null : kind.Trim(), at);
+    }
+
+    internal JsonObject ToJson() => new()
+    {
+        ["turnId"] = TurnId, ["reason"] = Reason, ["kind"] = Kind, ["at"] = At.ToString("O"),
+    };
+
+    internal static LastTurnError? Read(JsonObject data)
+    {
+        if (data[DataKey] is not JsonObject o) return null;
+        string? Str(string key) => o[key] is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
+        return Str("turnId") is { Length: > 0 } turn && Str("reason") is { Length: > 0 } reason
+            && DateTimeOffset.TryParse(Str("at"), System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.RoundtripKind, out var at)
+            ? new(turn, reason, Str("kind"), at) : null;
+    }
+}
+
+/// <summary>
 /// Per-discussion-entity write gate. The kernel's entity patch and message post are
 /// both read-modify-write over the whole data JSON with no concurrency control, so
 /// two overlapping writes lose one of them — even when they touch different keys
@@ -124,7 +159,8 @@ public sealed record DiscussionRead(
     OrchestrationState? Orchestration = null,
     // Events held for the session's next turn (delivery with-next), by uid.
     IReadOnlyList<string>? HeldEventUids = null,
-    DiscussionSummary? AutoSummary = null)
+    DiscussionSummary? AutoSummary = null,
+    LastTurnError? LastTurnError = null)
 {
     /// <summary>The Skills attached to this discussion on demand, beside the Agent's defaults.</summary>
     public IReadOnlyList<CapabilityAttachment> AttachedSkills
@@ -1308,6 +1344,32 @@ public sealed class DiscussionStore(
         }, ct);
 
     /// <summary>
+    /// Keeps the discussion's <see cref="LastTurnError"/> true to RedCompute's record of its latest turn, under the
+    /// write gate: a failed turn stores its error (once per turn); a later turn that did not fail clears it. A
+    /// person's Stop ends a turn as interrupted or stopped, never failed, so it is not an error. True when changed.
+    /// </summary>
+    public Task<bool> RecordTurnOutcomeAsync(Guid entityId, RedComputeClient.SessionLastTurn probe, CancellationToken ct = default)
+        => DiscussionEntityGate.RunAsync(entityId, async () =>
+        {
+            if (!probe.Reachable || probe.TurnId is null) return false;
+            var entity = await entities.GetAsync(entityId, ct);
+            if (entity is null || !IsNovaDiscussion(entity) || IsForeign(entity)) return false;
+            var current = Map(entity);
+            if (current is null || DiscussionStatus.IsClosed(current.Status)) return false;
+            var stored = current.LastTurnError;
+            if (probe.Outcome == "failed" && probe.EndedAt is { } endedAt)
+            {
+                if (stored?.TurnId == probe.TurnId) return false;
+                var error = LastTurnError.From(probe.TurnId, probe.Error, probe.ErrorKind, endedAt);
+                await entities.PatchAsync(entityId, new JsonObject { [LastTurnError.DataKey] = error.ToJson() }, null, ct);
+                return true;
+            }
+            if (stored is null || stored.TurnId == probe.TurnId) return false;
+            await entities.PatchAsync(entityId, new JsonObject { [LastTurnError.DataKey] = null }, null, ct);
+            return true;
+        }, ct);
+
+    /// <summary>
     /// The sole exception to closed-state terminality: an explicit user reopen may
     /// move archived to stopped. Archiving remains terminal until its finalizer has
     /// confirmed the provider stopped. Ordinary status writers never call this.
@@ -1418,7 +1480,8 @@ public sealed class DiscussionStore(
             Bool(d, OrchestratedKey) ?? false,
             OrchestrationState.Read(d),
             HeldEventDeliveries.Read(d).Select(entry => entry.Uid).ToList(),
-            DiscussionSummary.Read(d));
+            DiscussionSummary.Read(d),
+            LastTurnError.Read(d));
     }
 
     /// <summary>
@@ -1512,6 +1575,8 @@ public sealed class DiscussionStore(
         ownedBy = DiscussionApplicationOwner.IsForeign(d)
             ? new { app = d.OwnerApp }
             : null,
+        // How the last turn ended when it broke (never a person's Stop); cleared by the next turn that did not fail.
+        lastTurnError = d.LastTurnError is { } error ? new { reason = error.Reason, kind = error.Kind, at = error.At } : null,
     };
 
     private static string? Str(JsonObject data, string key)

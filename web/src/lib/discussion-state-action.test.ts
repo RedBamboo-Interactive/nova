@@ -33,3 +33,31 @@ test("ChatView sends through the composer's path and closes through the archive 
   assert.match(source, /await sendMessage\(id, action\.message\)/)
   assert.match(source, /handleCloseDiscussion\(wrapUp\.id\)/)
 })
+
+import { lastPersonRequest, retryLabel } from "./last-person-request.ts"
+import type { MessageBlock } from "@redbamboo/chat"
+
+const block = (role: "user" | "assistant", content: string, extra: Partial<MessageBlock> = {}) =>
+  ({ id: content, role, timestamp: "t", parts: [{ type: "text", content }], ...extra }) as unknown as MessageBlock
+
+test("Retry resends the person's own last message, never an Agent's event or an assistant reply", () => {
+  const blocks = [
+    block("user", "Render the forest raider animation at 60 fps"),
+    block("assistant", "Working on it"),
+    block("user", "<nova-event source=\"mail\">A newsletter</nova-event>"),
+    block("user", "from another agent", { senderAgentId: "a2" }),
+    block("assistant", "Error: provider stopped"),
+  ]
+  assert.equal(lastPersonRequest(blocks), "Render the forest raider animation at 60 fps")
+  assert.equal(lastPersonRequest([block("assistant", "hi")]), null)
+  assert.equal(lastPersonRequest([]), null)
+})
+
+test("the retry label names the request in a few words and fits one short line", () => {
+  assert.equal(retryLabel("Summarise the S8 lane"), "Retry “Summarise the S8 lane”")
+  assert.equal(retryLabel("Render the forest raider animation at 60 fps"), "Retry “Render the forest raider animation…”")
+  assert.equal(retryLabel(null), "Retry the last request")
+  assert.equal(retryLabel("  \n "), "Retry the last request")
+  for (const text of ["x".repeat(300), "Supercalifragilisticexpialidocious ".repeat(6), "a b c d e f g h"])
+    assert.ok(retryLabel(text).length <= 48, retryLabel(text))
+})
