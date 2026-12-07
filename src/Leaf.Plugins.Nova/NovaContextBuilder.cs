@@ -192,7 +192,8 @@ public static class NovaContextBuilder
         ContextSnapshot snapshot,
         string currentId, DateTime now, ResolvedDevice device, string input, string? agentName,
         List<string>? reactionLines = null, IReadOnlyList<WorktreeAttachment>? worktrees = null,
-        string? messageUid = null, IReadOnlyList<string>? attachedSkillLines = null)
+        string? messageUid = null, IReadOnlyList<string>? attachedSkillLines = null,
+        IReadOnlyList<string>? cardLines = null)
     {
         var sb = new StringBuilder();
 
@@ -277,6 +278,13 @@ public static class NovaContextBuilder
                 sb.Append($"\n- {r}");
         }
 
+        if (cardLines is { Count: > 0 })
+        {
+            sb.Append("\n\nCards changed since your last message:");
+            foreach (var c in cardLines)
+                sb.Append($"\n- {c}");
+        }
+
         if (snapshot.Outfit != null)
             sb.Append($"\n\n{snapshot.Outfit}");
 
@@ -333,7 +341,8 @@ public static class NovaContextBuilder
         ContextSnapshot current, ContextSnapshot previous,
         string currentId, DateTime now, ResolvedDevice device, string input, string? agentName,
         List<string>? reactionLines = null, IReadOnlyList<WorktreeAttachment>? worktrees = null,
-        string? messageUid = null, IReadOnlyList<string>? attachedSkillLines = null)
+        string? messageUid = null, IReadOnlyList<string>? attachedSkillLines = null,
+        IReadOnlyList<string>? cardLines = null)
     {
         var changes = new List<string>();
         if (current.SummaryCapability && !previous.SummaryCapability
@@ -450,6 +459,10 @@ public static class NovaContextBuilder
         if (reactionLines is { Count: > 0 })
             foreach (var r in reactionLines)
                 changes.Add(r);
+
+        if (cardLines is { Count: > 0 })
+            foreach (var c in cardLines)
+                changes.Add(c);
 
         if (changes.Count > 0)
         {

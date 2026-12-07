@@ -31,6 +31,7 @@ public sealed class NovaAgentTemplateProviderTests
             "nova/leaf-engineering",
             "nova/leaf-delegation",
             "nova/embed-redleaf-entity",
+            "nova/interactive-cards",
             "nova/dreaming",
             "nova/emotional-dreaming",
             "nova/creative-dreaming",

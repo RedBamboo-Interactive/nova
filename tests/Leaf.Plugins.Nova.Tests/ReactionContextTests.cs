@@ -432,6 +432,8 @@ public sealed class ReactionContextTests
         public Gateway Gateway { get; } = new();
         public MessagePipeline Pipeline { get; }
         public ReactionTriggers Triggers { get; }
+        public CardStatesTests.MemoryRecords CardRecords { get; } = new();
+        public CardStates Cards { get; }
 
         public World(string discussionType = "chat", string? injectedContext = null, bool? liveTimeline = null)
         {
@@ -452,7 +454,7 @@ public sealed class ReactionContextTests
             Pipeline = new MessagePipeline(store, Stream, Store, null!, client, agents,
                 new AgentWorkspaces(agents, new NoWorkspace()), new Scratch(scratch),
                 new ExtensionContributions(extensions, new LiveEvents(store, injector, agents)),
-                unread, NullLogger<MessagePipeline>.Instance);
+                unread, NullLogger<MessagePipeline>.Instance, cards: Cards = new CardStates(CardRecords));
             Triggers = new ReactionTriggers(store, Pipeline, client, NullLogger<ReactionTriggers>.Instance)
             {
                 Delay = _ => window.Task,

@@ -59,6 +59,77 @@ public sealed class AgentProtocolTests
     }
 
     [Fact]
+    public void Nova_ships_the_cards_protocol_pointing_to_its_Skill()
+    {
+        var lines = File.ReadAllText(SeedPath("protocols", "cards.md")).Replace("\r\n", "\n").Split('\n');
+        Assert.Equal("---", lines[0]);
+        var closing = Array.IndexOf(lines, "---", 1);
+        var frontmatter = lines[1..closing];
+        Assert.Equal(2, frontmatter.Length);
+        Assert.Contains("name: cards", frontmatter);
+        Assert.Single(frontmatter, line => line.StartsWith("description: ", StringComparison.Ordinal) && !line[13..].Contains(": "));
+
+        var body = string.Join('\n', lines[(closing + 1)..]).Trim();
+        Assert.True(body.Length <= AgentProtocols.MaxInstructionLength);
+        // When, that prose stays the default, that unsent choices are not answers, and where the contract is.
+        Assert.Contains("openui-lang", body);
+        Assert.Contains("Prose stays the default", body);
+        Assert.Contains("without Send", body);
+        Assert.Contains("not an answer", body);
+        Assert.Contains("interactive-cards Skill", body);
+        Assert.DoesNotContain("Laurent", body);
+        Assert.Single(AgentProtocols.Select([Protocol("Cards", body)]));
+    }
+
+    private static readonly string[] CardComponents =
+    [
+        "Card", "Stack", "Text", "Tag", "Metric", "Divider", "Table", "BarChart", "Button", "Buttons",
+        "Choice", "MultiChoice", "TextField", "Slider", "Toggle", "ColorField", "ImageChoice", "Image", "Gallery",
+    ];
+
+    [Fact]
+    public void The_interactive_cards_Skill_embeds_the_whole_leaf_cards_contract()
+    {
+        var markdown = File.ReadAllText(SeedPath("skills", "interactive-cards", "SKILL.md")).Replace("\r\n", "\n");
+        Assert.StartsWith("---\nname: interactive-cards\ndescription: \"", markdown);
+        Assert.Contains("GET /api/apps/nova/discussions/{id}/cards", markdown);
+        Assert.Contains("You can't write a card's state: only the person can.", markdown);
+
+        const string begin = "<!-- leaf-cards@1 contract: begin -->\n";
+        const string end = "\n<!-- leaf-cards@1 contract: end -->";
+        var start = markdown.IndexOf(begin, StringComparison.Ordinal);
+        var stop = markdown.IndexOf(end, StringComparison.Ordinal);
+        Assert.True(start > 0 && stop > start, "the Skill marks its generated contract");
+        var contract = markdown[(start + begin.Length)..stop].Trim();
+
+        var signatures = contract.Split('\n').Where(line => CardComponents.Any(name => line.StartsWith(name + "(", StringComparison.Ordinal))).ToList();
+        Assert.Equal(CardComponents.Length, signatures.Count);
+        Assert.DoesNotContain("Query(", contract);
+        Assert.Contains("Never use Query or Mutation", contract);
+
+        // Drift: when the chat package's generated contract is reachable, the Skill embeds exactly it.
+        if (GeneratedCardContract() is { } generated)
+            Assert.Equal(generated, contract);
+    }
+
+    // LEAF_CARDS_CONTRACT names the generated file; otherwise a sibling redbamboo-packages checkout is used.
+    private static string? GeneratedCardContract()
+    {
+        var path = Environment.GetEnvironmentVariable("LEAF_CARDS_CONTRACT");
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            var repo = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", ".."));
+            var parent = Path.GetDirectoryName(repo)!;
+            if (parent.EndsWith(".worktrees", StringComparison.OrdinalIgnoreCase))
+                parent = Path.GetDirectoryName(parent)!;
+            path = Path.Combine(parent, "redbamboo-packages", "packages", "chat", "src", "cards", "authoring-contract.generated.md");
+        }
+        if (!File.Exists(path)) return null;
+        var text = File.ReadAllText(path).Replace("\r\n", "\n");
+        return text.StartsWith("<!--", StringComparison.Ordinal) ? text[(text.IndexOf("-->", StringComparison.Ordinal) + 3)..].Trim() : text.Trim();
+    }
+
+    [Fact]
     public void Template_output_protocol_no_longer_carries_the_reactions_paragraph()
     {
         var template = new NovaAgentTemplateProvider().Template;
@@ -67,7 +138,7 @@ public sealed class AgentProtocolTests
         Assert.DoesNotContain("React to messages", template.OutputProtocol, StringComparison.Ordinal);
         Assert.DoesNotContain("nova-no-reply", template.OutputProtocol, StringComparison.Ordinal);
         Assert.Contains("Read what you wrote before sending it.", template.OutputProtocol, StringComparison.Ordinal);
-        Assert.Equal("1.2.0-draft.4", template.TemplateVersion);
+        Assert.Equal("1.2.0-draft.5", template.TemplateVersion);
     }
 
     [Fact]

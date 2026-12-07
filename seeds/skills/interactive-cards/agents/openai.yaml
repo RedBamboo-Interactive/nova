@@ -1,0 +1,4 @@
+interface:
+  display_name: "Interactive cards"
+  short_description: "Put a small interactive card in a reply: choices, sliders, colours, images"
+  default_prompt: "Use $interactive-cards to let the person choose or tune this by hand."

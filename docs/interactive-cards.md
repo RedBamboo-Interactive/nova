@@ -142,74 +142,100 @@ Contract rules, enforced by tests:
 
 ### Message identity for host blocks
 
-`ChatBlockProps` gains two fields, additive and backward compatible:
+`ChatBlockProps` gains fields, additive and backward compatible:
 
-- `messageKey`: the owning `MessageBlock.id`. Absent for fallback ids, in which case the card renders but does not
-  persist.
-- `blockIndex`: the ordinal of this language's block within the message, counted in source order. Blocks only ever
-  append while streaming, so the ordinal is stable.
+- `messageKey`: the owning `MessageBlock.id` (a turn uid, or `uid:segment:N`), through `stableMessageKey`. Absent for
+  the fallback ids `assistant-<time>` and `db-<id>`, in which case the card renders but does not persist.
+- `blockKey`: an 8-hex FNV-1a hash of the block's source (CRLF normalized, trimmed). It does not depend on how the
+  message is split into text parts, which an ordinal did. Editing a card's source makes it a different card.
+- `streaming`: true while the message streams; a streaming card stores nothing and its inputs are disabled.
+- `resolveMediaSrc`: the host's media resolver, the same one markdown images use.
 
-`ChatMessage` provides them through a small context read by `HostBlock`. Nova's `live-report` ignores them.
-The renderer map must be referentially stable; a new object remounts every block and wipes its state, which the
-prototype hit.
+`ChatMessage` and `StreamingText` provide them through `HostBlockScope`, read by `HostBlock`. Nova's `live-report`
+ignores them. The renderer map must be referentially stable; a new object remounts every block and wipes its
+state, which the prototype hit. `openui-lang` is a built-in renderer of `@redbamboo/chat`; hosts register nothing.
+
+The card runtime (OpenUI, zod and the library) is a lazy chunk, loaded the first time a card appears: 72 KB
+gzipped in Nova's build. Until then a card is a quiet placeholder. `cards/devtools-guard.ts` sets OpenUI's
+`openui.devtools.autoMount` flag before the runtime loads, so no build mode mounts the Inspect widget or fetches
+it from jsdelivr; the browser test fails on any foreign request.
 
 ### CardHost contract
 
 ```ts
 interface CardHost {
-  load(key: CardKey): CardState | undefined          // synchronous, from a preloaded map
-  save(key: CardKey, state: Json, title: string): void // debounced by the host
-  send(key: CardKey, event: CardSendEvent): void      // @ToAssistant
-  openUrl(url: string): void
+  subscribe(listener: () => void): () => void
+  get(key: CardKey): CardStoredState | "loading" | undefined   // referentially stable per stored state
+  save(key: CardKey, state: Record<string, unknown>, meta: { title: string; library: string }): void // host debounces
+  send(key: CardKey, event: CardSendEvent): void               // a sending button
+  openUrl?(url: string): void
+  agentName?: string
 }
-type CardKey = { messageKey: string; blockIndex: number }
-type CardState = { state: Json; revision: number; changedAt?: string; sentAt?: string }
+type CardKey = { messageKey: string; blockKey: string }
+type CardStoredState = { state: Record<string, unknown>; revision: number; changedAt?: string; sentAt?: string; remote?: boolean }
+type CardSendEvent = { message: string; title: string; values: Record<string, unknown>; context: unknown }
 ```
 
-Without a `CardHost`, cards still render and work locally, and `@ToAssistant` falls back to the existing
-`reply(text)` path. That gives Code and the other hosts rendering on day one.
+`remote` marks state that came from elsewhere (storage on load, another client). A card re-mounts only when it
+sees a remote revision higher than any it has seen; its own saves never re-mount it, so a text field keeps focus.
+Without a `CardHost`, cards still render and work locally, Send is disabled and nothing is stored. That gives Code
+and the other hosts rendering on day one. Merely viewing a card saves nothing.
 
 ### Card state in Nova
 
-Storage is a Nova-owned stream through the plugin-scoped `IRecordStreams` (`card-states`), not a kernel stream.
-Each record holds `{discussionId, messageKey, blockIndex, title, library, state, revision, actor, sentAt}`.
-`ExternalId = <discussionId>:<messageKey>:<blockIndex>`, and the newest record wins.
+Storage is on Nova's plugin-scoped `IRecordStreams`, not a kernel stream (`CardStates.cs`):
+
+- `card-states`: every card has its own entity id, a name-derived Guid of (discussion entity, messageKey,
+  blockKey). A record holds `{discussion_id, message_key, block_key, title, library, state, revision, changed_at,
+  sent_at, actor_id, actor_name, client_id}`. The latest is one newest-first read; after each write the card's
+  older records are pruned, so the stream holds about one record per card.
+- `card-index`: one record per card, written once (`AppendOnceAsync`) with the discussion as entity, to list a
+  discussion's cards.
+- Writes to one card are serialized in-process, so revisions rise monotonically. Once sent, a card stays sent.
 
 Endpoints, under `/api/apps/nova/discussions/{id}`:
 
-- `PUT cards/{messageKey}/{blockIndex}` with `{state, title, library, expectedRevision}` returns `{revision}`.
-  The writer must be the person who owns the discussion. An Agent execution is refused: the Agent never writes the
-  person's choices. Bodies are capped (16 KB, JSON object, bounded depth) and `expectedRevision` rejects lost updates.
-- `GET cards` returns the latest state per block. It is used on discussion open, and the Agent can read it with its
-  execution bearer under `DiscussionAccessPolicy.CanRead`.
-- `GET cards/{messageKey}/{blockIndex}` returns one block.
+- `PUT cards/{messageKey}/{blockKey}` with `{state, title?, library?, sent?, clientId?}` returns the stored card.
+  Only a person writes: a signed Agent or automation execution is refused with 403 `people_only`. `state` is a JSON
+  object of at most 16 KB; keys and library ids are validated.
+- `GET cards` returns every set card with its latest state, plain `values`, `revision`, `changedAt` and `sentAt`.
+  Nova's web client loads it on discussion open, and an Agent reads it with its execution bearer under
+  `DiscussionAccessPolicy.CanRead`.
+- `GET cards/{messageKey}/{blockKey}` returns one card, or 404 `card_not_set`.
 
-A `discussion.card-state` event carries `{discussionId, messageKey, blockIndex, revision}` so other clients reload
-that block. The web client debounces saves at about one second after the last change and only writes a real
-difference, which keeps `os:events` growth proportional to decisions rather than drags.
+A `discussion.card-state` event carries the stored card and the writer's `clientId`; other clients apply it as
+remote state and the writing tab ignores its own echo. The web client (`web/src/lib/card-store.ts`) debounces
+saves at 600 ms, writes only real differences, flushes on `pagehide`, and lets a change still waiting to be
+written win over a remote event.
 
 ### Send
 
-`@ToAssistant(message, context)` posts a normal user message whose text is the message. The structured part rides
-in message metadata as `card: {messageKey, blockIndex, state, context}`. The server stamps `sentAt` on the card
-record. The user bubble shows the text plus a compact values chip. User-typed text never renders host blocks, so
-nothing in the bubble is executable.
+A sending button (`@ToAssistant(message, context)`, or a Button with no action) does two things: it writes the
+card's latest state with `sent: true`, and it posts the person's own message through the normal send path. The
+message is visible text, with no hidden metadata:
+
+```
+Go with this one
+
+> Tomorrow's look: look = Cobalt merino, accent = #c74b7a
+```
+
+A `context`, when the Agent gave one, follows the values on the same line, bounded to 200 characters. User-typed
+text never renders host blocks, so nothing in the bubble is executable.
 
 ### What the Agent sees
 
-A `CardContext` mirrors `ReactionContext`:
+`CardContext` mirrors `ReactionContext`:
 
-- A watermark `cards_noted` on the discussion entity.
-- `BuildDeltaContext` adds one line per block changed since the watermark, for example:
-  `Card "Tomorrow's look" on your message 4f2a91c0: look = Cobalt merino, accent = #c74b7a (changed 2 min ago, not sent)`.
+- A cursor `cards_noted` on the discussion entity, advanced once RedCompute admitted the turn.
+- `BuildDeltaContext` adds one line per card changed since the cursor, the latest state only, for example:
+  `Laurent set the card "Tomorrow's look" on your latest message: look = Cobalt merino, accent = #c74b7a (not sent)`.
+  The status is `(not sent)`, `(sent with their message)` or `(sent earlier, changed since)`.
 - The full context gets a `Cards changed since your last message:` section.
-- The lines are bounded: at most a few blocks per turn, with values truncated and a pointer to the GET route for
-  the rest.
-- It is fold-only. A draft change never starts, steers or debounces a turn. Only Send does, through the normal
+- Values use the chat's own formatter rules: at most 12 entries, values truncated at 80 characters. The whole body
+  is neutralized like every context body, so a value cannot close or open a Nova tag.
+- It is fold-only. A card change never starts, steers or debounces a turn. Only Send does, through the normal
   message path.
-
-A turn that comes from Send includes the card's values in the user message the Agent receives, in the same
-`key = value` form.
 
 ### Teaching the capability: Skill, Protocol and pointers
 
@@ -296,8 +322,8 @@ Authoring formats do not change, and nothing in stored transcripts changes.
 - **Supply chain.**
   - Pin `@openuidev/react-lang` and `@openuidev/lang-core` to exact versions.
   - Block their install scripts in the workspace and set `OPENUI_TELEMETRY_DISABLED=1` in build environments.
-  - Alias `@openuidev/devtools` to an empty module in every host's Vite config, so no build mode can fetch the
-    CDN bundle.
+  - Set OpenUI's devtools auto-mount flag from the package itself (`cards/devtools-guard.ts`), so no host and no
+    build mode can fetch the CDN bundle, with no per-host Vite alias to forget.
   - Review each upgrade's diff before taking it.
 
 ## Implementation plan
@@ -309,8 +335,8 @@ Each stream gets its own branch and Code worktree. Shared-package work lands bef
 Repo: redbamboo-packages · `feature/interactive-cards`.
 
 - Add pinned `@openuidev/react-lang` (and `zod` if not already present) to `packages/chat`.
-- Block lifecycle scripts for `@openuidev/*`, document the telemetry variable, and add the devtools alias to the
-  chat test Vite configs.
+- Block lifecycle scripts for `@openuidev/*` (pnpm `allowBuilds`), document the telemetry variable, and suppress
+  the devtools widget from the package (see Safety).
 - Measure the minified and gzipped bundle delta in Nova and Code builds and set a budget.
 
 Acceptance:
@@ -338,7 +364,7 @@ Acceptance: all green, plus screenshots reviewed by Laurent.
 
 Repo: redbamboo-packages.
 
-- Add `messageKey` and `blockIndex` to `ChatBlockProps`, with the providing context in `ChatMessage`.
+- Add `messageKey`, `blockKey`, `streaming` and `resolveMediaSrc` to `ChatBlockProps`, with `HostBlockScope` in `ChatMessage`.
 - Add a built-in `openui-lang` renderer in chat using the `CardHost` contract, with stable renderer identity, state
   restore, streaming (inputs disabled until the stream ends) and an error policy. A broken card shows a small
   "this card couldn't render" with its source collapsed, never a blank space.

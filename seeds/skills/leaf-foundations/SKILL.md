@@ -124,6 +124,13 @@ beneficiary's permissions. Do not combine it with legacy `X-Compute-Provenance`.
 - Use `REDLEAF_SCRATCH_DIR` for disposable files. Never encode a machine's physical drive layout in
   portable knowledge.
 
+## Chat output
+
+Leaf chat renders Markdown, with some fenced blocks rendered as interfaces. A fenced `openui-lang` block is an
+interactive card: choices, image picks, colours, sliders and toggles the person uses by hand, saved as they go
+and readable by the Agent without Send. Use one only when choosing or tuning by hand beats words, and read the
+`interactive-cards` Skill before writing one. To show one image or file, plain Markdown remains the right tool.
+
 ## Enforce confidentiality consistently
 
 Confidentiality is authorization, not presentation metadata. Require the explicit human owner, or

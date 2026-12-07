@@ -48,7 +48,8 @@ public sealed class MessagePipeline(
     EventInjector? eventInjector = null,
     ExtensionReadinessContext? extensionReadiness = null,
     InstallationOwner? installationOwner = null,
-    DiscussionSkillService? discussionSkills = null)
+    DiscussionSkillService? discussionSkills = null,
+    CardStates? cards = null)
 {
     private readonly InstallationOwner _installationOwner = installationOwner ?? new InstallationOwner(entities);
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
@@ -594,6 +595,7 @@ public sealed class MessagePipeline(
             takenAt: now);
 
         var reactions = await GetReactionNotesAsync(discussion, ct);
+        var cardNotes = await GetCardNotesAsync(discussion, reactions.Transcript, ct);
 
         // The uid goes into the context tag, so the agent can react to the message it answers.
         // RedCompute echoes a caller's uid, so the tag and the transcript record agree.
@@ -609,9 +611,9 @@ public sealed class MessagePipeline(
 
         string contextBlock;
         if (fullContext)
-            contextBlock = NovaContextBuilder.BuildFullContext(currentSnapshot, discussion.Id, now, device, input, agentName, reactions.Lines, discussion.Worktrees, requestedMessageUid, attachedSkillLines);
+            contextBlock = NovaContextBuilder.BuildFullContext(currentSnapshot, discussion.Id, now, device, input, agentName, reactions.Lines, discussion.Worktrees, requestedMessageUid, attachedSkillLines, cardNotes.Lines);
         else
-            contextBlock = NovaContextBuilder.BuildDeltaContext(currentSnapshot, previousSnapshot!, discussion.Id, now, device, input, agentName, reactions.Lines, discussion.Worktrees, requestedMessageUid, attachedSkillLines);
+            contextBlock = NovaContextBuilder.BuildDeltaContext(currentSnapshot, previousSnapshot!, discussion.Id, now, device, input, agentName, reactions.Lines, discussion.Worktrees, requestedMessageUid, attachedSkillLines, cardNotes.Lines);
 
         var metadata = NovaContextBuilder.BuildMetadata(currentSnapshot, now, device, input, discussion.Id, agentName);
 
@@ -748,6 +750,8 @@ public sealed class MessagePipeline(
             patch["injected_context"] = null;
         if (reactions.Through is { } noted)
             patch[ReactionCursor.DataKey] = noted.ToJson();
+        if (cardNotes.Through is { } cardsNoted)
+            patch[CardCursor.DataKey] = cardsNoted.ToJson();
         if (sessionIsNew)
             patch["session_id"] = sessionId;
         await store.PatchAsync(discussion.EntityId, patch, ct: ct);
@@ -959,6 +963,36 @@ public sealed class MessagePipeline(
         {
             logger.LogWarning(ex, "Reaction context for discussion {DiscussionId} could not be read", discussion.Id);
             return ReactionNotes.None(cursor);
+        }
+    }
+
+    internal sealed record CardNotes(List<string> Lines, CardCursor? Through)
+    {
+        public static CardNotes None(CardCursor? through) => new([], through);
+    }
+
+    /// <summary>
+    /// The card values people changed since the last context, the latest per card, for the agent to
+    /// read without anyone pressing Send. Folded into the next context only: a card change never starts
+    /// a turn. Reuses the reaction transcript when that read already happened.
+    /// </summary>
+    internal async Task<CardNotes> GetCardNotesAsync(DiscussionRead discussion, ReactionTranscript? transcript, CancellationToken ct)
+    {
+        var cursor = discussion.CardsNoted;
+        if (cards is null) return CardNotes.None(cursor);
+        try
+        {
+            var since = new DateTimeOffset(DateTime.SpecifyKind(discussion.LastActivity, DateTimeKind.Utc));
+            var (changed, through) = await cards.ChangedSinceAsync(discussion.Id, cursor, since, ct);
+            if (changed.Count == 0) return CardNotes.None(through);
+            transcript ??= await LoadReactionTranscriptAsync(discussion,
+                changed.Select(card => card.TargetUid).ToHashSet(StringComparer.Ordinal), ct);
+            return new(changed.Select(card => CardContext.Line(card, transcript)).ToList(), through);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "Card context for discussion {DiscussionId} could not be read", discussion.Id);
+            return CardNotes.None(cursor);
         }
     }
 

@@ -262,7 +262,10 @@ public sealed class NovaAppPlugin : ILeafPlugin
                 sp.GetRequiredService<EventInjector>(),
                 sp.GetRequiredService<ExtensionReadinessContext>(),
                 sp.GetRequiredService<InstallationOwner>(),
-                sp.GetRequiredService<DiscussionSkillService>()));
+                sp.GetRequiredService<DiscussionSkillService>(),
+                sp.GetRequiredService<CardStates>()));
+        services.AddSingleton(sp => new CardStates(sp.GetRequiredKeyedService<IRecordStreams>(PluginId),
+            sp.GetService<Microsoft.Extensions.Logging.ILogger<CardStates>>()));
         services.AddSingleton(sp => new InstallationOwner(sp.GetRequiredKeyedService<IEntityStore>(PluginId)));
         // Soft dependency: kernels before KernelApi 0.1.6 have no extension catalog, and then no line.
         services.AddSingleton(sp =>

@@ -160,7 +160,8 @@ public sealed record DiscussionRead(
     // Events held for the session's next turn (delivery with-next), by uid.
     IReadOnlyList<string>? HeldEventUids = null,
     DiscussionSummary? AutoSummary = null,
-    LastTurnError? LastTurnError = null)
+    LastTurnError? LastTurnError = null,
+    CardCursor? CardsNoted = null)
 {
     /// <summary>The Skills attached to this discussion on demand, beside the Agent's defaults.</summary>
     public IReadOnlyList<CapabilityAttachment> AttachedSkills
@@ -1481,7 +1482,8 @@ public sealed class DiscussionStore(
             OrchestrationState.Read(d),
             HeldEventDeliveries.Read(d).Select(entry => entry.Uid).ToList(),
             DiscussionSummary.Read(d),
-            LastTurnError.Read(d));
+            LastTurnError.Read(d),
+            CardCursor.Read(d));
     }
 
     /// <summary>

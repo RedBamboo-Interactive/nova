@@ -2560,6 +2560,49 @@ public static class DiscussionEndpoints
         })
             .WithSummary("Lists the emoji reactions on a discussion's messages, aggregated per message.");
 
+        // ── Cards ──────────────────────────────────────────────────────
+
+        group.MapGet("/discussions/{id}/cards", async (string id, HttpContext ctx, DiscussionStore store, CardStates cards, CancellationToken ct) =>
+        {
+            var discussion = await store.GetAsync(id, ct);
+            if (discussion is null) return NotFound();
+            if (!DiscussionAccessPolicy.CanRead(discussion, ctx)) return AccessDenied(discussion);
+            var list = await cards.ListAsync(discussion.EntityId, ct);
+            return Results.Ok(new { cards = list.Select(card => card.ToJson()).ToArray() });
+        })
+            .WithSummary("Lists the interactive cards of a discussion that people have set, each with its latest state, plain values, revision and whether it was sent. Agents read their cards here without the person pressing Send.");
+
+        group.MapGet("/discussions/{id}/cards/{messageKey}/{blockKey}", async (string id, string messageKey, string blockKey, HttpContext ctx, DiscussionStore store, CardStates cards, CancellationToken ct) =>
+        {
+            var discussion = await store.GetAsync(id, ct);
+            if (discussion is null) return NotFound();
+            if (!DiscussionAccessPolicy.CanRead(discussion, ctx)) return AccessDenied(discussion);
+            var card = await cards.GetAsync(discussion.EntityId, messageKey, blockKey, ct);
+            return card is null
+                ? Results.NotFound(new { error = "card_not_set", message = "Nobody has set this card yet." })
+                : Results.Ok(card.ToJson());
+        })
+            .WithSummary("Reads one interactive card's latest state, addressed by its message key and block key.");
+
+        group.MapPut("/discussions/{id}/cards/{messageKey}/{blockKey}", async (string id, string messageKey, string blockKey, CardStateWrite request, HttpContext ctx, DiscussionStore store, CardStates cards, [FromKeyedServices(NovaAppPlugin.PluginId)] IPluginEvents events, CancellationToken ct) =>
+        {
+            var discussion = await store.GetAsync(id, ct);
+            if (discussion is null) return NotFound();
+            if (!DiscussionAccessPolicy.CanRead(discussion, ctx)) return AccessDenied(discussion);
+            if (ResolveCardWriter(ctx.User, UserId(ctx)) is not { } writer)
+                return Results.Json(new { error = "people_only", message = "Only a person sets a card; Agents read it." },
+                    statusCode: StatusCodes.Status403Forbidden);
+            if (CardStates.Validate(messageKey, blockKey, request) is { } invalid)
+                return Results.BadRequest(new { error = "invalid_card_state", message = invalid });
+
+            var card = await cards.SaveAsync(discussion, messageKey, blockKey, request, writer.Id, writer.Name, ct);
+            var payload = card.ToJson();
+            payload["discussionId"] = id;
+            await events.PublishAsync("discussion.card-state", payload);
+            return Results.Ok(card.ToJson());
+        })
+            .WithSummary("Stores a person's change to an interactive card. Body: state (the card's $-keyed state object, at most 16 KB), optional title, library, sent (the person is sending it with their message) and clientId. People only: an Agent execution is refused. Publishes discussion.card-state.");
+
         group.MapGet("/event-types", async ([FromKeyedServices(NovaAppPlugin.PluginId)] IEntityStore entities) =>
         {
             var items = await entities.QueryAsync(new EntityQuery { TypeSlug = "event-type", Limit = 1000 });
@@ -2718,6 +2761,18 @@ public static class DiscussionEndpoints
         if (signed is null || DiscussionAccessPolicy.IsHumanInitiated(user))
             return ("user", userId ?? "anonymous", user.FindFirstValue("name") ?? "User");
         return ("automation", signed.Id, signed.Name ?? "Automation");
+    }
+
+    /// <summary>
+    /// Who may set a card: a person, never an Agent or an automation. A card is the person's answer;
+    /// an Agent that could write it could answer for them.
+    /// </summary>
+    internal static (string Id, string Name)? ResolveCardWriter(ClaimsPrincipal user, string? userId)
+    {
+        var signed = DiscussionAccessPolicy.ReadSignedActor(user);
+        if (signed is { IsAgent: true }) return null;
+        if (signed is not null && !DiscussionAccessPolicy.IsHumanInitiated(user)) return null;
+        return (userId ?? "anonymous", user.FindFirstValue("name") ?? "User");
     }
 
     private static async Task<IResult> SetReactionAsync(string id, ReactionRequest request, HttpContext ctx,
