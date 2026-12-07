@@ -25,7 +25,7 @@ export type DiscussionRowAction = "voice" | "info" | "artifacts" | "rename" | "s
 /**
  * The row's one state signal at the avatar's corner, colour only (discussionState decides it); its words live in the
  * accessible name and tooltip. Moving states (gold, magenta) keep the animated morph marker. Still states are a plain
- * small square, or Done's check: the morph marker jumps to a random shape on every colour change and would freeze there.
+ * square with no frame or glow, or Done's bare check: the morph marker jumps to a random shape on every colour change and would freeze there.
  */
 function DiscussionStateSquare({ state }: { state: DiscussionState }) {
   return (
@@ -33,11 +33,9 @@ function DiscussionStateSquare({ state }: { state: DiscussionState }) {
       role="img" aria-label={state.label} title={state.label} className="inline-flex shrink-0">
       {state.moving
         ? <MorphSpinner color={STATE_COLOURS[state.colour]} />
-        : <span aria-hidden="true" data-slot="discussion-state-badge" className="inline-flex size-3 items-center justify-center rounded-[3px] bg-card">
-            {state.mark === "check"
-              ? <i data-slot="discussion-state-check" className="ph-bold ph-check" style={{ fontSize: 10, lineHeight: 1, color: STATE_COLOURS[state.colour] }} />
-              : <span data-slot="discussion-state-square" className="size-2 rounded-[2px]" style={{ backgroundColor: STATE_COLOURS[state.colour] }} />}
-          </span>}
+        : state.mark === "check"
+          ? <i aria-hidden="true" data-slot="discussion-state-check" className="ph-bold ph-check" style={{ fontSize: 10, lineHeight: 1, color: STATE_COLOURS[state.colour] }} />
+          : <span aria-hidden="true" data-slot="discussion-state-square" className="size-2.5 rounded-[2px]" style={{ backgroundColor: STATE_COLOURS[state.colour] }} />}
     </span>
   )
 }
