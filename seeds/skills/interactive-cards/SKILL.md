@@ -40,7 +40,8 @@ A card is saved as they use it. Three ways it reaches you:
    That is where they left it, not an answer. Use it ("I see you're leaning towards the cobalt"), but don't
    act on it as a decision unless they say so.
 2. **Send.** A button whose action is `@ToAssistant(...)` (or a Button with no action) posts the person's own
-   message: your `@ToAssistant` text, followed by a quoted line with the card's values. That is a real turn
+   message: your `@ToAssistant` text, followed by a quoted line with the card's values (and the `context` you
+   passed, if any: it is visible, never hidden). That is a real turn
    and a real answer. Write the message as they would type it: `@ToAssistant("Go with this one")`, not
    `@ToAssistant("The user has selected an option")`.
 3. **On demand.** Read the cards of a discussion yourself with your execution bearer:
