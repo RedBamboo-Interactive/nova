@@ -49,11 +49,11 @@ function row(stateInput: Omit<DiscussionStateInput, "summaryView"> & { summary?:
 function assertOneTriplet(group: ActivityStatusGroup | null, colour: string, icon: string, words: string) {
   assert.ok(group, words)
   // The mockup's row is [square] words [button]: no glyph of its own beside the words (the icon only heads the Status
-  // dialog), except Done, whose one check stands where its square would.
+  // dialog), except Done, whose one check (shape "check") stands where its square would.
   const done = icon === "ph-bold ph-check"
   assert.deepEqual(group.items.map(item => [item.key, item.shape, item.color, item.icon]),
-    [[DISCUSSION_STATE_ITEM, "square", done ? "transparent" : colour, icon]], words)
-  assert.equal(group.icon, done ? icon : undefined, words)
+    [[DISCUSSION_STATE_ITEM, done ? "check" : "square", colour, icon]], words)
+  assert.equal(group.icon, undefined, words)
   assert.equal(group.label, words)
   assert.equal(group.openKey, DISCUSSION_STATE_ITEM, words)
   assert.doesNotMatch(group.label, /In progress · Orchestrated|^Orchestrated ·|^In progress/, words)
@@ -132,7 +132,7 @@ test("errors are red, offline is grey with the plug, and each is the whole row w
   assert.equal(offline.state.action, null)
 })
 
-test("state rows carry no glyph beside their words; Done shows exactly one check and no visible square", () => {
+test("state rows carry no glyph beside their words; Done is one check, in muted, and no square", () => {
   for (const [input, words] of [
     [{ discussion: base, summary: summary({ status: "needs_you", userAction: "Approve it" }) }, "Approve it"],
     [{ discussion: base, summary: summary({ status: "in_progress", label: "Mid-task" }) }, "Paused · Mid-task"],
@@ -142,5 +142,14 @@ test("state rows carry no glyph beside their words; Done shows exactly one check
     assert.equal(group!.icon, undefined, words)
   }
   const { group } = row({ discussion: base, summary: summary({}) })
-  assert.deepEqual([group!.icon, group!.items[0].color], ["ph-bold ph-check", "transparent"])
+  assert.deepEqual([group!.icon, group!.items[0].shape, group!.items[0].color], [undefined, "check", STATE_COLOURS.muted])
+})
+
+test("the state's button is the row's action, and only a row with a state carries one", () => {
+  const button = "BUTTON"
+  const { group } = row({ discussion: base, summary: summary({ status: "in_progress", label: "Mid-task" }) }, { action: button })
+  assert.equal(group!.action, button)
+  assert.equal("action" in row({ discussion: base, summary: summary({ status: "in_progress", label: "Mid-task" }) }).group!, false)
+  // No state row (resting): the host's own group passes through, with no button.
+  assert.equal(row({ discussion: base }, { action: button }).group, null)
 })

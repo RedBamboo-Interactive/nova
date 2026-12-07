@@ -1761,15 +1761,22 @@ export function ChatView({
   // words], the same triplet as its list square's colour and tooltip and as its Status dialog. The square and the
   // words open those details. Otherwise the row is the session's, or its pending question and delegations.
   const activeOrchestration = activeDiscussion ? behaviourMarks(activeDiscussion, agentHasHeartbeat).orchestration : null
+  // The state's one button lives in the activity row; a Retry names the request it resends.
+  const retryActionLabel = retryLabel(lastPersonRequest(activeMessages))
+  const baseStateAction = activeState?.action ?? null
+  const stateAction = useMemo(() => baseStateAction?.kind === "retry" ? { ...baseStateAction, label: retryActionLabel } : baseStateAction,
+    [baseStateAction, retryActionLabel])
+  const stateActionBusy = !!activeDiscussion && (actionBusyFor === activeDiscussion.id || wrapUp?.id === activeDiscussion.id)
   const hostRowActivity = useMemo(() => withDiscussionStateActivity(withWaitingActivity(delegationRowActivity, pendingQuestion), {
     discussion: activeDiscussion, state: activeState, summary: activeSummary, sessionWorking: isStreaming,
+    action: stateAction && <StateActionButton action={stateAction} busy={stateActionBusy} onRun={handleStateAction} />,
     renderDetails: close => activeDiscussion && activeState && (
       <DiscussionStateDetails discussion={activeDiscussion} state={activeState} orchestration={activeOrchestration}
         summary={activeSummary} view={summaryView} titleOf={summaryDiscussionTitle} onOpenDiscussion={id => { close(); handleSelectDiscussion(id) }}>
         {activeDelegations && (activeDelegations.ongoingCount > 0 || activeDelegations.unknownCount > 0) && <DelegationsInfo activity={activeDelegations} />}
       </DiscussionStateDetails>
     ),
-  }), [delegationRowActivity, pendingQuestion, activeDiscussion, activeState, activeOrchestration, activeDelegations, activeSummary, isStreaming, summaryView, summaryDiscussionTitle, handleSelectDiscussion])
+  }), [delegationRowActivity, pendingQuestion, activeDiscussion, activeState, activeOrchestration, activeDelegations, activeSummary, isStreaming, summaryView, summaryDiscussionTitle, handleSelectDiscussion, stateAction, stateActionBusy, handleStateAction])
 
   // A note held for the session's next turn is in the discussion but not in the conversation yet.
   const resolveHeldEvent = useCallback<ResolveEventQueueStatus>(part => {
@@ -2133,13 +2140,6 @@ export function ChatView({
           key={JSON.stringify([activeDiscussion.id, activeProviderRecovery.key])}
           recovery={activeProviderRecovery}
         />
-      )}
-      {/* Until the activity row has an action slot, the self-contained button sits right-aligned above the chat. */}
-      {activeState?.action && !isStreaming && (
-        <div className="flex justify-end px-3 pb-1">
-          <StateActionButton action={activeState.action.kind === "retry"
-            ? { ...activeState.action, label: retryLabel(lastPersonRequest(activeMessages)) } : activeState.action} busy={actionBusyFor === activeDiscussion?.id || wrapUp?.id === activeDiscussion?.id} onRun={handleStateAction} />
-        </div>
       )}
       <LiveReportHostProvider host={liveReportHost}>
         <ChatBlockRenderersProvider renderers={NOVA_BLOCKS}>

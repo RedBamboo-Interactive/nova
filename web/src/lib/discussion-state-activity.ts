@@ -16,19 +16,20 @@ export interface DiscussionStateActivityInput {
   sessionWorking?: boolean
   /** The Status dialog's body; the row draws it in its own dialog, under the state's colour, icon and heading. */
   renderDetails: (close: () => void) => ReactNode
+  /** The state's one button, at the end of the row (the chat row shows it only while these words lead). */
+  action?: ReactNode
 }
 
 /**
  * The open discussion's activity row says the discussion's state when it has something to say, in the row's one
- * design language: [its square] [its words] (then the one button, once the chat row has a slot for it), with no
- * glyph of its own beside the words; the icon is only the Status dialog's header. Done is the exception: one check
- * stands where its square would (the square is painted transparent, as the chat row always draws a marker). That state is then
+ * design language: [its square] [its words] [its one button], with no glyph of its own beside the words; the icon is
+ * only the Status dialog's header. Done is the exception: one check stands where its square would (shape "check"). That state is then
  * the whole row: one square (it leads in the spinner's place), and a pending question or the delegations it stands
  * for are in its details rather than beside it. Working is the session's own "Thinking…" row; idle, sleeping and
  * closed show no row. In those cases the host's own work (a pending question, delegations) passes through untouched.
  */
 export function withDiscussionStateActivity(host: ActivityStatusGroup | null, input: DiscussionStateActivityInput): ActivityStatusGroup | null {
-  const { discussion, state, summary, sessionWorking = false, renderDetails } = input
+  const { discussion, state, summary, sessionWorking = false, renderDetails, action } = input
   if (!discussion || !state || sessionWorking) return host
   const { heading, row } = STATE_PRESENTATION[state.kind]
   if (!row) return host
@@ -38,8 +39,8 @@ export function withDiscussionStateActivity(host: ActivityStatusGroup | null, in
     key: DISCUSSION_STATE_ITEM,
     title: heading,
     label: state.label,
-    color: done ? "transparent" : STATE_COLOURS[state.colour],
-    shape: "square",
+    color: STATE_COLOURS[state.colour],
+    shape: done ? "check" : "square",
     running: state.moving,
     ...(icon ? { icon } : {}),
     renderDetails,
@@ -48,9 +49,9 @@ export function withDiscussionStateActivity(host: ActivityStatusGroup | null, in
   const next = state.kind === "needs_you" ? null : summary?.text.nextStep?.trim() || null
   return {
     label: state.words,
-    ...(done && icon ? { icon } : {}),
     title: next ? `${state.words}\n${next}` : state.words,
     openKey: DISCUSSION_STATE_ITEM,
     items: [item],
+    ...(action ? { action } : {}),
   }
 }
