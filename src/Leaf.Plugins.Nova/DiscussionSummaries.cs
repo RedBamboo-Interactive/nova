@@ -453,7 +453,7 @@ public sealed class DiscussionSummaries(
             catch (Exception ex)
             {
                 nextChecks[d.EntityId] = (d.LastActivity, d.SessionId, now + RetryDelay);
-                logger.LogDebug(ex, "Discussion summary retry scheduled for {DiscussionId}", d.Id);
+                logger.LogWarning(ex, "Discussion summary generation failed for {DiscussionId}; retry in {Delay}", d.Id, RetryDelay);
             }
         }
     }
@@ -476,6 +476,7 @@ public sealed class DiscussionSummaries(
         var turn = await ReadTurnAsync(d, provenance, ct);
         if (turn is null)
         {
+            logger.LogDebug("Discussion {DiscussionId} has no settled turn to summarize yet", d.Id);
             nextChecks[d.EntityId] = (d.LastActivity, d.SessionId, now + TimeSpan.FromSeconds(30));
             return false;
         }
@@ -532,6 +533,8 @@ public sealed class DiscussionSummaries(
             || !TryParse(response.Text, input, out var text, out var evidence, d.Id, cited, readerName, facts.Blocker))
         {
             failedGenerations[d.EntityId] = (d.SessionId!, turn.Id, d.LastActivity, failures + 1);
+            logger.LogInformation("Discussion summary for {DiscussionId} failed (attempt {Attempt}): {Reason}",
+                d.Id, failures + 1, response.Success ? "the answer was not a valid summary" : response.Error);
             return true;
         }
         failedGenerations.Remove(d.EntityId);
@@ -539,7 +542,8 @@ public sealed class DiscussionSummaries(
         var latest = await compute.GetTranscriptPageAsync(d.SessionId!, 1, ct: ct, provenance: provenance);
         if (latest.Value is not { Page.BoundaryComplete: true } verified || verified.Page.Epoch != page.Page.Epoch
             || verified.Page.ThroughSequence != page.Page.ThroughSequence) return true;
-        await SaveAsync(d, version, text!, "fast", d.AgentId!, turn, page.Page, response.JobId, evidence, null, ct);
+        var (saved, _) = await SaveAsync(d, version, text!, "fast", d.AgentId!, turn, page.Page, response.JobId, evidence, null, ct);
+        logger.LogInformation("Discussion summary for {DiscussionId} generated (job {JobId}, save status {Status})", d.Id, response.JobId, saved);
         return true;
     }
 
@@ -871,11 +875,17 @@ public sealed class DiscussionSummaries(
         return ParseTurn(result?.RootElement, d);
     }
 
+    /// <summary>
+    /// The session's last turn when the session is settled: nothing queued, no work in flight, a completed or failed
+    /// last turn. Its status is Idle (process alive) or Stopped (process gone, e.g. after a RedCompute restart or an
+    /// idle reap): both hold the same settled transcript, so a Stopped session is summarized like an Idle one.
+    /// Starting, Active and Error are not settled.
+    /// </summary>
     internal static SettledTurn? ParseTurn(JsonElement? root, DiscussionRead d)
     {
         if (root is not { ValueKind: JsonValueKind.Object } doc
             || !doc.TryGetProperty("session", out var session) || session.ValueKind != JsonValueKind.Object
-            || String(session, "id") != d.SessionId || String(session, "status") != "Idle" || String(session, "workState") != "idle"
+            || String(session, "id") != d.SessionId || String(session, "status") is not ("Idle" or "Stopped") || String(session, "workState") != "idle"
             || !string.Equals(String(session, "userId"), d.OwnerId, StringComparison.OrdinalIgnoreCase)
             || !string.Equals(String(session, "ownerAgentId"), d.AgentId, StringComparison.OrdinalIgnoreCase)
             || !session.TryGetProperty("confidential", out var privacy) || privacy.ValueKind != JsonValueKind.False

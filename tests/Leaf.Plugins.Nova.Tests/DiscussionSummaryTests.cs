@@ -157,6 +157,24 @@ public sealed partial class DiscussionSummaryTests
         Assert.True(h.Compute.Requests > before);
     }
 
+    // Live regression: RedCompute reports a settled session whose process is gone (after a restart, an idle reap) as
+    // Stopped with workState idle and a completed last turn. It is as settled as Idle; refusing it silently stopped
+    // every summary because ParseTurn returned null and the sweep retried forever.
+    [Theory]
+    [InlineData("Idle", 1)]
+    [InlineData("Stopped", 1)]
+    [InlineData("Active", 0)]
+    [InlineData("Starting", 0)]
+    [InlineData("Error", 0)]
+    public async Task A_settled_session_is_summarized_whether_Idle_or_Stopped(string sessionStatus, int expected)
+    {
+        using var h = new Harness();
+        h.Compute.SessionStatus = sessionStatus;
+        h.Clock.Now = h.Compute.EndedAt.AddMinutes(3);
+        await h.SweepAsync();
+        Assert.Equal(expected, h.Compute.Generations);
+    }
+
     [Fact]
     public async Task A_new_Fast_summary_carries_the_current_format()
     {
@@ -1027,6 +1045,7 @@ public sealed partial class DiscussionSummaryTests
     {
         public DateTimeOffset EndedAt { get; } = DateTimeOffset.Parse("2026-11-27T21:01:00Z");
         public string Work { get; set; } = "idle";
+        public string SessionStatus { get; set; } = "Idle";
         public int Depth { get; set; }
         public long HighWater { get; set; } = 42;
         public int Requests { get; private set; }
@@ -1054,7 +1073,7 @@ public sealed partial class DiscussionSummaryTests
                 {
                     session = new
                     {
-                        id = "target-session", workState = Work, status = "Idle", userId = owner, ownerAgentId = agent,
+                        id = "target-session", workState = Work, status = SessionStatus, userId = owner, ownerAgentId = agent,
                         confidential = false, lastTurn = new { turnId = "settled", outcome = "completed", endedAt = EndedAt },
                     },
                     inputQueue = new { depth = Depth },
