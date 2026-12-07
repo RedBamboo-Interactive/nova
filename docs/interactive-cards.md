@@ -86,7 +86,7 @@ Verified in code on 2026-12-07.
 Side findings, not blocking:
 
 - `DiscussionsService.GetReactionsAsync` reads oldest-first and clamps to 1,000 records; the GET endpoint passes no
-  `since`. In a busy discussion every reaction after the first thousand silently disappears.
+  `since`. In a busy discussion every reaction after the first thousand silently disappears. Fixed separately.
 - `IPluginEvents.PublishAsync` mirrors every plugin event into `os:events`. Frequent side-data writes add rows there.
 - Cozy mode has no automated coverage in ui or chat.
 
@@ -211,20 +211,60 @@ A `CardContext` mirrors `ReactionContext`:
 A turn that comes from Send includes the card's values in the user message the Agent receives, in the same
 `key = value` form.
 
-### Prompt
+### Teaching the capability: Skill, Protocol and pointers
 
-A Nova Skill seed, `seeds/skills/interactive-cards`, carries:
+An Agent only uses a capability it knows about, so teaching it is part of the feature. Three layers, from deep to
+always-on.
 
-- the component signatures generated from `leaf-cards@1` by `library.prompt()` at build time;
-- the OpenUI syntax and built-in function sections;
-- Nova's own rules instead of the stock inline-mode ones:
-  - prose first; a card only when choosing, comparing, tuning or exploring is easier by hand than in words;
-  - one card per decision, written in the person's language;
-  - `@ToAssistant` messages read as if the person typed them;
-  - unsent state is where they left it, not an answer;
+**1. The `interactive-cards` Skill** (`seeds/skills/interactive-cards/`, the full manual, read on demand). It
+describes the capability carefully:
+
+- What a card is for, and when prose is better. Prose comes first; a card is for choosing, comparing, tuning or
+  exploring that is easier by hand than in words.
+- How the person's choices come back:
+  - draft state in the next context line, readable on demand through `GET cards`;
+  - Send as a turn with values;
+  - unsent state is where they left it, never an answer.
+- The authoring contract:
+  - the component signatures, generated from `leaf-cards@1` by `library.prompt()`;
+  - OpenUI syntax, `$variables`, expressions and built-in functions;
+  - allowed actions;
   - no `Query`/`Mutation`.
+- Voice:
+  - one card per decision;
+  - titles and labels in the person's language;
+  - `@ToAssistant` messages written as if the person typed them.
+- Media: plain markdown for showing a single thing; `Image`/`Gallery`/`Audio`/`Video`/`Entity` inside a card only
+  when it is part of a choice or a composition.
+- Worked examples, including the outfit picker and a decision card, plus a short troubleshooting section built from
+  the structured parser errors.
 
-A drift test regenerates the signature section and fails when the seed is stale.
+A drift test regenerates the signature section from the library and fails when the seed is stale. These rules
+replace the stock inline-mode rules, which were written for editing dashboards.
+
+**2. The `cards` Protocol** (`seeds/protocols/cards.md`, always on). Protocol seeds become plugin-owned
+`agent-protocol` entities that Agents select, and they render as titled blocks after the Output Protocol, as
+"Reactions" and "I Need You" do today (`AgentProtocols.Render`). It is a few lines:
+
+- when a card helps and that prose stays the default;
+- that unsent choices reach the Agent as context and are not answers;
+- that the full contract is in the `interactive-cards` Skill.
+
+It is selected by default for Nova Agents, with a test beside `AgentProtocolTests` that checks its frontmatter and
+its pointer to the Skill.
+
+**3. Pointers from the generic layers.**
+
+- The `leaf-foundations` Skill seed gets a short "Chat output" entry that names cards, the Skill and the media
+  rule, so any Leaf Agent that reads the foundations discovers the capability.
+- The Agent Capabilities text, which today carries the "Image output rule", gains one sentence: images stay inline
+  markdown, and interactive choices use a card (see `interactive-cards`). For the live Nova Agent this changes
+  through its entity contract. For new Agents, phase 3 locates the source of the default Agent seed (it is not a
+  tracked file in the redleaf repository, only in release outputs) and changes it there.
+
+The Code session's Skills come from its repository, not from Nova, so Code Agents learn cards only when their own
+Agent selects the Skill. That is deliberate: Code renders cards from day one but is not encouraged to author them
+until we want it to.
 
 ### Native questions
 
@@ -236,7 +276,11 @@ to `/question`. Only its rendering changes to `cards/components`: `Choice`/`Mult
 
 ### Media and embeds
 
-- Markdown `img` and video links map to `Image`/`Video`.
+The chat renderer intercepts plain media markdown and draws it with the library, so authoring stays simple and the
+look is shared:
+
+- Markdown `img` and video links map to `Image`/`Video` through the existing `img` override in
+  `useMarkdownComponents`. Consecutive image-only paragraphs become one `Gallery`.
 - Audio parts map to `Audio`, which keeps the avatar ring of `AudioPlayerWidget` but is built on ui `AudioPlayer`.
 - Lone-link entity paragraphs map to `Entity` over `EntityCard`.
 - The lightbox becomes ui `MediaViewer`.
@@ -317,7 +361,11 @@ Repo: nova · `feature/interactive-cards`.
   - tests modelled on `ReactionContextTests`.
 - Web: the `CardHost` implementation (preload on discussion open, debounced save, WebSocket sync, Send through the
   discussion message path) and the values chip on user bubbles.
-- The Skill seed `interactive-cards` with the drift test, and a protocol note in `seeds/protocols`.
+- Teaching the capability:
+  - the `interactive-cards` Skill seed with its drift test;
+  - the `cards` Protocol seed, selected by default, with its test;
+  - the `leaf-foundations` pointer;
+  - the Capabilities sentence on the Nova Agent entity and in the default Agent seed.
 
 Acceptance, in a disposable test host:
 
@@ -367,9 +415,15 @@ Phases 0 to 2 are one focused packages stream, roughly the size of the reactions
 Phase 3 is comparable to reactions on the backend (8 to 12 files plus tests). Phases 4 and 5 are independent of
 each other once phase 1 lands, and can run in parallel worktrees.
 
-## Open decisions for Laurent
+## Decisions
 
-1. Library home: `@redbamboo/chat/src/cards` (recommended) or a new `@redbamboo/cards` package.
-2. Images inside cards: the same policy as markdown images (recommended), or Leaf assets only.
-3. Name shown in Settings and docs: "Cards"?
-4. Whether the reactions 1,000-record bug gets fixed in this stream or on its own.
+Settled with Laurent on 2026-12-07:
+
+1. **Library home.** `@redbamboo/chat/src/cards`.
+2. **Images.** Images inside cards follow the same policy as markdown images. Markdown images are intercepted and
+   rendered by the library's media components.
+3. **Name.** "Cards". There is no user-facing toggle, so no product branding is needed. The name is used only where
+   something must be called something: the `cards` Protocol, the `interactive-cards` Skill, `chat/src/cards`, and
+   `leaf-cards` as the library id. The feature is not named after OpenUI, which is a dependency we could replace.
+   The fence language stays `openui-lang`, because that is what the language's own tooling and prompt use.
+4. **Reactions bug.** It is fixed on its own branch, separately from this stream.
