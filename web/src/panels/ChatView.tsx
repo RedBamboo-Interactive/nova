@@ -23,7 +23,7 @@ import { NovaStatusLine } from "../components/nova-status-line"
 import { DelegationsInfo, delegationActivityGroup } from "../components/delegation-activity"
 import { withWaitingActivity } from "../lib/waiting-activity"
 import { withDiscussionStateActivity } from "../lib/discussion-state-activity"
-import { discussionStateResolver } from "../lib/discussion-state"
+import { STATE_COLOURS, discussionStateResolver } from "../lib/discussion-state"
 import { PERMISSION_NOTICE_SUMMARY } from "../lib/permission-notices"
 import { WorktreeChips } from "../components/discussion/worktree-chips"
 import { DiscussionBehaviourList, OrchestrationStatus, orchestrationAccent, type BehaviourItem } from "../components/discussion/discussion-behaviour"
@@ -1769,7 +1769,7 @@ export function ChatView({
   const stateActionBusy = !!activeDiscussion && (actionBusyFor === activeDiscussion.id || wrapUp?.id === activeDiscussion.id)
   const hostRowActivity = useMemo(() => withDiscussionStateActivity(withWaitingActivity(delegationRowActivity, pendingQuestion), {
     discussion: activeDiscussion, state: activeState, summary: activeSummary, sessionWorking: isStreaming,
-    action: stateAction && <StateActionButton action={stateAction} busy={stateActionBusy} onRun={handleStateAction} />,
+    action: stateAction && <StateActionButton action={stateAction} color={activeState ? STATE_COLOURS[activeState.colour] : undefined} busy={stateActionBusy} onRun={handleStateAction} />,
     renderDetails: close => activeDiscussion && activeState && (
       <DiscussionStateDetails discussion={activeDiscussion} state={activeState} orchestration={activeOrchestration}
         summary={activeSummary} view={summaryView} titleOf={summaryDiscussionTitle} onOpenDiscussion={id => { close(); handleSelectDiscussion(id) }}>

@@ -11,20 +11,24 @@ const ICONS: Record<StateAction["kind"], string> = {
 }
 
 /**
- * The one button of a your-turn or Done discussion. Its label names the concrete next step (never "Continue"); it is
- * @redbamboo/ui's secondary button, with no message preview, edit pencil or tooltip of the message beside it. It is
- * just the button (compact, one row high, no wrapper or padding) so it can be handed to the activity row's action
- * slot as it is.
+ * The one button of a your-turn or Done discussion. Its label names the concrete next step (never "Continue"), with
+ * no message preview, edit pencil or tooltip of the message beside it. It wears the chat's own glass, the same as the
+ * pending-question card (translucent overlay, thin overlay border, brighter on hover), so it sits in the cozy shell's
+ * frosted cards instead of reading as an opaque slab; its icon takes the state's colour (teal, or red for a failure).
+ * Just the button, one row high, so it can be handed to the activity row's action slot as it is.
  */
-export function StateActionButton({ action, busy = false, onRun }: {
+export function StateActionButton({ action, color, busy = false, onRun }: {
   action: StateAction
+  /** The state's colour, for the icon. */
+  color?: string
   busy?: boolean
   onRun: (action: StateAction) => void
 }) {
   return (
-    <Button type="button" variant="secondary" size="sm" disabled={busy} onClick={() => onRun(action)}
-      data-slot="discussion-state-action" data-action-kind={action.kind} className="max-w-full shrink-0">
-      <i aria-hidden="true" className={`${ICONS[action.kind]} text-xs`} />
+    <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => onRun(action)}
+      data-slot="discussion-state-action" data-action-kind={action.kind}
+      className="max-w-full shrink-0 rounded-md border-overlay-10 bg-overlay-4 text-contrast hover:border-overlay-20 hover:bg-overlay-6">
+      <i aria-hidden="true" className={`${ICONS[action.kind]} text-xs`} style={color ? { color } : undefined} />
       <span className="truncate">{action.label}</span>
     </Button>
   )
