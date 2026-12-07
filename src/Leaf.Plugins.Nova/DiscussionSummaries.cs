@@ -90,9 +90,19 @@ public sealed record SummaryText(
 public sealed record DiscussionSummary(
     string Version, SummaryText Text, string Source, DateTimeOffset UpdatedAt, string UpdatedBy,
     string SessionId, DateTime BasisActivity, string? TurnId = null, string? Epoch = null,
-    long? ThroughSequence = null, Guid? JobId = null, string[]? EvidenceMessageUids = null)
+    long? ThroughSequence = null, Guid? JobId = null, string[]? EvidenceMessageUids = null, int? Format = null)
 {
     internal const string DataKey = "auto_summary";
+    /// <summary>Current Fast summary format (2 added the prepared action). Absent on a stored summary means 1.</summary>
+    internal const int CurrentFormat = 2;
+
+    /// <summary>
+    /// A settled Fast summary written before the action existed, for a discussion that is still open and not
+    /// waiting on the owner or on another discussion: regenerated once so it can gain its action.
+    /// </summary>
+    internal bool NeedsActionBackfill => Source == "fast" && (Format ?? 1) < CurrentFormat
+        && (Text.Status is "in_progress" or "complete" || Text.Status == "waiting" && Text.WaitingDiscussion is null);
+
     // Old discussions may still carry "auto_summary_override", a retired per-discussion switch: it is never read
     // or written. A discussion's summary is its status, so nothing per discussion turns it off.
 
@@ -296,7 +306,8 @@ public sealed class DiscussionSummaries(
             var view = View(current, defaultEnabled);
             if (!view.Enabled || expectedVersion != view.Version || current.SessionId is null) return (409, view);
             var summary = new DiscussionSummary(Guid.NewGuid().ToString("N"), text, source, clock.GetUtcNow(), actor,
-                current.SessionId, current.LastActivity, turn?.Id, page?.Epoch, page?.ThroughSequence, job, evidence);
+                current.SessionId, current.LastActivity, turn?.Id, page?.Epoch, page?.ThroughSequence, job, evidence,
+                source == "fast" ? DiscussionSummary.CurrentFormat : null);
             var patched = DiscussionStore.Map(await entities.PatchAsync(current.EntityId, new JsonObject
             {
                 [DiscussionSummary.DataKey] = JsonSerializer.SerializeToNode(summary, DiscussionSummary.Json),
@@ -469,7 +480,7 @@ public sealed class DiscussionSummaries(
             return false;
         }
         if (d.AutoSummary is { } old && old.SessionId == d.SessionId && old.BasisActivity == d.LastActivity
-            && (old.TurnId == turn.Id || old.Source != "fast" && old.UpdatedAt >= turn.EndedAt))
+            && (old.TurnId == turn.Id && !old.NeedsActionBackfill || old.Source != "fast" && old.UpdatedAt >= turn.EndedAt))
         {
             nextChecks[d.EntityId] = (d.LastActivity, d.SessionId, now + SettledRecheckDelay);
             return false;

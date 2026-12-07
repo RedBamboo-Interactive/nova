@@ -157,6 +157,51 @@ public sealed partial class DiscussionSummaryTests
         Assert.True(h.Compute.Requests > before);
     }
 
+    [Fact]
+    public async Task A_new_Fast_summary_carries_the_current_format()
+    {
+        using var h = new Harness();
+        h.Clock.Now = h.Compute.EndedAt.AddMinutes(3);
+        await h.SweepAsync();
+        Assert.Equal(DiscussionSummary.CurrentFormat, (await h.ReadAsync()).AutoSummary!.Format);
+    }
+
+    [Theory]
+    [InlineData("fast", "in_progress", null, 1)]
+    [InlineData("fast", "complete", null, 1)]
+    [InlineData("fast", "waiting", null, 1)]
+    [InlineData("fast", "in_progress", 2, 0)]
+    [InlineData("person", "in_progress", null, 0)]
+    [InlineData("agent", "complete", null, 0)]
+    [InlineData("fast", "needs_you", null, 0)]
+    [InlineData("fast", "waiting", null, 0, "discussion:other-1")]
+    public async Task A_settled_old_format_summary_is_regenerated_once_to_gain_its_action(
+        string source, string status, int? format, int expected, string? waitingOn = null)
+    {
+        using var h = new Harness();
+        h.Clock.Now = h.Compute.EndedAt.AddMinutes(3);
+        await h.SweepAsync();
+        Assert.Equal(1, h.Compute.Generations);
+
+        var stored = (await h.ReadAsync()).AutoSummary!;
+        var text = status == "needs_you"
+            ? new SummaryText(status, "Approval", "Ready.", null, "Approve it", "you")
+            : new SummaryText(status, "Lab release", "The test is ready.", null, null, waitingOn);
+        var seeded = stored with { Source = source, Text = text, Format = format };
+        await h.F.Store.PatchAsync(h.F.Target.Id, new JsonObject
+        {
+            [DiscussionSummary.DataKey] = JsonSerializer.SerializeToNode(seeded, DiscussionSummary.Json),
+        });
+
+        for (var i = 0; i < 3; i++)
+        {
+            h.Clock.Now = h.Clock.Now.AddMinutes(31);
+            await h.SweepAsync();
+        }
+        Assert.Equal(1 + expected, h.Compute.Generations);
+        if (expected == 1) Assert.Equal(DiscussionSummary.CurrentFormat, (await h.ReadAsync()).AutoSummary!.Format);
+    }
+
     [Theory]
     [InlineData("working", 0)]
     [InlineData("background", 0)]
