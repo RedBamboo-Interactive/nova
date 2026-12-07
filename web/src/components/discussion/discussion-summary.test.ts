@@ -84,16 +84,16 @@ test("the summary details: what you need to do, where, overview, what's next, up
   // The footer only dates it.
   assert.match(details, /<p class="text-xs text-text-muted">Updated <time dateTime="2026-11-28T09:04:00Z">/)
   assert.match(details, /<time dateTime="2026-11-28T09:04:00Z">/)
-  // The action block wears the state's red, never amber, the brand or magenta.
-  assert.match(details, /data-slot="discussion-summary-action" class="rounded-lg border border-accent-red-a30 bg-accent-red-a10 /)
-  assert.match(details, /class="mb-1 text-xs font-semibold text-accent-red">What you need to do/)
+  // The action block wears the state's teal, never amber, the brand or magenta.
+  assert.match(details, /data-slot="discussion-summary-action" class="rounded-lg border border-accent-teal-a30 bg-accent-teal-a10 /)
+  assert.match(details, /class="mb-1 text-xs font-semibold text-accent-teal">What you need to do/)
   assert.doesNotMatch(details, /text-primary|primary-a|domain-presence|accent-gold|amber/)
 
-  // Stopped before it finished: no summarised action, so the state's words say what to do.
+  // Stalled mid-task: no summarised action, so the state's own words (its label) say where it is.
   const stopped = await render(({ DiscussionSummaryDetails }, h) => h(DiscussionSummaryDetails, {
     summary: { ...needsYou, text: { ...needsYou.text, status: "in_progress", userAction: null, waitingOn: null } }, state: stoppedRed,
   }))
-  assert.match(stopped, /What you need to do<\/h3><p class="font-medium text-contrast">Stopped before it finished: tell it to continue, or close it<\/p>/)
+  assert.match(stopped, /What you need to do<\/h3><p class="font-medium text-contrast">Paused · /)
   assert.doesNotMatch(stopped, /Summary: |In progress/)
 
   const complete = await render(({ DiscussionSummaryDetails }, h) => h(DiscussionSummaryDetails, {
@@ -112,11 +112,11 @@ test("the Status details: under the row's colour, icon and heading, the words fi
         { discussion: discussionBase, state: red, summary: needsYou, view: resolvedView, onOpenDiscussion: () => close() }),
     })
     // The dialog's header: the same square colour, icon and the state's heading.
-    assert.deepEqual([group.items[0].color, group.items[0].icon, group.items[0].title], ["var(--color-accent-red)", "ph-bold ph-hand-palm", "Needs you"])
+    assert.deepEqual([group.items[0].color, group.items[0].icon, group.items[0].title], ["var(--color-accent-teal)", "ph-bold ph-hand-palm", "Needs you"])
     assert.equal(group.icon, group.items[0].icon)
     return group.items[0].renderDetails(() => {})
   })
-  assert.match(html, /data-slot="discussion-state-details" data-state-colour="red"/)
+  assert.match(html, /data-slot="discussion-state-details" data-state-colour="teal"/)
   // Said once: the action block carries the action and where; no leading words line, no state in the footer.
   assert.doesNotMatch(html, /data-slot="discussion-state-text"|Summary: /)
   assert.equal(html.match(/Approve the Sandbox launch/g)?.length, 1)
@@ -173,7 +173,7 @@ test("delegated: the details carry what the one square stands for", async () => 
 test("without a summary, the details still say the state and what to do", async () => {
   const asked = discussionState({ discussion: discussionBase, awaitingAnswer: "question" })
   const html = await render(({ DiscussionStateDetails }, h) => h(DiscussionStateDetails, { discussion: discussionBase, state: asked, summary: null }))
-  assert.match(html, /What you need to do<\/h3><p class="font-medium text-contrast">Answer the question, in this discussion<\/p>/)
+  assert.match(html, /What you need to do<\/h3><p class="font-medium text-contrast">Answer the question<\/p>/)
   assert.equal(html.match(/Answer the question/g)?.length, 1)
   assert.ok(html.includes("No summary yet."))
   const confidential = await render(({ DiscussionStateDetails }, h) => h(DiscussionStateDetails, {

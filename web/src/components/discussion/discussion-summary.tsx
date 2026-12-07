@@ -38,14 +38,14 @@ function ActionSection({ state, details, onOpenDiscussion }: {
   const where = actionIn && (onOpenDiscussion ? (
     <button type="button" data-slot="discussion-summary-open-via"
       onClick={() => onOpenDiscussion(actionIn.discussionId)}
-      className="underline underline-offset-2 hover:text-accent-red focus-visible:outline-2 focus-visible:outline-primary rounded-sm">
+      className="underline underline-offset-2 hover:text-accent-teal focus-visible:outline-2 focus-visible:outline-primary rounded-sm">
       {actionIn.title}
     </button>
   ) : actionIn.title)
   return (
     <section aria-labelledby="summary-action" data-slot="discussion-summary-action"
-      className="rounded-lg border border-accent-red-a30 bg-accent-red-a10 px-3 py-2.5">
-      <h3 id="summary-action" className="mb-1 text-xs font-semibold text-accent-red">What you need to do</h3>
+      className="rounded-lg border border-accent-teal-a30 bg-accent-teal-a10 px-3 py-2.5">
+      <h3 id="summary-action" className="mb-1 text-xs font-semibold text-accent-teal">What you need to do</h3>
       <p className="font-medium text-contrast">
         {actionIn ? <>{capitalise(details!.userAction!.trim())}, in {where}</>
           : state.kind === "needs_you" ? state.words : capitalise(details!.userAction!.trim())}

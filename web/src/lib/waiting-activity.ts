@@ -1,9 +1,9 @@
 import type { ActivityStatusGroup, PendingQuestion } from "@redbamboo/chat"
 import { STATE_COLOURS } from "./discussion-state.ts"
 
-// A pending question or approval is red everywhere: the row's square, the chip and here. Never amber, which would
+// A pending question or approval is teal (your turn) everywhere: the row's square, the chip and here. Never amber, which would
 // read as the gold of work in progress.
-const WAITING_COLOR = STATE_COLOURS.red
+const WAITING_COLOR = STATE_COLOURS.teal
 
 /**
  * The shared chat draws its own session line only while a turn streams, and

@@ -30,7 +30,9 @@ function DiscussionStateSquare({ state }: { state: DiscussionState }) {
   return (
     <span data-slot="discussion-state" data-state-colour={state.colour} data-state-moving={state.moving || undefined}
       role="img" aria-label={state.label} title={state.label} className="inline-flex shrink-0">
-      <MorphSpinner color={STATE_COLOURS[state.colour]} paused={!state.moving} />
+      {state.mark === "check"
+        ? <span aria-hidden="true" data-slot="discussion-state-check-badge" className="inline-flex size-3 items-center justify-center rounded-[3px] bg-card"><i data-slot="discussion-state-check" className="ph-bold ph-check text-text-muted" style={{ fontSize: 10, lineHeight: 1 }} /></span>
+        : <MorphSpinner color={STATE_COLOURS[state.colour]} paused={!state.moving} />}
     </span>
   )
 }
@@ -277,6 +279,7 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
         className={[
           "[&_[data-slot=item-list-icon]]:relative [&_[data-slot=item-list-icon]]:overflow-visible",
           archived ? "[&_[data-slot=item-list-title]]:opacity-50"
+          : state.kind === "done" ? "[&_[data-slot=item-list-title]]:text-text-muted"
           : unread ? "[&_[data-slot=item-list-title]]:text-contrast [&_[data-slot=item-list-title]]:font-semibold"
           : "",
         ].filter(Boolean).join(" ")}

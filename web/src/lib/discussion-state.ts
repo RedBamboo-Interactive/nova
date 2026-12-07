@@ -1,21 +1,21 @@
 import type { BackgroundTaskInfo } from "@redbamboo/chat"
 import type { DiscussionDelegationActivity, DiscussionInfo } from "./types.ts"
 import type { DiscussionSummary, DiscussionSummaryView } from "./discussion-summaries.ts"
-import { currentDiscussionSummary, waitingDiscussionId } from "./discussion-summaries.ts"
+import { currentDiscussionSummary, summaryAction, waitingDiscussionId } from "./discussion-summaries.ts"
 import { BEHAVIOUR_ICONS, behaviourMarks } from "./discussion-behaviours.ts"
 import { BUILTIN_EVENTS } from "./event-type-resolution.ts"
 import { delegationActivityLabel } from "./delegation-activity.ts"
 
 /**
- * The one answer a discussion row gives to "will this move without me?", strongest first:
- * red, it stopped and needs you; gold, it is doing something now; magenta, it progresses without you
- * (delegated work, an ongoing orchestration); teal, idle with its session alive; grey, its session sleeps.
- * Gold and magenta animate, as neither is idling; red, teal and grey stay still.
+ * The one answer a discussion row gives to "whose turn is it?", strongest first:
+ * teal, yours (it needs you, or a prepared step waits for you to launch it); gold, it is doing something now;
+ * magenta, it moves elsewhere (delegated work, an orchestration, another discussion it waits on); muted, done
+ * (a check, not a square); grey, resting. Gold and magenta animate, as neither is idling.
  */
-export type DiscussionColour = "red" | "gold" | "magenta" | "teal" | "grey"
+export type DiscussionColour = "teal" | "gold" | "magenta" | "muted" | "grey"
 
 /** What a discussion's state is, before how it looks. */
-export type DiscussionStateKind = "needs_you" | "working" | "orchestrated" | "delegated" | "done" | "idle" | "sleeping" | "closed"
+export type DiscussionStateKind = "needs_you" | "working" | "orchestrated" | "delegated" | "waiting_on" | "done" | "idle" | "sleeping" | "closed"
 
 export interface StatePresentation {
   /** What the state is called: the tooltip's lead and the Status dialog's title. */
@@ -24,7 +24,7 @@ export interface StatePresentation {
   icon: string | null
   /**
    * Whether the open discussion's activity row shows it. Working is the session's own row ("Thinking…"); idle,
-   * sleeping and closed have nothing to say, so no row: the list square still shows teal or grey at a glance.
+   * sleeping and closed have nothing to say, so no row: the list square still shows grey at a glance.
    */
   row: boolean
 }
@@ -32,28 +32,42 @@ export interface StatePresentation {
 /**
  * The one presentation table: the list square's tooltip, the activity row and its Status dialog all read it, with the
  * colour from STATE_COLOURS, so each state looks the same everywhere: [its colour][its icon][its words].
- * Icons are glyphs the product already uses: the hand and the check were the list's summary glyphs (36cf1e2), the
- * heartbeat is Orchestrated in Info, and the code glyph is the delegation item's own.
  */
 export const STATE_PRESENTATION: Record<DiscussionStateKind, StatePresentation> = {
   needs_you: { heading: "Needs you", icon: "ph-bold ph-hand-palm", row: true },
   working: { heading: "Working", icon: null, row: false },
   orchestrated: { heading: "Orchestrated", icon: BEHAVIOUR_ICONS.orchestrated, row: true },
   delegated: { heading: "Delegated work", icon: BUILTIN_EVENTS.delegation!.icon ?? null, row: true },
-  done: { heading: "Done", icon: "ph-bold ph-check-circle", row: true },
+  waiting_on: { heading: "Waiting", icon: "ph-bold ph-hourglass-medium", row: true },
+  done: { heading: "Done", icon: "ph-bold ph-check", row: true },
   idle: { heading: "Idle", icon: null, row: false },
   sleeping: { heading: "Sleeping", icon: null, row: false },
   closed: { heading: "Closed", icon: null, row: false },
 }
+
+/**
+ * The one button a your-turn or Done row carries; its label names the concrete next step, never a bare "Continue".
+ * answer: scroll to and focus this discussion's pending question or approval. open_discussion: go to the discussion
+ * that holds what the reader must do. send / wrap_up: the summary writer's prepared step (see SummaryAction).
+ */
+export type StateAction =
+  | { kind: "answer"; label: string }
+  | { kind: "open_discussion"; label: string; discussionId: string }
+  | { kind: "send"; label: string; message: string }
+  | { kind: "wrap_up"; label: string; message: string }
 
 export interface DiscussionState {
   kind: DiscussionStateKind
   colour: DiscussionColour
   /**
    * The square animates while the discussion is not idling: gold (it works) and magenta (it progresses without you,
-   * even while its session rests between steps). Red, teal and grey stay still.
+   * even while its session rests between steps). Teal, muted and grey stay still.
    */
   moving: boolean
+  /** Done is a check glyph, every other state a square. */
+  mark: "square" | "check"
+  /** The row's one button; null when there is nothing to launch (the words alone then say what is going on). */
+  action: StateAction | null
   /** Its icon, from STATE_PRESENTATION. */
   icon: string | null
   /** Its words: the activity row's text and the Status dialog's first line, e.g. "Done · Shipped the fix". */
@@ -91,16 +105,14 @@ const DELEGATION_MAGENTA = `var(--color-accent-magenta, ${BUILTIN_EVENTS.delegat
  * Gold is the theme's working colour; magenta is the chat activity row's delegation colour.
  */
 export const STATE_COLOURS: Record<DiscussionColour, string> = {
-  red: "var(--color-accent-red)",
+  teal: "var(--color-accent-teal)",
   gold: "var(--color-accent-gold)",
   magenta: DELEGATION_MAGENTA,
-  teal: "var(--color-accent-teal)",
+  muted: "var(--color-text-muted)",
   grey: "var(--color-text-disabled)",
 }
 
-const RANK: Record<DiscussionColour, number> = { red: 4, gold: 3, magenta: 2, teal: 1, grey: 0 }
-
-export const STOPPED_BEFORE_FINISHED = "Stopped before it finished: tell it to continue, or close it"
+const RANK: Record<DiscussionColour, number> = { teal: 4, gold: 3, magenta: 2, muted: 1, grey: 0 }
 
 function runningTasks(tasks: readonly BackgroundTaskInfo[] | undefined) {
   return tasks?.filter(task => !task.status || task.status === "running") ?? []
@@ -114,22 +126,30 @@ function plural(count: number, one: string, many: string) {
   return `${count} ${count === 1 ? one : many}`
 }
 
-function state(kind: DiscussionStateKind, colour: DiscussionColour, words: string): DiscussionState {
+function state(kind: DiscussionStateKind, colour: DiscussionColour, words: string, action: StateAction | null = null): DiscussionState {
   const { heading, icon } = STATE_PRESENTATION[kind]
   return {
-    kind, colour, moving: colour === "gold" || colour === "magenta", icon, words,
+    kind, colour, moving: colour === "gold" || colour === "magenta", mark: kind === "done" ? "check" : "square", action, icon, words,
     label: words === heading || words.startsWith(`${heading} · `) ? words : `${heading}: ${words}`,
   }
 }
 
-/**
- * The actionable line: the action, then where. The Heartbeat's decisions already say where; a Fast summary's action
- * is in this discussion, unless the server resolved it through the discussion this one waits on.
- */
-function actionLine(summary: DiscussionSummary, view: DiscussionSummaryView | undefined) {
-  const action = capitalise((summary.text.userAction ?? summary.text.label).trim())
-  if (view?.via) return `${action}, in ${view.via.title?.trim() || "another discussion"}`
-  return summary.source === "agent" ? action : `${action}, in this discussion`
+/** What the reader must do, in the reader's words; where it lives is the button's business (via opens it). */
+function actionLine(summary: DiscussionSummary) {
+  return capitalise((summary.text.userAction ?? summary.text.label).trim())
+}
+
+/** A stalled or externally blocked summary's words: what it is, then its label and, when known, the next step. */
+function pausedWords(summary: DiscussionSummary) {
+  const head = summary.text.status === "waiting" ? "Waiting" : "Paused"
+  const label = summary.text.label.trim()
+  return label ? `${head} · ${label}` : head
+}
+
+/** The prepared step as the row's button, when the summary carries a well-formed one. */
+function preparedAction(summary: DiscussionSummary): StateAction | null {
+  const action = summaryAction(summary)
+  return action && { kind: action.kind, label: action.label, message: action.message }
 }
 
 /** An orchestration's decision line alone: what it waits on, or the step it took. */
@@ -152,13 +172,18 @@ export function discussionState({ discussion, delegations, backgroundTasks, awai
   // No client signal says a non-open discussion has queued input, so queued input is not an input here.
   const driven = working || tasks > 0 || delegated > 0 || orchestrated
 
-  // red: it waits on the person, or it stopped before finishing and only the person can restart it.
-  if (awaitingAnswer) return state("needs_you", "red", awaitingAnswer === "permission"
-    ? "Approve or deny the request, in this discussion"
-    : awaitingAnswer === "question" ? "Answer the question, in this discussion" : "Waiting for your response")
-  if (summary?.text.status === "needs_you") return state("needs_you", "red", actionLine(summary, summaryView))
-  if ((summary?.text.status === "in_progress" || summary?.text.status === "waiting") && !driven)
-    return state("needs_you", "red", STOPPED_BEFORE_FINISHED)
+  // teal: it is the person's turn.
+  if (awaitingAnswer) {
+    const permission = awaitingAnswer === "permission"
+    return state("needs_you", "teal", permission ? "Approve or deny the request" : awaitingAnswer === "question" ? "Answer the question" : "Waiting for your response",
+      { kind: "answer", label: permission ? "Go to the request" : "Go to the question" })
+  }
+  if (summary?.text.status === "needs_you") {
+    const via = summaryView?.via
+    return state("needs_you", "teal", actionLine(summary), via
+      ? { kind: "open_discussion", discussionId: via.discussionId, label: `Open ${via.title?.trim() || "the other discussion"}` }
+      : null)
+  }
 
   // gold: the session itself, or its own background work.
   if (working) return state("working", "gold", "Working")
@@ -168,11 +193,21 @@ export function discussionState({ discussion, delegations, backgroundTasks, awai
   if (delegated > 0 && delegations) return state("delegated", "magenta", delegationActivityLabel(delegations))
   if (orchestrated) return state("orchestrated", "magenta", decisionLine(summary, titleOf))
 
+  if (!driven && summary) {
+    const waitedOn = waitingDiscussionId(summary)
+    // Still waiting on another discussion after the server found nothing for the reader there: it moves elsewhere.
+    if (summary.text.status === "waiting" && waitedOn)
+      return state("waiting_on", "magenta", `Waiting on ${titleOf?.(waitedOn)?.trim() || "another discussion"}`)
+    // Stalled mid-task, or waiting on something outside Nova: the reader's turn, with the prepared step if there is one.
+    if (summary.text.status === "in_progress" || summary.text.status === "waiting")
+      return state("needs_you", "teal", pausedWords(summary), preparedAction(summary))
+  }
+
   if (summary?.text.status === "complete") {
     const achieved = summary.text.label.trim()
-    return state("done", discussion.status === "idle" ? "teal" : "grey", achieved ? `Done · ${achieved}` : "Done")
+    return state("done", "muted", achieved ? `Done · ${achieved}` : "Done", preparedAction(summary))
   }
-  return discussion.status === "idle" ? state("idle", "teal", "Idle") : state("sleeping", "grey", "Sleeping")
+  return discussion.status === "idle" ? state("idle", "grey", "Idle") : state("sleeping", "grey", "Sleeping")
 }
 
 /** The strongest of several states, for a collapsed group; null when there are none. */

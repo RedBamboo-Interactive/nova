@@ -137,7 +137,9 @@ function DiscussionLink({ id, discussion }: { id: string; discussion: Discussion
   const state = (stateOf ?? (d => discussionState({ discussion: d })))(discussion)
   return (
     <Link to={discussionPath(id)} title={state.label} className="group/d inline-flex min-w-0 items-center gap-1.5 text-[13px] font-semibold text-contrast">
-      <span aria-hidden="true" data-state-colour={state.colour} className="size-1.5 shrink-0 rounded-full" style={{ background: STATE_COLOURS[state.colour] }} />
+      {state.mark === "check"
+        ? <i aria-hidden="true" data-state-colour={state.colour} className="ph-bold ph-check shrink-0 text-[9px] text-text-muted" />
+        : <span aria-hidden="true" data-state-colour={state.colour} className="size-1.5 shrink-0 rounded-full" style={{ background: STATE_COLOURS[state.colour] }} />}
       <span className="min-w-0 truncate group-hover/d:underline">{discussion.title || id}</span>
     </Link>
   )

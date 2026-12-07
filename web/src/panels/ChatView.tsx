@@ -44,6 +44,9 @@ import { useReactions } from "../hooks/use-reactions"
 import { useDisc, useNovaPendingContext, useSidebarGrouping } from "../App"
 import { useSessionStats } from "../hooks/use-session-stats"
 import { ProviderRecoveryNotice } from "../components/discussion/provider-recovery-notice"
+import { StateActionButton } from "../components/discussion/state-action-button"
+import { WRAP_UP_START_TIMEOUT_MS, focusPendingPrompt, wrapUpStep, type WrapUpPhase } from "../lib/discussion-state-action"
+import type { StateAction } from "../lib/discussion-state"
 import { DelegatedCostSummary, DiscussionCostPanel, useDiscussionCost } from "../components/discussion/discussion-cost"
 import { useSessionInfoSources } from "../hooks/use-session-info-sources"
 import { DiscussionRunOnSetting, runOnAvailable } from "../components/run-on"
@@ -1099,6 +1102,39 @@ export function ChatView({
     navigate("/apps/nova/chat")
   }, [activeDiscussionId, archiveDiscussion, navigate])
 
+  // The state row's one button. "send" posts the prepared message as the person's own through the composer's send
+  // path; "wrap_up" does the same, then closes the discussion through the archive path once that turn has completed.
+  const [wrapUp, setWrapUp] = useState<{ id: string; phase: WrapUpPhase } | null>(null)
+  const [actionBusyFor, setActionBusyFor] = useState<string | null>(null)
+  const handleStateAction = useCallback(async (action: StateAction) => {
+    if (!activeDiscussionId) return
+    switch (action.kind) {
+      case "answer": focusPendingPrompt(); return
+      case "open_discussion": handleSelectDiscussion(action.discussionId); return
+      case "send":
+      case "wrap_up": {
+        const id = activeDiscussionId
+        setActionBusyFor(id)
+        if (action.kind === "wrap_up") setWrapUp({ id, phase: "sent" })
+        try { await sendMessage(id, action.message) }
+        catch { setWrapUp(current => current?.id === id ? null : current) }
+        finally { setActionBusyFor(current => current === id ? null : current) }
+      }
+    }
+  }, [activeDiscussionId, handleSelectDiscussion, sendMessage])
+  const wrapUpStatus = wrapUp ? discussions.find(d => d.id === wrapUp.id)?.status : undefined
+  useEffect(() => {
+    if (!wrapUp) return
+    const step = wrapUpStep(wrapUp.phase, wrapUpStatus)
+    if (step.next === "close") { setWrapUp(null); handleCloseDiscussion(wrapUp.id) }
+    else if (step.next === "cancel") setWrapUp(null)
+    else if (step.phase !== wrapUp.phase) setWrapUp({ id: wrapUp.id, phase: step.phase })
+    else if (step.phase === "sent") {
+      const timer = window.setTimeout(() => setWrapUp(current => current === wrapUp ? null : current), WRAP_UP_START_TIMEOUT_MS)
+      return () => window.clearTimeout(timer)
+    }
+  }, [wrapUp, wrapUpStatus, handleCloseDiscussion])
+
   const handleFloatDiscussion = useCallback((id: string) => {
     void runUiSurfaceAction("nova:floating-chat", "open", { discussionId: id })
   }, [])
@@ -2082,6 +2118,9 @@ export function ChatView({
           key={JSON.stringify([activeDiscussion.id, activeProviderRecovery.key])}
           recovery={activeProviderRecovery}
         />
+      )}
+      {activeState?.action && !isStreaming && (
+        <StateActionButton action={activeState.action} busy={actionBusyFor === activeDiscussion?.id || wrapUp?.id === activeDiscussion?.id} onRun={handleStateAction} />
       )}
       <LiveReportHostProvider host={liveReportHost}>
         <ChatBlockRenderersProvider renderers={NOVA_BLOCKS}>

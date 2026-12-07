@@ -10,6 +10,16 @@ export type SummaryStatus = "waiting" | "needs_you" | "in_progress" | "complete"
  */
 export type SummaryWaitingOn = "you" | "external" | `discussion:${string}` | null
 
+/**
+ * The step the summary writer prepared for one button. "send" posts `message` into the discussion as the person's
+ * message; "wrap_up" posts it, then closes the discussion once that turn completes. Older records have none.
+ */
+export interface SummaryAction {
+  label: string
+  message: string
+  kind: "send" | "wrap_up"
+}
+
 export interface DiscussionSummary {
   version: string
   text: {
@@ -19,6 +29,7 @@ export interface DiscussionSummary {
     nextStep: string | null
     userAction: string | null
     waitingOn?: SummaryWaitingOn
+    action?: SummaryAction | null
   }
   source: "fast" | "agent" | "person"
   updatedAt: string
@@ -55,6 +66,15 @@ export const summaryStatusLabels: Record<SummaryStatus, string> = {
   waiting: "Waiting",
   in_progress: "In progress",
   unclear: "Unclear",
+}
+
+/** The prepared action when it is well formed (an older or hand-edited record may carry a broken one). */
+export function summaryAction(summary: DiscussionSummary | null | undefined): SummaryAction | null {
+  const action = summary?.text.action
+  if (!action || (action.kind !== "send" && action.kind !== "wrap_up")) return null
+  const label = typeof action.label === "string" ? action.label.trim() : ""
+  const message = typeof action.message === "string" ? action.message.trim() : ""
+  return label && message ? { kind: action.kind, label, message } : null
 }
 
 export function currentDiscussionSummary(discussion: DiscussionInfo | null | undefined, view: DiscussionSummaryView | undefined) {

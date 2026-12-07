@@ -25,7 +25,7 @@ test("a parked question says so, and delegations stay behind it", () => {
   assert.deepEqual(group?.items.map(item => item.key), ["pending-question", "s1"])
 })
 
-test("a pending question is red, like the row's square and the chip: never amber", () => {
+test("a pending question is teal, like the row's square and the chip: never amber", () => {
   const group = withWaitingActivity(null, { kind: "permission" })
-  assert.equal(group?.items[0].color, "var(--color-accent-red)")
+  assert.equal(group?.items[0].color, "var(--color-accent-teal)")
 })

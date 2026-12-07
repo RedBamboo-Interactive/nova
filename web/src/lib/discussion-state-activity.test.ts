@@ -55,14 +55,14 @@ function assertOneTriplet(group: ActivityStatusGroup | null, colour: string, ico
   assert.doesNotMatch(group.label, /In progress · Orchestrated|^Orchestrated ·|^In progress/, words)
 }
 
-test("needs you: red, the hand, the actionable line", () => {
+test("needs you: teal, the hand, the actionable line", () => {
   const { group, state } = row({ discussion: base, summary: summary({ status: "needs_you", label: "Sandbox launch", userAction: "Approve the Sandbox launch" }) })
-  assertOneTriplet(group, STATE_COLOURS.red, "ph-bold ph-hand-palm", "Approve the Sandbox launch, in this discussion")
-  assert.deepEqual([group!.items[0].title, group!.items[0].label, group!.items[0].running], ["Needs you", "Needs you: Approve the Sandbox launch, in this discussion", false])
+  assertOneTriplet(group, STATE_COLOURS.teal, "ph-bold ph-hand-palm", "Approve the Sandbox launch")
+  assert.deepEqual([group!.items[0].title, group!.items[0].label, group!.items[0].running], ["Needs you", "Needs you: Approve the Sandbox launch", false])
   assert.equal(group!.items[0].renderDetails(() => {}), `details:${state.words}`)
-  // A pending question or approval is the same red row, its words saying which; its old circle is not beside it.
+  // A pending question or approval is the same teal row, its words saying which; its old circle is not beside it.
   const asked = row({ discussion: base, awaitingAnswer: "permission" }, { host: withWaitingActivity(null, { kind: "permission" }) })
-  assertOneTriplet(asked.group, STATE_COLOURS.red, "ph-bold ph-hand-palm", "Approve or deny the request, in this discussion")
+  assertOneTriplet(asked.group, STATE_COLOURS.teal, "ph-bold ph-hand-palm", "Approve or deny the request")
 })
 
 test("orchestrated: magenta, the heartbeat, the decision line alone", () => {
@@ -80,9 +80,9 @@ test("delegated: magenta, the delegation's own glyph and words, one square for a
   assertOneTriplet(group, STATE_COLOURS.magenta, "ph-bold ph-code", "1 delegation running…")
 })
 
-test("done: teal or grey, the check, what was achieved", () => {
-  assertOneTriplet(row({ discussion: base, summary: summary({}) }).group, STATE_COLOURS.teal, "ph-bold ph-check-circle", "Done · Shipped the fix")
-  assertOneTriplet(row({ discussion: { ...base, status: "stopped" }, summary: summary({}) }).group, STATE_COLOURS.grey, "ph-bold ph-check-circle", "Done · Shipped the fix")
+test("done: muted, the check, what was achieved", () => {
+  assertOneTriplet(row({ discussion: base, summary: summary({}) }).group, STATE_COLOURS.muted, "ph-bold ph-check", "Done · Shipped the fix")
+  assertOneTriplet(row({ discussion: { ...base, status: "stopped" }, summary: summary({}) }).group, STATE_COLOURS.muted, "ph-bold ph-check", "Done · Shipped the fix")
 })
 
 test("no row when there is nothing to say: idle, sleeping, unclear, no summary, closed", () => {
