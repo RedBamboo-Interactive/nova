@@ -3,6 +3,7 @@ import { useParams, useNavigate, useLocation } from "react-router-dom"
 import { JournalView } from "../components/journal/journal-view"
 import { JOURNAL_ROUTE, isJournalPath, journalPath } from "../lib/journal"
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger, MasterDetailLayout, PanelHeader, Popover, PopoverContent, PopoverHeader, PopoverTitle, PopoverTrigger, Tabs, TabsList, TabsTrigger, normalizeIcon, useToast, useUiEnvironment } from "@redbamboo/ui"
+import { useOfflineSessionNodes } from "@redbamboo/chat"
 import { ChatPanel, ConversationActionsMenu, EditableTitle, MESSAGE_PARAM, PendingContextAttachment, SessionInfoButton, createSessionNodeSettingsClient, type SessionInferenceSettingsClient, ShareDialog, discussionShareSource, fetchTranscriptPayload, messageDeepLinkStep, useConversationShortcuts, useGoToMessage, useMaintenanceStatus, useShare, useTitleUpdate, withoutMessageParam, useComposerFocusSettings, usePushToTalkSettings, useChatJobs, type AttachmentTransport, type ChatJob, type ChatInputPart, type ChatQueueSnapshot, type ChatQueueTransport, type ChatQueuedItem, type ImageAttachment, type OutgoingMessageDraft, type SendOptions, type MessageBlock, type ParsedEvent, type RenderEventDetails, type PermissionDecisionPayload, type ProviderUsageSnapshot, type AccessLevel, type QuestionAnswerPayload, type TranscriptPayloadLoader, type TranscriptPayloadRef, type UploadedAttachment, ChatBlockRenderersProvider, eventInputMessageUid, parseEventPart, type EventQueueStatus, type ResolveEventQueueStatus, type SessionInfoSkills } from "@redbamboo/chat"
 import { LiveReportBlock, LiveReportHostProvider, type LiveReportHost } from "../components/live-report/live-report"
 import { LIVE_REPORT_LANGUAGE } from "../lib/live-report"
@@ -552,6 +553,10 @@ export function ChatView({
 
   const sessionStatsDiscussion = useMemo(() => activeDiscussion && { ...activeDiscussion, title: activeDisplayTitle },
     [activeDiscussion, activeDisplayTitle])
+  const offlineSessionNodes = useOfflineSessionNodes(
+    [...discussions.map(discussion => discussion.sessionId), activeDiscussion?.sessionId], api.get, upstreamConnected,
+  )
+  const offlineSessionNode = activeDiscussion?.sessionId ? offlineSessionNodes.get(activeDiscussion.sessionId) : undefined
   const { stats: sessionStats, applyAccessSettings, nodeId: sessionNodeId, projectPath: sessionProjectPath } = useSessionStats(activeDiscussion?.sessionId, isStreaming, sessionStatsDiscussion)
   const loadProviderUsage = useCallback((provider: string, forceRefresh = false) =>
     api.get<ProviderUsageSnapshot>(
@@ -2095,6 +2100,7 @@ export function ChatView({
             onSend={handleSend}
             onSendInput={handleSendInput}
             queueTransport={queueTransport}
+            offlineSessionNode={offlineSessionNode}
             queuedEventsWait
             maintenanceStatus={maintenance.status}
             maintenanceStatusUnavailable={maintenance.unavailable}
@@ -2279,6 +2285,7 @@ export function ChatView({
               <LiveQuotaContext.Provider value={liveQuota}>
                 <DiscussionSidebar
                   discussions={archiveMode ? filteredArchivedDiscussions : filteredDiscussions}
+                  offlineSessionNodes={offlineSessionNodes}
                   loadState={archiveMode ? archiveListLoadState : discussionListLoadState}
                   onRetryLoad={handleRetryDiscussionList}
                   delegationActivity={delegationActivity}

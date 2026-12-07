@@ -1,7 +1,7 @@
 import { memo, useCallback, useId, useMemo, useRef, useState } from "react"
 import type { ComponentProps } from "react"
 import { ItemList, ItemListRow, RowActionsMenu, ScrollArea, useContextTarget, type ContextMenuEntry } from "@redbamboo/ui"
-import { MorphSpinner } from "@redbamboo/chat"
+import { MorphSpinner, OfflineSessionNodeIcon, type OfflineSessionNode } from "@redbamboo/chat"
 import type { BackgroundTaskInfo } from "@redbamboo/chat"
 import type { DelegationActivitySnapshot, DiscussionInfo, AgentInfo } from "../../lib/types"
 import type { DiscussionListLoadState } from "../../lib/discussion-list-store"
@@ -64,6 +64,7 @@ function DiscussionRowTarget({ entries, ...props }: { entries: ContextMenuEntry[
 }
 
 interface Props {
+  offlineSessionNodes?: ReadonlyMap<string, OfflineSessionNode>
   discussions: DiscussionInfo[]
   loadState: DiscussionListLoadState
   onRetryLoad: () => void
@@ -108,7 +109,7 @@ interface Props {
 
 const NO_HEARTBEATS: ReadonlySet<string | null> = new Set()
 
-export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, loadState, onRetryLoad, delegationActivity, backgroundTasks, awaitingAnswer = {}, summaryViews, activeDiscussionId, onSelect, onArchive, onRotate, onDismiss, onRowAction, onUpdateTitle, onFloat, onStop, getAgent, heartbeatAgents = NO_HEARTBEATS, showAvatars = true, grouping = null, groupingEnabled = false, refineTitles, useThumbnails, groupingLoading = false, groupingUnavailable = false, onRetryGrouping, collapsedGroups, onToggleGroup, groupSort, onReorderGroups, archiveMode = false, archiveQuery = "", archiveHasMore = false, onArchiveQueryChange, onExitArchiveMode, onLoadMoreArchived }: Props) {
+export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, offlineSessionNodes, loadState, onRetryLoad, delegationActivity, backgroundTasks, awaitingAnswer = {}, summaryViews, activeDiscussionId, onSelect, onArchive, onRotate, onDismiss, onRowAction, onUpdateTitle, onFloat, onStop, getAgent, heartbeatAgents = NO_HEARTBEATS, showAvatars = true, grouping = null, groupingEnabled = false, refineTitles, useThumbnails, groupingLoading = false, groupingUnavailable = false, onRetryGrouping, collapsedGroups, onToggleGroup, groupSort, onReorderGroups, archiveMode = false, archiveQuery = "", archiveHasMore = false, onArchiveQueryChange, onExitArchiveMode, onLoadMoreArchived }: Props) {
   const sidebarSelectionId = resolveLiveSidebarSelection(discussions, activeDiscussionId)
   const { live, chat } = useMemo(() => {
     const live: DiscussionInfo[] = []
@@ -201,6 +202,7 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
             {unread && (
               <DiscussionUnreadDot />
             )}
+            <OfflineSessionNodeIcon node={discussion.sessionId ? offlineSessionNodes?.get(discussion.sessionId) : undefined} />
             <RowActionsMenu label="Live actions" entries={entries} />
           </div>
         }
@@ -287,6 +289,7 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
               {unread && (
                 <DiscussionUnreadDot />
               )}
+              <OfflineSessionNodeIcon node={discussion.sessionId ? offlineSessionNodes?.get(discussion.sessionId) : undefined} />
               <RowActionsMenu label="Conversation actions" entries={entries} />
             </div>
           ) : (
