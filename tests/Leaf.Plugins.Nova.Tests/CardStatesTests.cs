@@ -1,4 +1,6 @@
 using System.Security.Claims;
+using System.Text.Json;
+using Microsoft.AspNetCore.Http;
 using System.Text.Json.Nodes;
 using Leaf.Plugins.Nova.Endpoints;
 using Leaf.Sdk;
@@ -217,10 +219,90 @@ public sealed class CardStatesTests
         var agent = Principal("agent", "nova", entityId: Agent, actorName: "Nova");
         var automation = Principal("automation", "automation-7", actorName: "Morning brief");
 
-        Assert.Equal(("owner-1", "Laurent"), DiscussionEndpoints.ResolveCardWriter(person, "owner-1"));
-        Assert.Equal(("owner-1", "Laurent"), DiscussionEndpoints.ResolveCardWriter(browser, "owner-1"));
-        Assert.Null(DiscussionEndpoints.ResolveCardWriter(agent, "owner-1"));
-        Assert.Null(DiscussionEndpoints.ResolveCardWriter(automation, "owner-1"));
+        Assert.Equal(("owner-1", "Laurent"), CardEndpoints.ResolveWriter(person, "owner-1"));
+        Assert.Equal(("owner-1", "Laurent"), CardEndpoints.ResolveWriter(browser, "owner-1"));
+        Assert.Null(CardEndpoints.ResolveWriter(agent, "owner-1"));
+        Assert.Null(CardEndpoints.ResolveWriter(automation, "owner-1"));
+    }
+
+    // ── The routes ─────────────────────────────────────────────────
+
+    private static HttpContext Http(ClaimsPrincipal user)
+    {
+        var ctx = new DefaultHttpContext { User = user };
+        ctx.Items[InstallationOwner.RequestItem] = "owner-1";
+        return ctx;
+    }
+
+    private static (int Status, JsonElement Body) Read(IResult result)
+        => (((IStatusCodeHttpResult)result).StatusCode ?? 200,
+            JsonSerializer.SerializeToElement(((IValueHttpResult)result).Value, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+
+    private static (IPluginEvents Events, List<(string Type, JsonObject Data)> Published) Events()
+    {
+        var published = new List<(string, JsonObject)>();
+        var events = CallbackDeliveryTests.Proxy.Create<IPluginEvents>((method, args) =>
+        {
+            if (method == "PublishAsync") published.Add(((string)args[0]!, (JsonObject)args[1]!));
+            return Task.CompletedTask;
+        });
+        return (events, published);
+    }
+
+    [Fact]
+    public async Task A_person_sets_a_card_over_the_route_and_its_Agent_reads_it_back()
+    {
+        using var w = new ReactionContextTests.World();
+        var (events, published) = Events();
+        var person = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "owner-1"), new Claim("name", "Laurent")], "Cookie"));
+        var agent = Principal("agent", "nova", entityId: Agent, actorName: "Nova");
+
+        var (status, body) = Read(await CardEndpoints.PutAsync(w.Discussion(), "turn-1", Block, Write("Cobalt merino", sent: false), Http(person), w.Cards, events));
+        Assert.Equal(200, status);
+        Assert.Equal(1, body.GetProperty("revision").GetInt64());
+        var (type, data) = Assert.Single(published);
+        Assert.Equal(CardEndpoints.StateEvent, type);
+        Assert.Equal("disc1234", data["discussionId"]!.GetValue<string>());
+        Assert.Equal("tab-1", data["clientId"]!.GetValue<string>());
+
+        var (listed, list) = Read(await CardEndpoints.ListAsync(w.Discussion(), Http(agent), w.Cards));
+        Assert.Equal(200, listed);
+        var card = Assert.Single(list.GetProperty("cards").EnumerateArray());
+        Assert.Equal("Cobalt merino", card.GetProperty("values").GetProperty("look").GetString());
+        Assert.Equal("Cobalt merino", card.GetProperty("state").GetProperty("$look").GetString());
+        Assert.Equal(JsonValueKind.Null, card.GetProperty("sentAt").ValueKind);
+
+        var (one, single) = Read(await CardEndpoints.GetAsync(w.Discussion(), "turn-1", Block, Http(agent), w.Cards));
+        Assert.Equal(200, one);
+        Assert.Equal("Tomorrow's look", single.GetProperty("title").GetString());
+        var (missing, error) = Read(await CardEndpoints.GetAsync(w.Discussion(), "turn-1", "0f0f0f0f", Http(agent), w.Cards));
+        Assert.Equal(404, missing);
+        Assert.Equal("card_not_set", error.GetProperty("error").GetString());
+    }
+
+    [Fact]
+    public async Task The_route_refuses_Agents_strangers_and_malformed_state_and_stores_nothing()
+    {
+        using var w = new ReactionContextTests.World();
+        var (events, published) = Events();
+        var agent = Principal("agent", "nova", entityId: Agent, actorName: "Nova");
+        var stranger = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "someone-else")], "Cookie"));
+        var person = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "owner-1"), new Claim("name", "Laurent")], "Cookie"));
+
+        var (agentStatus, agentBody) = Read(await CardEndpoints.PutAsync(w.Discussion(), "turn-1", Block, Write("Plum"), Http(agent), w.Cards, events));
+        Assert.Equal(403, agentStatus);
+        Assert.Equal("people_only", agentBody.GetProperty("error").GetString());
+
+        var strangerStatus = Read(await CardEndpoints.PutAsync(w.Discussion(), "turn-1", Block, Write("Plum"), Http(stranger), w.Cards, events)).Status;
+        Assert.NotEqual(200, strangerStatus);
+        Assert.NotEqual(200, Read(await CardEndpoints.ListAsync(w.Discussion(), Http(stranger), w.Cards)).Status);
+
+        var (badStatus, badBody) = Read(await CardEndpoints.PutAsync(w.Discussion(), "turn-1", "not-hex!", Write("Plum"), Http(person), w.Cards, events));
+        Assert.Equal(400, badStatus);
+        Assert.Equal("invalid_card_state", badBody.GetProperty("error").GetString());
+
+        Assert.Empty(published);
+        Assert.Empty(w.CardRecords.All);
     }
 
     // ── Helpers ────────────────────────────────────────────────────

@@ -324,6 +324,7 @@ public sealed class NovaAppPlugin : ILeafPlugin
         DiscussionRollbackEndpoints.Map(group);
         DiscussionSkillEndpoints.Map(group);
         DiscussionMcpEndpoints.Map(group);
+        CardEndpoints.Map(group);
         DiscussionJobEndpoints.Map(group);
         JournalEndpoints.Map(group);
         VoiceSessionEndpoints.Map(group);
