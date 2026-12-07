@@ -48,8 +48,12 @@ function row(stateInput: Omit<DiscussionStateInput, "summaryView"> & { summary?:
 /** One marker, one icon, the words: the row's design language, and the text opens the marker's details. */
 function assertOneTriplet(group: ActivityStatusGroup | null, colour: string, icon: string, words: string) {
   assert.ok(group, words)
-  assert.deepEqual(group.items.map(item => [item.key, item.shape, item.color, item.icon]), [[DISCUSSION_STATE_ITEM, "square", colour, icon]], words)
-  assert.equal(group.icon, icon, words)
+  // The mockup's row is [square] words [button]: no glyph of its own beside the words (the icon only heads the Status
+  // dialog), except Done, whose one check stands where its square would.
+  const done = icon === "ph-bold ph-check"
+  assert.deepEqual(group.items.map(item => [item.key, item.shape, item.color, item.icon]),
+    [[DISCUSSION_STATE_ITEM, "square", done ? "transparent" : colour, icon]], words)
+  assert.equal(group.icon, done ? icon : undefined, words)
   assert.equal(group.label, words)
   assert.equal(group.openKey, DISCUSSION_STATE_ITEM, words)
   assert.doesNotMatch(group.label, /In progress · Orchestrated|^Orchestrated ·|^In progress/, words)
@@ -126,4 +130,17 @@ test("errors are red, offline is grey with the plug, and each is the whole row w
   const offline = row({ discussion: base, offlineNode: { name: "Studio PC" } })
   assertOneTriplet(offline.group, STATE_COLOURS.grey, "ph-bold ph-plugs", "Offline · Studio PC is unreachable; messages wait in the queue")
   assert.equal(offline.state.action, null)
+})
+
+test("state rows carry no glyph beside their words; Done shows exactly one check and no visible square", () => {
+  for (const [input, words] of [
+    [{ discussion: base, summary: summary({ status: "needs_you", userAction: "Approve it" }) }, "Approve it"],
+    [{ discussion: base, summary: summary({ status: "in_progress", label: "Mid-task" }) }, "Paused · Mid-task"],
+  ] as const) {
+    const { group } = row(input)
+    assert.equal(group!.label, words)
+    assert.equal(group!.icon, undefined, words)
+  }
+  const { group } = row({ discussion: base, summary: summary({}) })
+  assert.deepEqual([group!.icon, group!.items[0].color], ["ph-bold ph-check", "transparent"])
 })

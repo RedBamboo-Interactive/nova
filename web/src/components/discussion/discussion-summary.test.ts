@@ -113,7 +113,7 @@ test("the Status details: under the row's colour, icon and heading, the words fi
     })
     // The dialog's header: the same square colour, icon and the state's heading.
     assert.deepEqual([group.items[0].color, group.items[0].icon, group.items[0].title], ["var(--color-accent-teal)", "ph-bold ph-hand-palm", "Needs you"])
-    assert.equal(group.icon, group.items[0].icon)
+    assert.equal(group.icon, undefined) // no glyph beside the words; the icon only heads the dialog
     return group.items[0].renderDetails(() => {})
   })
   assert.match(html, /data-slot="discussion-state-details" data-state-colour="teal"/)
@@ -143,7 +143,7 @@ test("orchestrated: the details carry its state and next Heartbeat check, then t
       renderDetails: () => h(DiscussionStateDetails, { discussion: orchestrated, state: magenta, orchestration: "ongoing", summary: decision, titleOf: () => "Launch plan" }),
     })
     assert.equal(group.label, "Waiting on Launch plan")
-    assert.deepEqual([group.icon, group.items[0].icon, group.items[0].title], ["ph-bold ph-heartbeat", "ph-bold ph-heartbeat", "Orchestrated"])
+    assert.deepEqual([group.icon, group.items[0].icon, group.items[0].title], [undefined, "ph-bold ph-heartbeat", "Orchestrated"])
     return group.items[0].renderDetails(() => {})
   })
   assert.ok(html.includes(">Waiting on Launch plan</p>"))

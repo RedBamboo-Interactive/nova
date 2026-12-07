@@ -20,7 +20,9 @@ export interface DiscussionStateActivityInput {
 
 /**
  * The open discussion's activity row says the discussion's state when it has something to say, in the row's one
- * design language: [its square][its icon][its words], from STATE_PRESENTATION and nothing else. That state is then
+ * design language: [its square] [its words] (then the one button, once the chat row has a slot for it), with no
+ * glyph of its own beside the words; the icon is only the Status dialog's header. Done is the exception: one check
+ * stands where its square would (the square is painted transparent, as the chat row always draws a marker). That state is then
  * the whole row: one square (it leads in the spinner's place), and a pending question or the delegations it stands
  * for are in its details rather than beside it. Working is the session's own "Thinking…" row; idle, sleeping and
  * closed show no row. In those cases the host's own work (a pending question, delegations) passes through untouched.
@@ -31,11 +33,12 @@ export function withDiscussionStateActivity(host: ActivityStatusGroup | null, in
   const { heading, row } = STATE_PRESENTATION[state.kind]
   if (!row) return host
   const icon = state.icon ?? undefined
+  const done = state.mark === "check"
   const item: ActivityStatusItem = {
     key: DISCUSSION_STATE_ITEM,
     title: heading,
     label: state.label,
-    color: STATE_COLOURS[state.colour],
+    color: done ? "transparent" : STATE_COLOURS[state.colour],
     shape: "square",
     running: state.moving,
     ...(icon ? { icon } : {}),
@@ -45,7 +48,7 @@ export function withDiscussionStateActivity(host: ActivityStatusGroup | null, in
   const next = state.kind === "needs_you" ? null : summary?.text.nextStep?.trim() || null
   return {
     label: state.words,
-    ...(icon ? { icon } : {}),
+    ...(done && icon ? { icon } : {}),
     title: next ? `${state.words}\n${next}` : state.words,
     openKey: DISCUSSION_STATE_ITEM,
     items: [item],

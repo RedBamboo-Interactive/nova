@@ -1105,6 +1105,9 @@ export function ChatView({
 
   // The state row's one button. "send" posts the prepared message as the person's own through the composer's send
   // path; "wrap_up" does the same, then closes the discussion through the archive path once that turn has completed.
+  // The close lives in this tab: if the tab or the chat view goes away mid wrap-up, nothing is half done. The message
+  // was already sent, and the discussion simply stays open and Done, with its button still there (it is not
+  // closed, archived or hidden until the close itself runs).
   const [wrapUp, setWrapUp] = useState<{ id: string; phase: WrapUpPhase } | null>(null)
   const [actionBusyFor, setActionBusyFor] = useState<string | null>(null)
   const handleStateAction = useCallback(async (action: StateAction) => {
@@ -1133,7 +1136,7 @@ export function ChatView({
         finally { setActionBusyFor(current => current === id ? null : current) }
       }
     }
-  }, [activeDiscussionId, handleSelectDiscussion, sendMessage])
+  }, [activeDiscussionId, activeMessages, handleSelectDiscussion, navigate, sendMessage])
   const wrapUpStatus = wrapUp ? discussions.find(d => d.id === wrapUp.id)?.status : undefined
   useEffect(() => {
     if (!wrapUp) return
@@ -2131,9 +2134,12 @@ export function ChatView({
           recovery={activeProviderRecovery}
         />
       )}
+      {/* Until the activity row has an action slot, the self-contained button sits right-aligned above the chat. */}
       {activeState?.action && !isStreaming && (
-        <StateActionButton action={activeState.action.kind === "retry"
-          ? { ...activeState.action, label: retryLabel(lastPersonRequest(activeMessages)) } : activeState.action} busy={actionBusyFor === activeDiscussion?.id || wrapUp?.id === activeDiscussion?.id} onRun={handleStateAction} />
+        <div className="flex justify-end px-3 pb-1">
+          <StateActionButton action={activeState.action.kind === "retry"
+            ? { ...activeState.action, label: retryLabel(lastPersonRequest(activeMessages)) } : activeState.action} busy={actionBusyFor === activeDiscussion?.id || wrapUp?.id === activeDiscussion?.id} onRun={handleStateAction} />
+        </div>
       )}
       <LiveReportHostProvider host={liveReportHost}>
         <ChatBlockRenderersProvider renderers={NOVA_BLOCKS}>

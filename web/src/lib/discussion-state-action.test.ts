@@ -2,6 +2,7 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { wrapUpStep } from "./discussion-state-action.ts"
+import { discussionState } from "./discussion-state.ts"
 import { summaryAction, type DiscussionSummary } from "./discussion-summaries.ts"
 
 test("wrap_up closes only after the turn it started was seen running and ended idle", () => {
@@ -60,4 +61,23 @@ test("the retry label names the request in a few words and fits one short line",
   assert.equal(retryLabel("  \n "), "Retry the last request")
   for (const text of ["x".repeat(300), "Supercalifragilisticexpialidocious ".repeat(6), "a b c d e f g h"])
     assert.ok(retryLabel(text).length <= 48, retryLabel(text))
+})
+
+test("the state action handler re-reads what it closes over, so a retry never resends an old request", () => {
+  const source = readFileSync(new URL("../panels/ChatView.tsx", import.meta.url), "utf8")
+  const at = source.indexOf("const wrapUpStatus")
+  const deps = source.slice(source.lastIndexOf("}, [activeDiscussionId", at), at)
+  for (const name of ["activeMessages", "navigate", "handleSelectDiscussion", "sendMessage"]) assert.ok(deps.includes(name), name)
+})
+
+test("a wrap-up interrupted before its close leaves the discussion open and Done, with its button", () => {
+  // The close only ever runs from wrapUpStep's "close"; anything else (a stop, a vanished discussion, a tab that
+  // never gets to run the effect) leaves the discussion as it was: Done, button available, nothing archived.
+  assert.deepEqual(wrapUpStep("sent", "stopped"), { next: "cancel" })
+  assert.deepEqual(wrapUpStep("working", undefined), { next: "cancel" })
+  const done = discussionState({ discussion: { id: "a", status: "idle", sessionId: "s", lastActivity: "2026-11-28T09:00:00.000Z" } as never,
+    summaryView: { discussionId: "a", enabled: true, version: "x", stale: false, summary: { version: "v", source: "fast", updatedAt: "2026-11-28T09:01:00.000Z",
+      sessionId: "s", basisActivity: "2026-11-28T09:00:00.000Z", text: { status: "complete", label: "Shipped", overview: "o", nextStep: null, userAction: null,
+        action: { kind: "wrap_up", label: "Record the outcome and close", message: "Record." } } } } })
+  assert.deepEqual([done.kind, done.action?.kind], ["done", "wrap_up"])
 })

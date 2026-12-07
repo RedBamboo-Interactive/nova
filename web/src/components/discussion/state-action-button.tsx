@@ -12,7 +12,9 @@ const ICONS: Record<StateAction["kind"], string> = {
 
 /**
  * The one button of a your-turn or Done discussion. Its label names the concrete next step (never "Continue"); it is
- * @redbamboo/ui's secondary button, with no message preview, edit pencil or tooltip of the message beside it.
+ * @redbamboo/ui's secondary button, with no message preview, edit pencil or tooltip of the message beside it. It is
+ * just the button (compact, one row high, no wrapper or padding) so it can be handed to the activity row's action
+ * slot as it is.
  */
 export function StateActionButton({ action, busy = false, onRun }: {
   action: StateAction
@@ -20,12 +22,10 @@ export function StateActionButton({ action, busy = false, onRun }: {
   onRun: (action: StateAction) => void
 }) {
   return (
-    <div data-slot="discussion-state-action" className="flex justify-end px-3 pb-1">
-      <Button type="button" variant="secondary" size="default" disabled={busy} onClick={() => onRun(action)}
-        data-action-kind={action.kind} className="max-w-full">
-        <i aria-hidden="true" className={`${ICONS[action.kind]} text-xs`} />
-        <span className="truncate">{action.label}</span>
-      </Button>
-    </div>
+    <Button type="button" variant="secondary" size="sm" disabled={busy} onClick={() => onRun(action)}
+      data-slot="discussion-state-action" data-action-kind={action.kind} className="max-w-full shrink-0">
+      <i aria-hidden="true" className={`${ICONS[action.kind]} text-xs`} />
+      <span className="truncate">{action.label}</span>
+    </Button>
   )
 }
