@@ -19,13 +19,14 @@ Use a card when the person has to **do** something that is easier by hand than i
 - tune a value and see it (a budget slider, a temperature, a weight);
 - choose a colour;
 - tick several things at once;
-- compare a few options side by side (a small table, a bar chart) and pick.
+- compare a few options side by side (a small table, a bar chart) and pick;
+- show numbers that read better as a chart, a small table or a few metrics than as prose (frameless, see below).
 
 Don't use a card for:
 
 - a yes/no question or an open question: just ask it;
-- showing one image, video or audio: plain markdown already renders it well (see Media below);
-- facts, summaries, status or reports: write them;
+- showing images, video or audio, one or several: plain markdown renders them (see Media below);
+- facts, summaries, status or reports that words carry fine: write them;
 - anything you'd need live data for: a card has no data access.
 
 One card per decision. Several cards in one reply is almost always too many.
@@ -86,10 +87,23 @@ Rules that matter most:
 - `@OpenUrl` opens `http(s)` links only.
 - Keep it small: a title, the inputs that matter, one main button. No forms with ten fields.
 
+## Panel or no panel
+
+A card sits in a bordered panel by default. That suits anything the person works with: the panel groups the
+controls and shows what is live. When you only show something (a bar chart, a small table, a few metrics) pass
+`"none"` as the fourth argument and it sits straight in the message, full width, with no box around it:
+
+```openui-lang
+root = Card("Where the week went", [chart], "", "none")
+chart = BarChart(["Cards", "S8", "Nightly"], [14, 9, 4], " h")
+```
+
+An empty title shows no heading. Every card takes the full width of the message either way.
+
 ## Media
 
-Plain markdown stays the way to show things: `![alt](url)` shows an image, and audio and video embeds work as
-before. Use `Image` or `Gallery` inside a card only when the media is part of a choice or a composition (the
+Plain markdown stays the way to show things: `![alt](url)` shows an image, several of them show several, and
+audio and video embeds work as before. Never wrap media in a card just to show it. Use `Image` or `Gallery` inside a card only when the media is part of a choice or a composition (the
 options of an `ImageChoice`, a picture next to its sliders).
 
 ## Troubleshooting
@@ -132,7 +146,7 @@ Arguments marked with ? are optional. Sub-components can be inline or referenced
 Props typed `ActionExpression` accept one @step, or Action([@steps...]) for several. See the Action section for available steps (@ToAssistant, @OpenUrl, @Set, @Reset).
 Props marked `$binding<type>` accept a `$variable` reference for two-way binding.
 
-Card(title: string, children: any[], subtitle?: string) — Root of every card: a title, children top to bottom, and an optional subtitle.
+Card(title: string, children: any[], subtitle?: string, frame?: "panel" | "none") — Root of every card: a title, children top to bottom, an optional subtitle, and a frame. frame "panel" (default) sits in a bordered panel, for anything the person works with; "none" sits straight in the message, for a chart, table or metrics shown inline. An empty title shows no heading.
 Stack(children: any[], direction?: "row" | "column") — Lays children out. direction "row" puts them side by side and wraps; default "column".
 Text(content: string, tone?: "normal" | "muted") — A paragraph. tone "muted" for secondary notes.
 Tag(label: string, variant?: "default" | "secondary" | "outline" | "destructive") — A small status pill.
