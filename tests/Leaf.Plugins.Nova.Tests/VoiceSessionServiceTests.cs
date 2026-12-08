@@ -305,6 +305,33 @@ public sealed class VoiceSessionServiceTests
     }
 
     [Fact]
+    public async Task Call_option_inherits_only_the_matching_agent_voice()
+    {
+        var eleven = Entity("provider", "elevenlabs", new() { ["capabilities"] = new JsonArray("tts") });
+        var voice = Entity("voice", "el-agent", new() { ["provider"] = eleven.Slug, ["provider_voice_id"] = "AgentVoice" });
+        var agent = Entity("agent", "nova", new() { ["voice"] = voice.Id.ToString() });
+        var store = new FakeEntityStore(agent, eleven, voice);
+        var catalog = new VoiceCallCatalog("openai-live",
+        [
+            new("openai-live", "GPT-Live", null, "marin", null, null),
+            new("voice-pipeline", "Pipeline", null, "Serena", "tts-local",
+                [new("tts-local", "Qwen", null, "Serena"), new("elevenlabs", "ElevenLabs", null, null)]),
+        ]);
+
+        var result = await VoiceSessionCallOptions.WithAgentVoicesAsync(store, Info(agent), catalog, default);
+
+        Assert.Null(result.Providers[0].AgentVoice);
+        var speech = result.Providers[1].SpeechProviders!;
+        Assert.Null(speech[0].AgentVoice);
+        Assert.Equal("AgentVoice", speech[1].AgentVoice);
+        Assert.Equal("AgentVoice", Assert.Single(speech[1].Voices).Id);
+        Assert.Null(await VoiceSessionCallOptions.GetSavedVoiceAsync(store, Info(agent), new("voice-pipeline", "tts-local", null), default));
+        Assert.Equal("AgentVoice", (await VoiceSessionCallOptions.GetSavedVoiceAsync(store, Info(agent),
+            new("voice-pipeline", "elevenlabs", null), default))?.ProviderVoiceId);
+        Assert.Equal(voice.Id.ToString(), agent.Data["voice"]!.GetValue<string>());
+    }
+
+    [Fact]
     public async Task Configured_live_voice_rejects_a_provider_without_voice_session_support()
     {
         var provider = Entity("provider", "tts-only", new JsonObject

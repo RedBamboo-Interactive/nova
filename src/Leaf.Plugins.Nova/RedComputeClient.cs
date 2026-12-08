@@ -451,6 +451,13 @@ public sealed class RedComputeClient(IComputeGateway gateway)
 
     public sealed record ProxyResult(int StatusCode, string Content, string ContentType);
 
+    public Task<ProxyResult> GetVoiceCallOptionsAsync(CancellationToken ct)
+        => SendProxyAsync(HttpMethod.Get, "/voice-session/options", null, null, ct);
+
+    public Task<ProxyResult> SetNextVoiceAsync(string voiceSessionId, string voice, ComputeProvenance provenance, CancellationToken ct)
+        => SendProxyAsync(HttpMethod.Post, $"/voice-session/sessions/{Uri.EscapeDataString(voiceSessionId)}/voice",
+            new { voice }, provenance, ct);
+
     public async Task<ProxyResult> CreateVoiceSessionAsync(object body,
         ComputeProvenance provenance, CancellationToken ct = default)
         => await SendProxyAsync(HttpMethod.Post, "/voice-session/sessions", body, provenance, ct);

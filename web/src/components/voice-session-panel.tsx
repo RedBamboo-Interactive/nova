@@ -13,6 +13,8 @@ import {
   voiceSessionStatusLabel,
 } from "./voice-session-visual"
 import { projectVoiceCaption, type VoiceCaptionSpeaker } from "./voice-session-messages"
+import { VoiceCallSettings, useVoiceCallSettings } from "./voice-call-settings"
+import type { VoiceCallSelection } from "../lib/voice-call-options"
 
 interface Props {
   agentName: string
@@ -34,7 +36,10 @@ interface Props {
   getTranscriptPayloadMediaUrl?: (ref: TranscriptPayloadRef) => string
   getTranscriptPayloadDownloadUrl?: (ref: TranscriptPayloadRef) => string
   returnFocusRef: RefObject<HTMLButtonElement | null>
-  onStart: () => void
+  discussionId?: string | null
+  activeSelection?: VoiceCallSelection | null
+  onApplyVoice?: (selection: VoiceCallSelection) => Promise<void>
+  onStart: (selection?: VoiceCallSelection) => void
   onMute: () => void
   onEnd: () => void
 }
@@ -77,7 +82,8 @@ function useRecentActivity(value: string) {
 export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedAt, error,
   delegating, userCaption, assistantCaption, captionSpeaker, messages, isStreaming, resolveImageSrc,
   resolveFileLink, resolveEventLink, loadTranscriptPayload, getTranscriptPayloadMediaUrl, getTranscriptPayloadDownloadUrl,
-  returnFocusRef, onStart, onMute, onEnd }: Props) {
+  returnFocusRef, discussionId, activeSelection, onApplyVoice, onStart, onMute, onEnd }: Props) {
+  const settings = useVoiceCallSettings(discussionId ?? null)
   const [now, setNow] = useState(Date.now())
   const [fullscreen, setFullscreen] = useState(false)
   const wide = useVoicePaneViewport()
@@ -97,7 +103,8 @@ export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedA
 
   useEffect(() => {
     const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
-    endRef.current?.focus({ preventScroll: true })
+    const focusTarget = endRef.current?.disabled ? panelRef.current : endRef.current
+    focusTarget?.focus({ preventScroll: true })
     return () => {
       const returnTarget = returnFocusRef.current ?? (previousFocus?.isConnected ? previousFocus : null)
       returnTarget?.focus({ preventScroll: true })
@@ -106,6 +113,7 @@ export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedA
 
   const connected = phase === "connected"
   const canStart = phase === "ready" || phase === "error"
+  const canConfigure = canStart || connected || phase === "degraded"
   const visualState = resolveVoiceSessionVisualState({ phase, muted, delegating, assistantActive, userActive })
   const status = voiceSessionStatusLabel(visualState)
   const captionTimestamp = useMemo(() => new Date().toISOString(), [captionSpeaker])
@@ -134,7 +142,7 @@ export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedA
     }
     if (docked || event.key !== "Tab") return
     const controls = Array.from(panelRef.current?.querySelectorAll<HTMLElement>(
-      'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      'a[href], summary, button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
     ) ?? []).filter(control => control.getAttribute("aria-hidden") !== "true" && control.getClientRects().length > 0)
     if (controls.length === 0) return
     const currentIndex = controls.indexOf(document.activeElement as HTMLButtonElement)
@@ -148,6 +156,7 @@ export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedA
   return (
     <div
       ref={panelRef}
+      tabIndex={-1}
       className={[
         "nova-voice-mode isolate flex min-h-0 flex-col overflow-hidden text-foreground",
         docked ? "relative w-[clamp(17rem,36%,24rem)] shrink-0 border-l border-overlay-10 bg-surface-elevated" : "fixed inset-0 z-[80] bg-background",
@@ -230,6 +239,10 @@ export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedA
             aria-atomic="true"
           >{assistiveCaption}</p>
 
+          {discussionId && canConfigure && (
+            <VoiceCallSettings settings={settings} ready={canStart} active={activeSelection} onApply={onApplyVoice} />
+          )}
+
           {!docked && (
             <section
               className="nova-voice-mode__discussion mt-1 flex min-h-0 w-full flex-1 flex-col overflow-hidden text-left"
@@ -294,7 +307,8 @@ export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedA
             type="button"
             variant={canStart ? "default" : "destructive"}
             size="icon-lg"
-            onClick={canStart ? onStart : onEnd}
+            onClick={canStart ? () => onStart(settings.selection) : onEnd}
+            disabled={canStart && !!discussionId && !settings.canCall}
             className={`nova-voice-mode__control ${canStart ? "nova-voice-mode__control--call" : "nova-voice-mode__control--end"} rounded-full`}
             aria-label={canStart ? "Start voice call" : "End voice session"}
             title={canStart ? "Start voice call" : "End voice session"}

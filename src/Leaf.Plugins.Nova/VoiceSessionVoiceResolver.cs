@@ -41,7 +41,7 @@ internal static class VoiceSessionVoiceResolver
         return new(provider.Slug, providerVoiceId);
     }
 
-    private static async Task<LeafEntity?> ResolveReferenceAsync(
+    internal static async Task<LeafEntity?> ResolveReferenceAsync(
         IEntityStore store, string reference, string typeSlug, CancellationToken ct)
     {
         var entity = Guid.TryParse(reference, out var id)
@@ -56,6 +56,6 @@ internal static class VoiceSessionVoiceResolver
                && value.TryGetValue<string>(out var item)
                && string.Equals(item, capability, StringComparison.OrdinalIgnoreCase));
 
-    private static string? String(JsonObject data, string key)
+    internal static string? String(JsonObject data, string key)
         => data[key] is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
 }

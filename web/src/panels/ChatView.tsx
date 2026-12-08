@@ -2102,7 +2102,10 @@ export function ChatView({
       getTranscriptPayloadMediaUrl={getTranscriptPayloadMediaUrl}
       getTranscriptPayloadDownloadUrl={getTranscriptPayloadDownloadUrl}
       returnFocusRef={voiceSessionTriggerRef}
-      onStart={() => void voiceSession.start()}
+      discussionId={activeDiscussionId}
+      activeSelection={voiceSession.activeSelection}
+      onApplyVoice={voiceSession.applyVoice}
+      onStart={selection => void voiceSession.start(selection)}
       onMute={voiceSession.toggleMute}
       onEnd={() => void voiceSession.stop()}
     />

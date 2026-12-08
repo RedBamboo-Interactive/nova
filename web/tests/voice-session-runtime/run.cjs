@@ -8,6 +8,128 @@ const uiPackage = fs.realpathSync(path.join(nova, "node_modules/@redbamboo/ui"))
 const shared = path.resolve(uiPackage, "../..")
 const { chromium } = require(require.resolve("playwright", { paths: [path.join(shared, "packages/testing")] }))
 
+async function verifyCallSettings(browser, url, viewport) {
+  const page = await browser.newPage({ viewport })
+  const errors = []
+  page.on("pageerror", error => errors.push(error.message))
+  let allowed = false
+  let session = 0
+  const admissions = []
+  const voiceUpdates = []
+  const closeRequests = []
+  const base = "/api/apps/nova/discussions/settings-fixture"
+  await page.route("**/api/auth/execution-token", route => route.fulfill({
+    json: { accessToken: "fixture-only", expiresAt: new Date(Date.now() + 300_000).toISOString() },
+  }))
+  await page.route(`**${base}/**`, async route => {
+    const request = route.request()
+    const pathname = new URL(request.url()).pathname
+    if (pathname === `${base}/voice-options`) {
+      return route.fulfill({ json: {
+        defaultProvider: "openai-live", providers: [
+          { id: "openai-live", name: "GPT-Live", defaultVoice: "marin", voices: [{ id: "marin", name: "Marin" }] },
+          { id: "voice-pipeline", name: "Voice Pipeline", defaultSpeechProvider: "tts-local", voices: [],
+            speechProviders: [
+              { id: "tts-local", name: "Qwen", defaultVoice: "Serena", voices: [{ id: "Serena", name: "Serena" }] },
+              { id: "elevenlabs", name: "ElevenLabs", agentVoice: "AgentVoice",
+                unavailableReason: allowed ? null : "Allow this provider in Voice Pipeline settings.",
+                voices: [{ id: "AgentVoice", name: "Nova" }, { id: "SecondVoice", name: "Second voice" }] },
+            ] },
+        ],
+      } })
+    }
+    if (pathname === `${base}/voice-sessions` && request.method() === "POST") {
+      const { selection } = request.postDataJSON()
+      admissions.push(selection)
+      session++
+      return route.fulfill({ json: { id: `test-${session}`, provider: selection.provider, voice: selection.voice, answerSdp: "fake" } })
+    }
+    if (pathname.endsWith("/voice")) {
+      voiceUpdates.push({ pathname, ...request.postDataJSON() })
+      return route.fulfill({ json: { voice: "SecondVoice", effective: "next_reply" } })
+    }
+    assert.ok(pathname.endsWith("/close"), `Unexpected request ${pathname}`)
+    closeRequests.push(pathname)
+    return route.fulfill({ json: { closed: true } })
+  })
+  await page.addInitScript(() => {
+    const counters = { microphone: 0, peer: 0, closed: 0, stopped: 0 }
+    globalThis.fixtureCounters = counters
+    Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: {
+      async getUserMedia() {
+        ++counters.microphone
+        const track = { enabled: true, stop() { ++counters.stopped } }
+        return { getTracks: () => [track], getAudioTracks: () => [track] }
+      },
+    } })
+    globalThis.RTCPeerConnection = class extends EventTarget {
+      iceGatheringState = "complete"
+      constructor() { super(); ++counters.peer }
+      addTrack() {}
+      createDataChannel() { return { close() {} } }
+      async createOffer() { return { sdp: "fixture-offer" } }
+      async setLocalDescription(offer) { this.localDescription = offer }
+      async setRemoteDescription() { this.connectionState = "connected"; this.onconnectionstatechange?.() }
+      close() { ++counters.closed }
+    }
+  })
+  await page.goto(`${url}?settings`)
+  const open = page.getByRole("button", { name: "Open voice" })
+  await open.click()
+  const panel = page.getByRole(viewport.width >= 1024 ? "complementary" : "dialog", { name: "Voice conversation with Nova" })
+  const provider = panel.getByLabel("Call provider", { exact: true })
+  const speech = panel.getByLabel("Speech provider", { exact: true })
+  const voice = panel.getByLabel("Voice", { exact: true })
+  const call = panel.getByRole("button", { name: "Start voice call" })
+  await provider.waitFor({ timeout: 8000 }).catch(async error => {
+    throw new Error(`${error.message}\n${await page.locator("body").innerText()}`)
+  })
+  assert.equal(await provider.inputValue(), "openai-live")
+  assert.equal(await speech.count(), 0)
+  await provider.selectOption("voice-pipeline")
+  assert.equal(await speech.inputValue(), "tts-local")
+  assert.equal(await voice.inputValue(), "Serena")
+  await speech.selectOption("elevenlabs")
+  assert.ok(await call.isDisabled())
+  assert.equal(await voice.inputValue(), "AgentVoice")
+  assert.ok(await panel.getByText("Allow this provider", { exact: false }).isVisible())
+
+  allowed = true
+  await panel.getByRole("button", { name: "Reload options" }).click()
+  await call.click()
+  await panel.getByRole("button", { name: "Mute microphone" }).click()
+  await panel.getByText("Call settings", { exact: true }).click()
+  await voice.selectOption("SecondVoice")
+  await panel.getByRole("button", { name: "Apply to next reply" }).click()
+  await panel.getByText("The next reply will use this voice.").waitFor()
+  assert.equal(admissions.length, 1)
+  assert.deepEqual(voiceUpdates, [{ pathname: `${base}/voice-sessions/test-1/voice`, voice: "SecondVoice" }])
+
+  await provider.selectOption("openai-live")
+  await panel.getByRole("button", { name: "Reconnect call" }).click()
+  await panel.getByRole("button", { name: "Unmute microphone" }).waitFor()
+  assert.deepEqual(admissions, [
+    { provider: "voice-pipeline", speechProvider: "elevenlabs", voice: "AgentVoice" },
+    { provider: "openai-live", voice: "marin" },
+  ])
+  assert.deepEqual(await page.evaluate(() => globalThis.fixtureCounters), { microphone: 1, peer: 2, closed: 1, stopped: 0 })
+  const ending = page.waitForResponse(response => response.url().endsWith("test-2/close"))
+  await panel.getByRole("button", { name: "End voice session" }).click()
+  await ending
+  await panel.waitFor({ state: "hidden" })
+  assert.deepEqual(closeRequests, [`${base}/voice-sessions/test-2/close`])
+  assert.deepEqual(await page.evaluate(() => globalThis.fixtureCounters), { microphone: 1, peer: 2, closed: 2, stopped: 1 })
+  await open.click()
+  await provider.waitFor({ timeout: 8000 }).catch(async error => {
+    throw new Error(`${error.message}\n${await page.locator("body").innerText()}`)
+  })
+  assert.equal(await provider.inputValue(), "openai-live")
+  assert.equal(await voice.inputValue(), "marin")
+  assert.deepEqual(errors, [])
+  await page.close()
+  return { admissions, voiceUpdates, closeRequests }
+}
+
 async function main() {
   const scratch = process.env.REDLEAF_SCRATCH_DIR
   if (!scratch) throw new Error("REDLEAF_SCRATCH_DIR required")
@@ -235,6 +357,9 @@ async function main() {
       const wakeLock = await page.evaluate(() => globalThis.__voiceWakeLock)
       results.push({ label: fixture.label, bounds, layout, discussionBodyStyle, toolSquareStyle, wakeLock, paidRequests, pageErrors, consoleErrors })
       await page.close()
+    }
+    for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+      results.push({ label: `call settings ${viewport.width}px`, ...await verifyCallSettings(browser, server.resolvedUrls.local[0], viewport) })
     }
   } finally {
     await browser?.close()

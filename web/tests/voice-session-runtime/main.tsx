@@ -153,5 +153,30 @@ function LifecycleFixture() {
   )
 }
 
-const lifecycleFixture = new URLSearchParams(window.location.search).has("lifecycle")
-createRoot(document.getElementById("root")!).render(lifecycleFixture ? <LifecycleFixture /> : <Fixture />)
+function CallSettingsFixture() {
+  const discussionId = "settings-fixture"
+  const voice = useVoiceSession(discussionId)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  return (
+    <div className="flex h-dvh">
+      <section aria-label="Discussion" className="flex min-w-0 flex-1">
+        <button type="button" ref={triggerRef} onClick={voice.open}>Open voice</button>
+      </section>
+      {voice.phase !== "idle" && voice.phase !== "closed" && (
+        <VoiceSessionPanel
+          agentName="Nova" discussionId={discussionId} activeSelection={voice.activeSelection}
+          phase={voice.phase} muted={voice.muted} startedAt={voice.startedAt}
+          delegating={voice.delegating} error={voice.error} captionSpeaker={voice.captions.speaker}
+          userCaption={voice.captions.user} assistantCaption={voice.captions.assistant}
+          messages={[]} isStreaming={false} returnFocusRef={triggerRef}
+          onStart={selection => void voice.start(selection)} onMute={voice.toggleMute}
+          onEnd={() => void voice.stop()} onApplyVoice={voice.applyVoice}
+        />
+      )}
+    </div>
+  )
+}
+
+const query = new URLSearchParams(window.location.search)
+createRoot(document.getElementById("root")!).render(query.has("settings") ? <CallSettingsFixture />
+  : query.has("lifecycle") ? <LifecycleFixture /> : <Fixture />)

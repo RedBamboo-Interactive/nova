@@ -49,22 +49,45 @@ public sealed class VoiceSessionService(
     private readonly ConcurrentDictionary<string, Binding> _bindings = new(StringComparer.Ordinal);
     private readonly VoiceSessionDiscussionGate _discussionGate = new();
 
-    public async Task<RedComputeClient.ProxyResult> StartAsync(DiscussionRead discussion,
+    internal async Task<RedComputeClient.ProxyResult> GetOptionsAsync(DiscussionRead discussion, CancellationToken ct)
+    {
+        var agent = discussion.AgentId is null ? null : await agents.GetAgentAsync(discussion.AgentId, ct);
+        if (agent is null) return Json(422, new { error = "missing_agent", message = "The discussion has no linked Agent" });
+        var compute = await redCompute.GetVoiceCallOptionsAsync(ct);
+        if (compute.StatusCode != 200) return compute;
+        var options = JsonSerializer.Deserialize<VoiceCallCatalog>(compute.Content, JsonSerializerOptions.Web);
+        if (options is null) return Json(502, new { error = "invalid_voice_options", message = "Could not read Voice options" });
+        return Json(200, await VoiceSessionCallOptions.WithAgentVoicesAsync(entities, agent, options, ct));
+    }
+
+    public Task<RedComputeClient.ProxyResult> StartAsync(DiscussionRead discussion,
         string offerSdp, CancellationToken ct, string? cause = null)
+        => StartAsync(discussion, offerSdp, ct, cause, new(null, null, null));
+
+    internal async Task<RedComputeClient.ProxyResult> StartAsync(DiscussionRead discussion,
+        string offerSdp, CancellationToken ct, string? cause, VoiceCallSelection selection)
     {
         var agent = discussion.AgentId is null ? null : await agents.GetAgentAsync(discussion.AgentId, ct);
         if (agent is null)
             return Json(422, new { error = "missing_agent", message = "The discussion has no linked Agent" });
 
-        VoiceSessionVoiceBinding? voiceBinding;
+        VoiceSessionVoiceBinding? voiceBinding = null;
         try
         {
-            voiceBinding = await VoiceSessionVoiceResolver.ResolveAsync(entities, agent, ct);
+            if (selection.Provider is null)
+                voiceBinding = await VoiceSessionVoiceResolver.ResolveAsync(entities, agent, ct);
+            else if (selection.Voice is null)
+                voiceBinding = await VoiceSessionCallOptions.GetSavedVoiceAsync(entities, agent, selection, ct);
         }
         catch (InvalidOperationException ex)
         {
             return Json(422, new { error = "invalid_voice_configuration", message = ex.Message });
         }
+
+        var provider = selection.Provider ?? voiceBinding?.ProviderSlug;
+        var voice = selection.Voice ?? voiceBinding?.ProviderVoiceId;
+        if (selection.SpeechProvider is not null && voice is null)
+            return Json(422, new { error = "missing_voice", message = "Select a voice for this speech provider" });
 
         return await _discussionGate.RunAsync(discussion.Id, async () =>
         {
@@ -104,8 +127,9 @@ public sealed class VoiceSessionService(
             var result = await redCompute.CreateVoiceSessionAsync(new
             {
                 offerSdp,
-                provider = voiceBinding?.ProviderSlug,
-                voice = voiceBinding?.ProviderVoiceId,
+                provider,
+                voice,
+                speechProvider = selection.SpeechProvider,
                 instructions,
                 discussionId = discussion.Id,
                 aiSessionId = sessionId,
@@ -124,11 +148,11 @@ public sealed class VoiceSessionService(
                             VoiceSessionId = voiceSessionId,
                             DiscussionId = discussion.Id,
                             AiSessionId = sessionId,
-                            Provider = String(document.RootElement, "provider") ?? voiceBinding?.ProviderSlug ?? "voice-session",
+                            Provider = String(document.RootElement, "provider") ?? provider ?? "voice-session",
                             SupportsDelegationCancellation = document.RootElement.TryGetProperty(
                                 "supportsDelegationCancellation", out var cancellation) && cancellation.ValueKind == JsonValueKind.True,
                             Model = String(document.RootElement, "model") ?? "unknown",
-                            Voice = String(document.RootElement, "voice") ?? voiceBinding?.ProviderVoiceId ?? "default",
+                            Voice = String(document.RootElement, "voice") ?? voice ?? "default",
                             StartedAt = DateTimeOffset.UtcNow,
                         };
                         _bindings[voiceSessionId] = binding;
@@ -175,6 +199,16 @@ public sealed class VoiceSessionService(
     {
         if (!Owns(discussion, voiceSessionId)) return Json(404, new { error = "not_found" });
         return await redCompute.GetVoiceSessionAsync(voiceSessionId, ct);
+    }
+
+    internal async Task<RedComputeClient.ProxyResult> SetNextVoiceAsync(DiscussionRead discussion, string voiceSessionId,
+        string voice, CancellationToken ct)
+    {
+        if (!Owns(discussion, voiceSessionId)) return Json(404, new { error = "not_found" });
+        var provenance = await CreateProvenanceAsync(discussion,
+            $"/api/apps/nova/discussions/{discussion.Id}/voice-sessions/{voiceSessionId}/voice", ct);
+        if (provenance is null) return Json(422, new { error = "missing_agent" });
+        return await redCompute.SetNextVoiceAsync(voiceSessionId, voice, provenance, ct);
     }
 
     public async Task<RedComputeClient.ProxyResult> CloseAsync(DiscussionRead discussion,

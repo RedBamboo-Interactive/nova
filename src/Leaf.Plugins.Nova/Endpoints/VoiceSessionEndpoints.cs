@@ -9,6 +9,17 @@ public static class VoiceSessionEndpoints
 {
     public static void Map(RouteGroupBuilder group)
     {
+        group.MapGet("/discussions/{id}/voice-options", async (string id, HttpContext ctx,
+            DiscussionStore store, VoiceSessionService voice) =>
+        {
+            NoStore(ctx);
+            var discussion = await store.GetAsync(id, ctx.RequestAborted);
+            if (discussion is null) return Results.NotFound();
+            if (!DiscussionAccessPolicy.CanRead(discussion, ctx)) return AccessDenied(discussion);
+            var result = await voice.GetOptionsAsync(discussion, ctx.RequestAborted);
+            return Results.Content(result.Content, result.ContentType, statusCode: result.StatusCode);
+        }).WithSummary("Lists call providers, speech providers and voice choices for one discussion.");
+
         group.MapPost("/discussions/{id}/voice-sessions", async (string id, HttpContext ctx,
             DiscussionStore store, VoiceSessionService voice) =>
         {
@@ -22,11 +33,20 @@ public static class VoiceSessionEndpoints
             var offerSdp = String(body, "offerSdp");
             if (string.IsNullOrWhiteSpace(offerSdp) || offerSdp.Length > 256_000)
                 return Results.BadRequest(new { error = "invalid_sdp", message = "A valid SDP offer is required" });
+            var selection = new VoiceCallSelection(null, null, null);
+            if (body.ValueKind == JsonValueKind.Object && body.TryGetProperty("selection", out var requested))
+            {
+                if (requested.ValueKind != JsonValueKind.Object)
+                    return Results.BadRequest(new { error = "invalid_voice_selection", message = "Call settings must be an object" });
+                selection = new(String(requested, "provider"), String(requested, "speechProvider"), String(requested, "voice"));
+            }
+            if (!selection.IsValid)
+                return Results.UnprocessableEntity(new { error = "invalid_voice_selection", message = "Select a valid provider and voice" });
             var result = await voice.StartAsync(discussion, offerSdp, ctx.RequestAborted,
-                NovaComputeProvenance.RequestCause(ctx, discussion.OwnerId));
+                NovaComputeProvenance.RequestCause(ctx, discussion.OwnerId), selection);
             return Results.Content(result.Content, result.ContentType, statusCode: result.StatusCode);
         })
-            .WithSummary("Starts a voice session on a discussion. Body: offerSdp (a WebRTC SDP offer, required); the answer comes back from the voice backend.");
+            .WithSummary("Starts a voice session with a WebRTC offer. An optional selection object specifies provider, speechProvider and voice for this call.");
 
         group.MapGet("/discussions/{id}/voice-sessions/{voiceSessionId}", async (string id,
             string voiceSessionId, HttpContext ctx, DiscussionStore store, VoiceSessionService voice) =>
@@ -39,6 +59,23 @@ public static class VoiceSessionEndpoints
             return Results.Content(result.Content, result.ContentType, statusCode: result.StatusCode);
         })
             .WithSummary("Returns the state of one voice session of a discussion.");
+
+        group.MapPost("/discussions/{id}/voice-sessions/{voiceSessionId}/voice", async (string id,
+            string voiceSessionId, HttpContext ctx, DiscussionStore store, VoiceSessionService voice) =>
+        {
+            NoStore(ctx);
+            var discussion = await store.GetAsync(id, ctx.RequestAborted);
+            if (discussion is null) return Results.NotFound();
+            if (!DiscussionAccessPolicy.CanRead(discussion, ctx)) return AccessDenied(discussion);
+            JsonElement body;
+            try { body = await ctx.Request.ReadFromJsonAsync<JsonElement>(ctx.RequestAborted); }
+            catch { return Results.BadRequest(new { error = "invalid_body" }); }
+            var voiceId = String(body, "voice");
+            if (!VoiceCallSelection.ValidId(voiceId))
+                return Results.UnprocessableEntity(new { error = "invalid_voice", message = "Select a valid voice ID" });
+            var result = await voice.SetNextVoiceAsync(discussion, voiceSessionId, voiceId!, ctx.RequestAborted);
+            return Results.Content(result.Content, result.ContentType, statusCode: result.StatusCode);
+        }).WithSummary("Updates the voice for subsequent replies of one pipeline call.");
 
         group.MapPost("/discussions/{id}/voice-sessions/{voiceSessionId}/close", async (string id,
             string voiceSessionId, HttpContext ctx, DiscussionStore store, VoiceSessionService voice) =>

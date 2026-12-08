@@ -1,0 +1,59 @@
+export interface VoiceCallSelection {
+  provider: string
+  speechProvider?: string
+  voice?: string
+}
+
+interface VoiceOption {
+  id: string
+  name: string
+}
+
+interface VoiceChoices {
+  id: string
+  name: string
+  unavailableReason?: string | null
+  defaultVoice?: string | null
+  agentVoice?: string | null
+  voices: VoiceOption[]
+}
+
+export interface CallProvider extends VoiceChoices {
+  defaultSpeechProvider?: string | null
+  speechProviders?: VoiceChoices[] | null
+}
+
+export interface VoiceCallCatalog {
+  defaultProvider?: string | null
+  providers: CallProvider[]
+}
+
+export interface VoiceCallDraft {
+  provider?: string
+  speechProvider?: string
+  voice?: string
+  customVoice?: string
+}
+
+export const CUSTOM_VOICE = "/custom"
+export const validVoiceId = (id: string | undefined) => !!id && /^[A-Za-z0-9_.:-]{1,160}$/.test(id)
+
+export function resolveVoiceCall(catalog: VoiceCallCatalog | null, draft: VoiceCallDraft) {
+  const providers = catalog?.providers ?? []
+  const provider = providers.find(option => option.id === (draft.provider ?? catalog?.defaultProvider)) ?? providers[0]
+  const engines = provider?.speechProviders
+  const speech = engines?.find(option => option.id === (draft.speechProvider ?? provider.defaultSpeechProvider)) ?? engines?.[0]
+  const source = engines ? speech : provider
+  const voice = draft.voice ?? source?.agentVoice ?? source?.defaultVoice ?? source?.voices[0]?.id ?? CUSTOM_VOICE
+  const voiceId = voice === CUSTOM_VOICE ? draft.customVoice?.trim() : voice
+  const selection = provider && (!engines || speech) && validVoiceId(voiceId)
+    ? { provider: provider.id, speechProvider: speech?.id, voice: voiceId } : undefined
+  return { providers, provider, engines, speech, source, voice, selection,
+    reason: provider?.unavailableReason ?? speech?.unavailableReason }
+}
+
+export function voiceChange(active: VoiceCallSelection, requested: VoiceCallSelection) {
+  if (active.provider !== requested.provider || active.speechProvider !== requested.speechProvider) return "reconnect"
+  if (active.voice === requested.voice) return "unchanged"
+  return requested.speechProvider ? "reply" : "reconnect"
+}

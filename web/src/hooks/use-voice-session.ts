@@ -5,6 +5,7 @@ import { acquireVoiceInput, applyVoiceOutputDevice } from "../lib/voice-audio-de
 import { shouldCloseVoiceWhenHidden } from "../lib/voice-session-lifecycle"
 import { applyVoiceEvent, type VoiceCaptionState } from "./voice-session-events"
 import { useScreenWakeLock } from "./use-screen-wake-lock"
+import type { VoiceCallSelection } from "../lib/voice-call-options"
 
 export type VoiceSessionPhase = "idle" | "ready" | "starting" | "connected" | "degraded" | "closing" | "closed" | "error"
 
@@ -42,6 +43,7 @@ function waitForIceGathering(pc: RTCPeerConnection): Promise<void> {
 export function useVoiceSession(discussionId: string | null) {
   const [phase, setPhase] = useState<VoiceSessionPhase>("idle")
   const [sessionId, setSessionId] = useState<string | null>(null)
+  const [activeSelection, setActiveSelection] = useState<VoiceCallSelection | null>(null)
   const [muted, setMuted] = useState(false)
   const [startedAt, setStartedAt] = useState<number | null>(null)
   const [delegating, setDelegating] = useState(false)
@@ -55,14 +57,17 @@ export function useVoiceSession(discussionId: string | null) {
   const discussionRef = useRef<string | null>(null)
   const closeTimerRef = useRef<number | null>(null)
   const startAttemptRef = useRef(0)
+  const startingRef = useRef<number | null>(null)
   const keepScreenAwake = phase === "starting" || phase === "connected" || phase === "degraded"
   useScreenWakeLock(keepScreenAwake)
 
   const releaseMedia = useCallback(() => {
-    channelRef.current?.close()
+    const channel = channelRef.current
+    const peer = peerRef.current
     channelRef.current = null
-    peerRef.current?.close()
     peerRef.current = null
+    channel?.close()
+    peer?.close()
     streamRef.current?.getTracks().forEach(track => track.stop())
     streamRef.current = null
     if (audioRef.current) {
@@ -79,6 +84,7 @@ export function useVoiceSession(discussionId: string | null) {
       sessionRef.current = null
       discussionRef.current = null
       setSessionId(null)
+      setActiveSelection(null)
       setStartedAt(null)
       setMuted(false)
       setDelegating(false)
@@ -109,6 +115,7 @@ export function useVoiceSession(discussionId: string | null) {
     startAttemptRef.current++
     const currentDiscussion = discussionRef.current
     const currentSession = sessionRef.current
+    startingRef.current = null
     setPhase("closing")
     releaseMedia()
     finishCloseAfterTransition()
@@ -119,28 +126,46 @@ export function useVoiceSession(discussionId: string | null) {
     }
   }, [finishCloseAfterTransition, phase, releaseMedia])
 
-  const start = useCallback(async () => {
-    if (!discussionId || (phase !== "ready" && phase !== "error")) return
+  const start = useCallback(async (selection?: VoiceCallSelection, reconnect = false) => {
+    const canStart = reconnect ? phase === "connected" || phase === "degraded" : phase === "ready" || phase === "error"
+    if (!discussionId || !canStart || startingRef.current !== null) return
     if (closeTimerRef.current !== null) {
       window.clearTimeout(closeTimerRef.current)
       closeTimerRef.current = null
     }
     setPhase("starting")
     const attempt = ++startAttemptRef.current
+    startingRef.current = attempt
+    const previousSession = sessionRef.current
+    let replacementSession: string | null = null
+    const base = `/api/apps/nova/discussions/${encodeURIComponent(discussionId)}/voice-sessions`
+    const retainedStream = reconnect ? streamRef.current : null
+    if (reconnect) {
+      streamRef.current = null
+      releaseMedia()
+      streamRef.current = retainedStream
+      setStartedAt(null)
+      setDelegating(false)
+    }
     discussionRef.current = discussionId
     setError(null)
     setCaptions({ speaker: null, user: "", assistant: "" })
     try {
-      if (!navigator.mediaDevices?.getUserMedia)
-        throw new Error("This browser does not expose microphone access")
       const voiceSettings = getSettings()
-      const input = await acquireVoiceInput(
+      if (!retainedStream && !navigator.mediaDevices?.getUserMedia)
+        throw new Error("This browser does not expose microphone access")
+      const input = retainedStream ? { stream: retainedStream, notice: null } : await acquireVoiceInput(
         voiceSettings,
         audio => navigator.mediaDevices.getUserMedia({ audio }),
       )
       const stream = input.stream
+      if (attempt !== startAttemptRef.current) {
+        stream.getTracks().forEach(track => track.stop())
+        return
+      }
       if (input.notice) setError(input.notice)
       streamRef.current = stream
+      stream.getAudioTracks().forEach(track => { track.enabled = !muted })
       const pc = new RTCPeerConnection()
       peerRef.current = pc
       stream.getAudioTracks().forEach(track => pc.addTrack(track, stream))
@@ -154,10 +179,13 @@ export function useVoiceSession(discussionId: string | null) {
           if (audioRef.current !== audio) return
           if (outputNotice) setError(current => current ? `${current} ${outputNotice}` : outputNotice)
           audio.srcObject = event.streams[0] ?? new MediaStream([event.track])
-          await audio.play().catch(() => setError("Tap the screen once to allow voice playback"))
+          await audio.play().catch(() => {
+            if (audioRef.current === audio) setError("Tap the screen once to allow voice playback")
+          })
         })()
       }
       pc.onconnectionstatechange = () => {
+        if (peerRef.current !== pc) return
         if (pc.connectionState === "connected") {
           setPhase("connected")
           setStartedAt(value => value ?? Date.now())
@@ -169,6 +197,7 @@ export function useVoiceSession(discussionId: string | null) {
       const channel = pc.createDataChannel("oai-events")
       channelRef.current = channel
       channel.onmessage = message => {
+        if (channelRef.current !== channel) return
         try {
           const event = JSON.parse(String(message.data)) as Record<string, unknown>
           setCaptions(previous => applyVoiceEvent(previous, event))
@@ -178,6 +207,8 @@ export function useVoiceSession(discussionId: string | null) {
             setPhase("connected")
             setStartedAt(value => value ?? Date.now())
           } else if (event.type === "session.closed") {
+            ++startAttemptRef.current
+            startingRef.current = null
             setPhase("closing")
             releaseMedia()
             finishCloseAfterTransition()
@@ -192,26 +223,45 @@ export function useVoiceSession(discussionId: string | null) {
       await waitForIceGathering(pc)
       const offerSdp = pc.localDescription?.sdp
       if (!offerSdp) throw new Error("The browser did not produce a voice connection offer")
-      const admission = await api.post<VoiceSessionAdmission>(
-        `/api/apps/nova/discussions/${encodeURIComponent(discussionId)}/voice-sessions`,
-        { offerSdp, provider: "openai-live" },
-      )
+      if (attempt !== startAttemptRef.current) return
+      const admission = await api.post<VoiceSessionAdmission>(base, { offerSdp, selection })
+      replacementSession = admission.id
       if (attempt !== startAttemptRef.current) {
-        await api.post(`/api/apps/nova/discussions/${encodeURIComponent(discussionId)}/voice-sessions/${encodeURIComponent(admission.id)}/close`).catch(() => undefined)
+        await api.post(`${base}/${encodeURIComponent(admission.id)}/close`).catch(() => undefined)
         return
       }
       sessionRef.current = admission.id
       discussionRef.current = discussionId
       setSessionId(admission.id)
+      setActiveSelection(selection ?? { provider: admission.provider, voice: admission.voice })
       await pc.setRemoteDescription({ type: "answer", sdp: admission.answerSdp })
     } catch (caught) {
+      if (attempt !== startAttemptRef.current) return
       releaseMedia()
       sessionRef.current = null
       setSessionId(null)
+      setActiveSelection(null)
       setPhase("error")
       setError(caught instanceof Error ? caught.message : "Voice session could not start")
+      const abandoned = replacementSession ?? previousSession
+      if (abandoned) void api.post(`${base}/${encodeURIComponent(abandoned)}/close`).catch(() => undefined)
+    } finally {
+      if (startingRef.current === attempt) startingRef.current = null
     }
-  }, [discussionId, finishCloseAfterTransition, phase, releaseMedia])
+  }, [discussionId, finishCloseAfterTransition, muted, phase, releaseMedia])
+
+  const applyVoice = useCallback(async (selection: VoiceCallSelection) => {
+    if (!discussionId || !sessionRef.current || !activeSelection) return
+    if (selection.provider !== activeSelection.provider || selection.speechProvider !== activeSelection.speechProvider
+      || !selection.speechProvider) {
+      await start(selection, true)
+      return
+    }
+    const session = sessionRef.current
+    const route = `/api/apps/nova/discussions/${encodeURIComponent(discussionId)}/voice-sessions/${encodeURIComponent(session)}/voice`
+    await api.post(route, { voice: selection.voice })
+    if (sessionRef.current === session) setActiveSelection(selection)
+  }, [activeSelection, discussionId, start])
 
   const toggleMute = useCallback(() => {
     const next = !muted
@@ -245,5 +295,5 @@ export function useVoiceSession(discussionId: string | null) {
     }
   }, [releaseMedia])
 
-  return { phase, sessionId, muted, startedAt, delegating, error, captions, open, start, stop, toggleMute }
+  return { phase, sessionId, muted, startedAt, delegating, error, captions, activeSelection, open, start, stop, toggleMute, applyVoice }
 }

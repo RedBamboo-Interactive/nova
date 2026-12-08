@@ -147,6 +147,14 @@
   overflow-y: auto;
 }
 
+.nova-voice-mode main:has(.nova-voice-mode__settings[open]) {
+  overflow-y: auto;
+}
+
+.nova-voice-mode__settings[open] ~ .nova-voice-mode__discussion {
+  min-height: 7rem;
+}
+
 .nova-voice-mode[data-state="closing"] {
   pointer-events: none;
   animation: nova-voice-mode-exit 160ms cubic-bezier(0.4, 0, 1, 1) both;
