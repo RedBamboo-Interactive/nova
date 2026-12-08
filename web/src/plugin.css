@@ -131,6 +131,22 @@
   transform-origin: center;
 }
 
+.nova-voice-mode:not([data-presentation="fullscreen"]) .nova-voice-mode__identity {
+  width: 4.5rem;
+  margin-top: 0.5rem;
+}
+
+.nova-voice-mode:not([data-presentation="fullscreen"]) .nova-voice-mode__name {
+  margin-top: 0.75rem;
+  font-size: 1.125rem;
+  text-shadow: none;
+}
+
+.nova-voice-mode[data-presentation="pane"] main {
+  padding-inline: 1rem;
+  overflow-y: auto;
+}
+
 .nova-voice-mode[data-state="closing"] {
   pointer-events: none;
   animation: nova-voice-mode-exit 160ms cubic-bezier(0.4, 0, 1, 1) both;

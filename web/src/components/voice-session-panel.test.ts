@@ -9,10 +9,11 @@ const wakeLockSource = readFileSync(new URL("../hooks/use-screen-wake-lock.ts", 
 const cssSource = readFileSync(new URL("../plugin.css", import.meta.url), "utf8")
 const chatViewSource = readFileSync(new URL("../panels/ChatView.tsx", import.meta.url), "utf8")
 
-test("voice mode is an immersive modal backed by the active Agent portrait", () => {
+test("voice mode has a docked pane and an immersive modal backed by the active Agent portrait", () => {
   assert.match(panelSource, /fixed inset-0/)
-  assert.match(panelSource, /role="dialog"/)
-  assert.match(panelSource, /aria-modal="true"/)
+  assert.match(panelSource, /role=\{docked \? "complementary" : "dialog"\}/)
+  assert.match(panelSource, /aria-modal=\{docked \? undefined : true\}/)
+  assert.match(chatViewSource, /data-slot="nova-discussion-pane"[\s\S]*\{voicePane\}/)
   assert.match(panelSource, /nova-voice-mode__backdrop-image/)
   assert.match(panelSource, /nova-voice-mode__portrait-shell/)
   assert.match(panelSource, /data-visual-state=\{visualState\}/)
@@ -39,7 +40,7 @@ test("voice controls and surfaces use the Leaf design language", () => {
 test("opening voice mode is free and only the green Call control starts admission", () => {
   assert.match(hookSource, /const open = useCallback\(\(\) => \{[\s\S]*setPhase\("ready"\)/)
   assert.match(hookSource, /if \(discussionRef\.current && discussionRef\.current !== discussionId\) void stop\(\)/)
-  assert.match(chatViewSource, /const openVoice = useCallback\(\(\) => \{ voiceSession\.open\(\) \}/)
+  assert.match(chatViewSource, /const openVoice = useCallback\(\(\) => \{\s*setMobileTab\(1\)\s*voiceSession\.open\(\)/)
   assert.match(chatViewSource, /onVoice: owningApp \? undefined : openVoice,/)
   assert.match(panelSource, /onClick=\{canStart \? onStart : onEnd\}/)
   assert.match(cssSource, /--nova-voice-call: #22c55e/)

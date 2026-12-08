@@ -1165,7 +1165,10 @@ export function ChatView({
   const owningApp = activeDiscussion?.ownedBy ? formatOwningApp(activeDiscussion.ownedBy.app) : null
   const voiceAvailable = !!activeDiscussion && !discussionClosed && !owningApp && activeDiscussion.status !== "stopped"
     && (voiceSession.phase === "idle" || voiceSession.phase === "closed")
-  const openVoice = useCallback(() => { voiceSession.open() }, [voiceSession])
+  const openVoice = useCallback(() => {
+    setMobileTab(1)
+    voiceSession.open()
+  }, [voiceSession])
   const openSessionInfo = useCallback(() => {
     void refreshDelegationActivity(true)
     setSessionInfoOpen(true)
@@ -2077,34 +2080,35 @@ export function ChatView({
   const showProviderRecovery = showDiscussionNotices && !discussionClosed
     && activeDiscussion?.type !== "heartbeat" && activeDiscussion?.status !== "thinking"
     && upstreamConnected && !historyPending && !isStreaming && !isInterrupting && !isResumePending && !pendingQuestion
+  const voicePane = activeDiscussion && !discussionSelectionPending && !journalOpen
+    && voiceSession.phase !== "idle" && voiceSession.phase !== "closed" && (
+    <VoiceSessionPanel
+      agentName={activeAgent?.name ?? "Nova"}
+      avatarUrl={avatarSrc}
+      phase={voiceSession.phase}
+      muted={voiceSession.muted}
+      startedAt={voiceSession.startedAt}
+      delegating={voiceSession.delegating}
+      error={voiceSession.error}
+      userCaption={voiceSession.captions.user}
+      assistantCaption={voiceSession.captions.assistant}
+      captionSpeaker={voiceSession.captions.speaker}
+      messages={activeMessages}
+      isStreaming={isStreaming}
+      resolveImageSrc={resolveImageSrc}
+      resolveFileLink={resolveFileLink}
+      resolveEventLink={resolveEventLink}
+      loadTranscriptPayload={loadTranscriptPayload}
+      getTranscriptPayloadMediaUrl={getTranscriptPayloadMediaUrl}
+      getTranscriptPayloadDownloadUrl={getTranscriptPayloadDownloadUrl}
+      returnFocusRef={voiceSessionTriggerRef}
+      onStart={() => void voiceSession.start()}
+      onMute={voiceSession.toggleMute}
+      onEnd={() => void voiceSession.stop()}
+    />
+  )
   const chatArea = activeDiscussion && !discussionSelectionPending ? (
     <div className="flex-1 flex flex-col min-h-0 min-w-0 relative">
-      {voiceSession.phase !== "idle" && voiceSession.phase !== "closed" && (
-        <VoiceSessionPanel
-          agentName={activeAgent?.name ?? "Nova"}
-          avatarUrl={avatarSrc}
-          phase={voiceSession.phase}
-          muted={voiceSession.muted}
-          startedAt={voiceSession.startedAt}
-          delegating={voiceSession.delegating}
-          error={voiceSession.error}
-          userCaption={voiceSession.captions.user}
-          assistantCaption={voiceSession.captions.assistant}
-          captionSpeaker={voiceSession.captions.speaker}
-          messages={activeMessages}
-          isStreaming={isStreaming}
-          resolveImageSrc={resolveImageSrc}
-          resolveFileLink={resolveFileLink}
-          resolveEventLink={resolveEventLink}
-          loadTranscriptPayload={loadTranscriptPayload}
-          getTranscriptPayloadMediaUrl={getTranscriptPayloadMediaUrl}
-          getTranscriptPayloadDownloadUrl={getTranscriptPayloadDownloadUrl}
-          returnFocusRef={voiceSessionTriggerRef}
-          onStart={() => void voiceSession.start()}
-          onMute={voiceSession.toggleMute}
-          onEnd={() => void voiceSession.stop()}
-        />
-      )}
       {historyPending && (
         <div role="status" className="pointer-events-none absolute inset-0 flex items-center justify-center z-10">
           <i aria-hidden="true" className="ph-bold ph-spinner animate-spin text-2xl opacity-40" />
@@ -2409,7 +2413,7 @@ export function ChatView({
       detail={
         // The chat stays mounted and in its place under the Journal, so its scroll anchor and its
         // draft are as it left them. `invisible` keeps its layout, unlike taking it off the page.
-        <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+        <div className="relative flex min-h-0 min-w-0 flex-1">
           <div
             ref={discussionPaneRef}
             data-slot="nova-discussion-pane"
@@ -2418,6 +2422,7 @@ export function ChatView({
             {chatArea}
             <div ref={transcriptFadeRef} inert aria-hidden="true" className="pointer-events-none absolute inset-0 z-10 overflow-hidden" />
           </div>
+          {voicePane}
           {journalOpen && (
             <div data-slot="journal-surface" className="absolute inset-0 z-20 flex min-h-0 flex-col">
               <PanelHeader

@@ -3,8 +3,9 @@ const fs = require("node:fs")
 const path = require("node:path")
 const { pathToFileURL } = require("node:url")
 
-const shared = path.resolve(__dirname, "../../../../redbamboo-packages")
 const nova = path.resolve(__dirname, "../..")
+const uiPackage = fs.realpathSync(path.join(nova, "node_modules/@redbamboo/ui"))
+const shared = path.resolve(uiPackage, "../..")
 const { chromium } = require(require.resolve("playwright", { paths: [path.join(shared, "packages/testing")] }))
 
 async function main() {
@@ -78,7 +79,35 @@ async function main() {
         })
       })
       await page.goto(server.resolvedUrls.local[0], { waitUntil: "networkidle" })
-      const panel = page.getByRole("dialog", { name: "Voice conversation with Nova" })
+      const name = "Voice conversation with Nova"
+      const panel = page.getByRole("dialog", { name })
+      const isDesktop = fixture.label === "desktop"
+      const initial = isDesktop ? page.getByRole("complementary", { name }) : panel
+      await initial.waitFor()
+      await initial.evaluate(element => Promise.all(element.getAnimations().map(animation => animation.finished)))
+      assert.equal(await initial.getAttribute("data-presentation"), isDesktop ? "pane" : "focus")
+      if (isDesktop) {
+        const list = await page.getByRole("complementary", { name: "Discussions" }).boundingBox()
+        const chat = await page.getByRole("region", { name: "Discussion", exact: true }).boundingBox()
+        const voice = await initial.boundingBox()
+        assert.ok(list && chat && voice && list.x < chat.x && chat.x < voice.x, "desktop: three panes")
+        assert.equal(await initial.getByRole("region", { name: "Live discussion" }).count(), 0)
+        await initial.getByRole("button", { name: "Show full screen" }).focus()
+        await page.keyboard.press("Shift+Tab")
+        assert.equal(await page.evaluate(() => document.activeElement.textContent), "Voice trigger")
+      } else {
+        await initial.getByRole("button", { name: "Show full screen" }).waitFor()
+        const bounds = await initial.boundingBox()
+        assert.ok(bounds && bounds.width >= fixture.viewport.width - 1 && bounds.height >= fixture.viewport.height - 1)
+      }
+      await initial.getByRole("button", { name: "Mute microphone" }).click()
+      await initial.getByRole("button", { name: "Show full screen" }).click()
+      await panel.waitFor()
+      assert.equal(await panel.getAttribute("data-presentation"), "fullscreen")
+      assert.equal(await panel.getByRole("button", { name: "Unmute microphone" }).count(), 1)
+      await panel.getByRole("button", { name: "Exit full screen" }).focus()
+      await page.keyboard.press("Shift+Tab")
+      assert.equal(await page.evaluate(() => document.activeElement.getAttribute("aria-label")), "End voice session")
       const discussion = page.getByRole("region", { name: "Live discussion" })
       await panel.waitFor()
       await discussion.waitFor()
@@ -127,12 +156,13 @@ async function main() {
       for (let index = 0; index < 2; index++) {
         const markerStyle = await voiceSquares.nth(index).evaluate(element => {
           const style = getComputedStyle(element)
+          const marker = element.querySelector(".activity-marker-visual")
           return {
             width: style.width,
             height: style.height,
             borderRadius: style.borderRadius,
             borderWidth: style.borderWidth,
-            backgroundColor: style.backgroundColor,
+            backgroundColor: getComputedStyle(marker ?? element).backgroundColor,
           }
         })
         assert.equal(markerStyle.width, "10px")
@@ -192,9 +222,15 @@ async function main() {
         assert.ok(layout.scroller.scrollHeight > layout.scroller.clientHeight, "mobile: long discussion must scroll in place")
       }
       await page.screenshot({ path: path.join(output, `${fixture.label}.png`), fullPage: true })
-      await panel.getByRole("button", { name: "End voice session" }).focus()
+      await panel.getByRole("button", { name: "Exit full screen" }).focus()
       await page.keyboard.press("Escape")
-      assert.equal(await page.getByTestId("end-count").textContent(), "1", "voice mode itself must retain Escape-to-end")
+      await initial.getByRole("button", { name: "Show full screen" }).waitFor()
+      assert.equal(await initial.getAttribute("data-presentation"), isDesktop ? "pane" : "focus")
+      assert.equal(await initial.getByRole("button", { name: "Unmute microphone" }).count(), 1)
+      assert.equal(await page.getByTestId("end-count").textContent(), "0", "changing presentation keeps the call active")
+      await initial.getByRole("button", { name: "End voice session" }).focus()
+      await page.keyboard.press("Escape")
+      assert.equal(await page.getByTestId("end-count").textContent(), "1", "voice pane must retain Escape-to-end")
       await page.waitForFunction(() => globalThis.__voiceWakeLock.releases === 1)
       const wakeLock = await page.evaluate(() => globalThis.__voiceWakeLock)
       results.push({ label: fixture.label, bounds, layout, discussionBodyStyle, toolSquareStyle, wakeLock, paidRequests, pageErrors, consoleErrors })

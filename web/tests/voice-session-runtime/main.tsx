@@ -106,8 +106,11 @@ function Fixture() {
   const [awake, setAwake] = useState(!readyFixture)
   useScreenWakeLock(awake)
   return (
-    <>
-      <button ref={returnFocusRef} className="sr-only">Voice trigger</button>
+    <div className="flex h-dvh">
+      <aside aria-label="Discussions" className="hidden w-64 shrink-0 lg:block" />
+      <section aria-label="Discussion" className="flex min-w-0 flex-1">
+        <button ref={returnFocusRef}>Voice trigger</button>
+      </section>
       <output data-testid="start-count" className="sr-only">{startCount}</output>
       <output data-testid="end-count" className="sr-only">{endCount}</output>
       <VoiceSessionPanel
@@ -136,7 +139,7 @@ function Fixture() {
           setPhase("closing")
         }}
       />
-    </>
+    </div>
   )
 }
 
