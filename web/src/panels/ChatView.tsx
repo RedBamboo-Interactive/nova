@@ -2100,15 +2100,9 @@ export function ChatView({
       userCaption={voiceSession.captions.user}
       assistantCaption={voiceSession.captions.assistant}
       captionSpeaker={voiceSession.captions.speaker}
-      messages={activeMessages}
-      isStreaming={isStreaming}
-      resolveImageSrc={resolveImageSrc}
-      resolveFileLink={resolveFileLink}
-      resolveEventLink={resolveEventLink}
-      loadTranscriptPayload={loadTranscriptPayload}
-      getTranscriptPayloadMediaUrl={getTranscriptPayloadMediaUrl}
-      getTranscriptPayloadDownloadUrl={getTranscriptPayloadDownloadUrl}
-      {...toolDetails}
+      transcriptRows={voiceSession.transcript.rows}
+      transcriptLegacy={voiceSession.transcript.legacy}
+      transcriptAnnouncement={voiceSession.transcript.announcement}
       returnFocusRef={voiceSessionTriggerRef}
       discussionId={activeDiscussionId}
       activeSelection={voiceSession.activeSelection}
@@ -2425,7 +2419,7 @@ export function ChatView({
       detail={
         // The chat stays mounted and in its place under the Journal, so its scroll anchor and its
         // draft are as it left them. `invisible` keeps its layout, unlike taking it off the page.
-        <div className="relative flex min-h-0 min-w-0 flex-1">
+        <div className="relative flex min-h-0 min-w-0 flex-1" data-slot="nova-voice-layout">
           <div
             ref={discussionPaneRef}
             data-slot="nova-discussion-pane"

@@ -55,6 +55,7 @@ async function verifyCallSettings(browser, url, viewport) {
   await page.addInitScript(() => {
     const counters = { microphone: 0, peer: 0, closed: 0, stopped: 0 }
     globalThis.fixtureCounters = counters
+    globalThis.fixtureChannels = []
     Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: {
       async getUserMedia() {
         ++counters.microphone
@@ -66,7 +67,11 @@ async function verifyCallSettings(browser, url, viewport) {
       iceGatheringState = "complete"
       constructor() { super(); ++counters.peer }
       addTrack() {}
-      createDataChannel() { return { close() {} } }
+      createDataChannel() {
+        const channel = { close() {} }
+        globalThis.fixtureChannels.push(channel)
+        return channel
+      }
       async createOffer() { return { sdp: "fixture-offer" } }
       async setLocalDescription(offer) { this.localDescription = offer }
       async setRemoteDescription() { this.connectionState = "connected"; this.onconnectionstatechange?.() }
@@ -81,6 +86,8 @@ async function verifyCallSettings(browser, url, viewport) {
   const speech = panel.getByLabel("Speech provider", { exact: true })
   const voice = panel.getByLabel("Voice", { exact: true })
   const call = panel.getByRole("button", { name: "Start voice call" })
+  const settings = panel.getByText("Call settings", { exact: true })
+  await settings.click()
   await provider.waitFor({ timeout: 8000 }).catch(async error => {
     throw new Error(`${error.message}\n${await page.locator("body").innerText()}`)
   })
@@ -98,7 +105,14 @@ async function verifyCallSettings(browser, url, viewport) {
   await panel.getByRole("button", { name: "Reload options" }).click()
   await call.click()
   await panel.getByRole("button", { name: "Mute microphone" }).click()
-  await panel.getByText("Call settings", { exact: true }).click()
+  if (await settings.locator("..").getAttribute("open") === null) await settings.click()
+
+  await page.evaluate(() => {
+    globalThis.fixtureChannels[0].onmessage({ data: JSON.stringify({
+      type: "session.output_transcript.delta", event_id: "first-caption", caption_id: "one", caption_final: true, delta: "Spoken reply.",
+    }) })
+  })
+  await panel.getByText("Spoken reply.", { exact: true }).waitFor()
   await voice.selectOption("SecondVoice")
   await panel.getByRole("button", { name: "Apply to next reply" }).click()
   await panel.getByText("The next reply will use this voice.").waitFor()
@@ -108,6 +122,13 @@ async function verifyCallSettings(browser, url, viewport) {
   await provider.selectOption("openai-live")
   await panel.getByRole("button", { name: "Reconnect call" }).click()
   await panel.getByRole("button", { name: "Unmute microphone" }).waitFor()
+  await page.evaluate(() => {
+    globalThis.fixtureChannels[0].onmessage({ data: JSON.stringify({
+      type: "session.output_transcript.delta", event_id: "stale-caption", caption_id: "old", delta: "Late reply.",
+    }) })
+  })
+  assert.equal(await panel.getByText("Spoken reply.", { exact: true }).count(), 1)
+  assert.equal(await panel.getByText("Late reply.", { exact: true }).count(), 0)
   assert.deepEqual(admissions, [
     { provider: "voice-pipeline", speechProvider: "elevenlabs", voice: "AgentVoice" },
     { provider: "openai-live", voice: "marin" },
@@ -120,6 +141,7 @@ async function verifyCallSettings(browser, url, viewport) {
   assert.deepEqual(closeRequests, [`${base}/voice-sessions/test-2/close`])
   assert.deepEqual(await page.evaluate(() => globalThis.fixtureCounters), { microphone: 1, peer: 2, closed: 2, stopped: 1 })
   await open.click()
+  await settings.click()
   await provider.waitFor({ timeout: 8000 }).catch(async error => {
     throw new Error(`${error.message}\n${await page.locator("body").innerText()}`)
   })
@@ -213,7 +235,7 @@ async function main() {
         const chat = await page.getByRole("region", { name: "Discussion", exact: true }).boundingBox()
         const voice = await initial.boundingBox()
         assert.ok(list && chat && voice && list.x < chat.x && chat.x < voice.x, "desktop: three panes")
-        assert.equal(await initial.getByRole("region", { name: "Live discussion" }).count(), 0)
+        assert.equal(await initial.getByRole("region", { name: "Live transcript" }).count(), 1)
         await initial.getByRole("button", { name: "Show full screen" }).focus()
         await page.keyboard.press("Shift+Tab")
         assert.equal(await page.evaluate(() => document.activeElement.textContent), "Voice trigger")
@@ -227,122 +249,29 @@ async function main() {
       await panel.waitFor()
       assert.equal(await panel.getAttribute("data-presentation"), "fullscreen")
       assert.equal(await panel.getByRole("button", { name: "Unmute microphone" }).count(), 1)
-      await panel.getByRole("button", { name: "Exit full screen" }).focus()
-      await page.keyboard.press("Shift+Tab")
-      assert.equal(await page.evaluate(() => document.activeElement.getAttribute("aria-label")), "End voice session")
-      const discussion = page.getByRole("region", { name: "Live discussion" })
-      await panel.waitFor()
+      const discussion = panel.getByRole("region", { name: "Live transcript" })
       await discussion.waitFor()
       assert.deepEqual(await page.evaluate(() => globalThis.__voiceWakeLock), { requests: 1, releases: 0 })
-      const discussionBody = discussion.locator(".nova-voice-mode__discussion-body")
-      const discussionBodyStyle = await discussionBody.evaluate(element => {
-        const style = getComputedStyle(element)
-        return { maskImage: style.maskImage || style.webkitMaskImage }
+      await discussion.getByText("Compris.", { exact: true }).waitFor()
+      assert.equal(await discussion.locator("[data-chat-user-bubble]").count(), 3)
+      assert.equal(await discussion.getByText("Reply interrupted", { exact: true }).count(), 1)
+      assert.equal(await discussion.locator("[data-slot=composer]").count(), 0)
+      const bounds = await discussion.boundingBox()
+      assert.ok(bounds && bounds.height >= 128 && bounds.y + bounds.height <= fixture.viewport.height)
+      const layout = await discussion.evaluate(element => {
+        const scroll = element.querySelector(".overflow-y-auto")
+        return { height: scroll?.clientHeight, content: scroll?.scrollHeight }
       })
-      assert.notEqual(discussionBodyStyle.maskImage, "none")
-      assert.match(discussionBodyStyle.maskImage, /56px/)
-      assert.equal(await discussion.getByText("Can you check what the real voice session is doing with my memory?").count(), 1)
-      assert.equal(await discussion.getByText("I’m checking the canonical Nova session now.", { exact: false }).count(), 1)
-      assert.equal(await discussion.getByText("Yes. This live voice is attached", { exact: false }).count(), 1)
-      assert.equal(await discussion.getByText("voice-causal-context", { exact: false }).count(), 0,
-        `${fixture.label}: private voice context must never render`)
-      const acceptedUser = discussion.locator("[data-chat-user-bubble]")
-        .filter({ hasText: "Can you check what the real voice session" })
-      const assistantReply = discussion.locator(".markdown-body")
-        .filter({ hasText: "I’m checking the canonical Nova session" })
-      const assistantReplyHandle = await assistantReply.elementHandle()
-      assert.ok(assistantReplyHandle)
-      const userPrecedesReply = await acceptedUser.evaluate((user, reply) =>
-        Boolean(user.compareDocumentPosition(reply) & Node.DOCUMENT_POSITION_FOLLOWING), assistantReplyHandle)
-      assert.ok(
-        userPrecedesReply,
-        `${fixture.label}: accepted voice user turn must precede its assistant response`,
-      )
-      const toolSquare = discussion.getByRole("button", { name: "Read" })
-      assert.equal(await toolSquare.count(), 1)
-      const toolSquareStyle = await toolSquare.evaluate(element => {
-        const style = getComputedStyle(element)
-        return { width: style.width, height: style.height, borderWidth: style.borderWidth, padding: style.padding }
-      })
-      assert.deepEqual(toolSquareStyle, { width: "10px", height: "10px", borderWidth: "0px", padding: "0px" })
-      await toolSquare.click()
-      const toolDialog = page.getByRole("dialog", { name: "Read", exact: true })
-      await toolDialog.waitFor()
-      assert.equal(await toolDialog.getByText("Loaded the relevant memory index and voice-session decisions.", { exact: false }).count(), 1)
+      assert.ok(layout.height > 0)
+      await discussion.getByRole("button", { name: "Reply interrupted", exact: true }).last().click()
+      const detail = page.getByRole("dialog", { name: "Reply interrupted", exact: true })
+      await detail.waitFor()
       await page.keyboard.press("Escape")
-      await toolDialog.waitFor({ state: "hidden" })
-      assert.equal(await page.getByTestId("end-count").textContent(), "0", "closing tool detail must not end voice mode")
-      await toolSquare.evaluate(element => element.blur())
-      const voiceSquares = discussion.getByRole("button", { name: "voice-session" })
-      assert.equal(await voiceSquares.count(), 2, `${fixture.label}: start and end markers must both render`)
-      for (let index = 0; index < 2; index++) {
-        const markerStyle = await voiceSquares.nth(index).evaluate(element => {
-          const style = getComputedStyle(element)
-          const marker = element.querySelector(".activity-marker-visual")
-          return {
-            width: style.width,
-            height: style.height,
-            borderRadius: style.borderRadius,
-            borderWidth: style.borderWidth,
-            backgroundColor: getComputedStyle(marker ?? element).backgroundColor,
-          }
-        })
-        assert.equal(markerStyle.width, "10px")
-        assert.equal(markerStyle.height, "10px")
-        assert.equal(markerStyle.borderRadius, "2px")
-        assert.equal(markerStyle.borderWidth, "0px")
-        assert.notEqual(markerStyle.backgroundColor, "rgba(0, 0, 0, 0)")
-      }
-      await voiceSquares.first().click()
-      const startDialog = page.getByRole("dialog", { name: "voice-session", exact: true })
-      await startDialog.waitFor()
-      assert.equal(await startDialog.getByText("Natural Voice started", { exact: true }).count(), 1)
-      assert.equal(await startDialog.getByText('\"state\": \"started\"', { exact: false }).count(), 1)
-      await startDialog.focus()
-      await page.keyboard.press("Escape")
-      await startDialog.waitFor({ state: "hidden" })
-      await voiceSquares.last().click()
-      const endDialog = page.getByRole("dialog", { name: "voice-session", exact: true })
-      await endDialog.waitFor()
-      assert.equal(await endDialog.getByText("Natural Voice ended", { exact: true }).count(), 1)
-      assert.equal(await endDialog.getByText('\"reason\": \"ended_by_user\"', { exact: false }).count(), 1)
-      await endDialog.focus()
-      await page.keyboard.press("Escape")
-      await endDialog.waitFor({ state: "hidden" })
-      assert.equal(await page.getByTestId("end-count").textContent(), "0", "event detail must not end voice mode")
-      await voiceSquares.last().evaluate(element => element.blur())
+      await detail.waitFor({ state: "hidden" })
+      assert.equal(await page.getByTestId("end-count").textContent(), "0")
       assert.equal(paidRequests.length, 0)
       assert.deepEqual(pageErrors, [])
       assert.deepEqual(consoleErrors, [])
-      const bounds = await discussion.boundingBox()
-      assert.ok(bounds && bounds.height >= 128, `${fixture.label}: discussion must remain usefully tall`)
-      assert.ok(bounds && bounds.y + bounds.height <= fixture.viewport.height, `${fixture.label}: discussion must remain inside the viewport`)
-      const layout = await page.evaluate(() => {
-        const rect = selector => {
-          const element = document.querySelector(selector)
-          if (!element) return null
-          const bounds = element.getBoundingClientRect()
-          return { top: bounds.top, bottom: bounds.bottom, height: bounds.height }
-        }
-        const scroller = Array.from(document.querySelectorAll("[data-slot='chat-panel'] *"))
-          .find(element => getComputedStyle(element).overflowY === "auto")
-        return {
-          main: rect(".nova-voice-mode main"),
-          identity: rect(".nova-voice-mode__identity"),
-          discussion: rect(".nova-voice-mode__discussion"),
-          footer: rect(".nova-voice-mode footer"),
-          scroller: scroller ? {
-            clientHeight: scroller.clientHeight,
-            scrollHeight: scroller.scrollHeight,
-            scrollTop: scroller.scrollTop,
-          } : null,
-        }
-      })
-      assert.ok(layout.identity && layout.identity.top >= 0, `${fixture.label}: portrait must remain inside the viewport`)
-      assert.ok(layout.scroller, `${fixture.label}: discussion must expose its own scroller`)
-      if (fixture.label === "mobile") {
-        assert.ok(layout.scroller.scrollHeight > layout.scroller.clientHeight, "mobile: long discussion must scroll in place")
-      }
       await page.screenshot({ path: path.join(output, `${fixture.label}.png`), fullPage: true })
       await panel.getByRole("button", { name: "Exit full screen" }).focus()
       await page.keyboard.press("Escape")
@@ -355,7 +284,7 @@ async function main() {
       assert.equal(await page.getByTestId("end-count").textContent(), "1", "voice pane must retain Escape-to-end")
       await page.waitForFunction(() => globalThis.__voiceWakeLock.releases === 1)
       const wakeLock = await page.evaluate(() => globalThis.__voiceWakeLock)
-      results.push({ label: fixture.label, bounds, layout, discussionBodyStyle, toolSquareStyle, wakeLock, paidRequests, pageErrors, consoleErrors })
+      results.push({ label: fixture.label, bounds, layout, wakeLock, paidRequests, pageErrors, consoleErrors })
       await page.close()
     }
     for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {

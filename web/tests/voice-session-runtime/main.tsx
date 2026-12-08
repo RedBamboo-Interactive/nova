@@ -1,99 +1,24 @@
 import React, { useRef, useState } from "react"
 import { createRoot } from "react-dom/client"
-import type { MessageBlock } from "@redbamboo/chat"
+import type { VoiceTranscriptRow } from "../../src/hooks/voice-session-events"
 import { VoiceSessionPanel } from "../../src/components/voice-session-panel"
 import { useVoiceSession, type VoiceSessionPhase } from "../../src/hooks/use-voice-session"
 import { useScreenWakeLock } from "../../src/hooks/use-screen-wake-lock"
 import "./shell-preflight.css"
 import "../../src/plugin.css"
 
-const messages: MessageBlock[] = [
-  {
-    id: "earlier-user-question",
-    role: "user",
-    timestamp: "2026-10-12T17:40:54Z",
-    parts: [{ type: "text", content: "Is this still the same discussion while we’re speaking?" }],
-  },
-  {
-    id: "earlier-assistant-turn",
-    role: "assistant",
-    timestamp: "2026-10-12T17:40:55Z",
-    parts: [{
-      type: "text",
-      phase: "final_answer",
-      content: "It is. Voice is another way into this discussion, so our written context stays visible while we talk.",
-    }],
-  },
-  {
-    id: "voice-session-started",
-    role: "assistant",
-    timestamp: "2026-10-12T17:40:59Z",
-    metadata: { source: "event:voice-session" },
-    parts: [{
-      type: "tool_use",
-      toolName: "event:voice-session",
-      content: "Natural Voice started",
-      toolInput: JSON.stringify({
-        event: "Natural Voice started",
-        icon: "ph-bold ph-waveform",
-        color: "teal",
-        data: { state: "started", voiceSessionId: "vs_fixture" },
-        timestamp: "2026-10-12T17:40:59Z",
-      }),
-    }],
-  },
-  {
-    id: "user-question",
-    role: "user",
-    timestamp: "2026-10-12T17:41:00Z",
-    parts: [{ type: "text", content: "Can you check what the real voice session is doing with my memory?" }],
-  },
-  {
-    id: "assistant-turn",
-    role: "assistant",
-    timestamp: "2026-10-12T17:41:01Z",
-    parts: [
-      {
-        type: "text",
-        phase: "commentary",
-        content: "I’m checking the canonical Nova session now. You’ll see the work here while we keep talking.",
-      },
-      {
-        type: "tool_use",
-        toolName: "Read",
-        toolInput: JSON.stringify({ path: "memory/index.md" }),
-        content: "",
-      },
-      {
-        type: "tool_result",
-        toolName: "Read",
-        content: "Loaded the relevant memory index and voice-session decisions.",
-      },
-      {
-        type: "text",
-        phase: "final_answer",
-        content: "Yes. This live voice is attached to the same ongoing discussion, so I can use our context and hand real tool work to the canonical Nova session.",
-      },
-    ],
-  },
-  {
-    id: "voice-session-ended",
-    role: "assistant",
-    timestamp: "2026-10-12T17:41:02Z",
-    metadata: { source: "event:voice-session" },
-    parts: [{
-      type: "tool_use",
-      toolName: "event:voice-session",
-      content: "Natural Voice ended",
-      toolInput: JSON.stringify({
-        event: "Natural Voice ended",
-        icon: "ph-bold ph-waveform",
-        color: "teal",
-        data: { state: "ended", voiceSessionId: "vs_fixture", reason: "ended_by_user" },
-        timestamp: "2026-10-12T17:41:02Z",
-      }),
-    }],
-  },
+const speechRows: VoiceTranscriptRow[] = [
+  { id: "voice-replay-1", role: "user", text: "Please reply only with the words the Amber Library is open.",
+    timestamp: "2026-12-08T15:40:59Z", final: true },
+  { id: "voice-replay-2", role: "assistant", text: "the Amber Library is open",
+    timestamp: "2026-12-08T15:41:02Z", final: true },
+  { id: "voice-replay-3", role: "user", text: "Please plan 50 activities for a public library.",
+    timestamp: "2026-12-08T15:41:10Z", final: true },
+  { id: "voice-replay-cut", role: "interruption", timestamp: "2026-12-08T15:41:11Z" },
+  { id: "voice-replay-4", role: "user", text: "S’il vous plaît, arrêtez de dire que nous pouvons continuer maintenant.",
+    timestamp: "2026-12-08T15:41:15Z", final: true },
+  { id: "voice-replay-5", role: "assistant", text: "Compris.",
+    timestamp: "2026-12-08T15:41:27Z", final: true },
 ]
 
 function Fixture() {
@@ -124,8 +49,7 @@ function Fixture() {
         userCaption="Can you check what the real voice session is doing with my memory?"
         assistantCaption="Yes. I’m working through the real Nova session now."
         captionSpeaker="assistant"
-        messages={messages}
-        isStreaming={false}
+        transcriptRows={readyFixture ? [] : speechRows}
         returnFocusRef={returnFocusRef}
         onStart={() => {
           setAwake(true)
@@ -168,7 +92,7 @@ function CallSettingsFixture() {
           phase={voice.phase} muted={voice.muted} startedAt={voice.startedAt}
           delegating={voice.delegating} error={voice.error} captionSpeaker={voice.captions.speaker}
           userCaption={voice.captions.user} assistantCaption={voice.captions.assistant}
-          messages={[]} isStreaming={false} returnFocusRef={triggerRef}
+          transcriptRows={voice.transcript.rows} returnFocusRef={triggerRef}
           onStart={selection => void voice.start(selection)} onMute={voice.toggleMute}
           onEnd={() => void voice.stop()} onApplyVoice={voice.applyVoice}
         />

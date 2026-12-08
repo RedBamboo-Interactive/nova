@@ -15,7 +15,7 @@ test("voice mode has a docked pane and an immersive modal backed by the active A
   assert.match(panelSource, /aria-modal=\{docked \? undefined : true\}/)
   assert.match(chatViewSource, /data-slot="nova-discussion-pane"[\s\S]*\{voicePane\}/)
   assert.match(panelSource, /nova-voice-mode__backdrop-image/)
-  assert.match(panelSource, /nova-voice-mode__portrait-shell/)
+  assert.match(panelSource, /nova-voice-stage__portrait/)
   assert.match(panelSource, /data-visual-state=\{visualState\}/)
   assert.match(panelSource, /if \(event\.key === "Escape"\)/)
   assert.match(panelSource, /panelRef\.current\?\.contains\(event\.target as Node\)/)
@@ -47,32 +47,24 @@ test("opening voice mode is free and only the green Call control starts admissio
   assert.match(cssSource, /\.nova-voice-mode__control--call[\s\S]*background: var\(--nova-voice-call\)/)
 })
 
-test("voice mode projects the canonical discussion through the shared controlled chat", () => {
-  assert.match(panelSource, /import \{[\s\S]*ChatPanel,[\s\S]*\} from "@redbamboo\/chat"/)
-  assert.match(panelSource, /data-slot="voice-session-discussion"/)
-  assert.match(panelSource, /<ChatPanel[\s\S]*messages=\{displayMessages\}[\s\S]*isStreaming=\{isStreaming\}/)
+test("the call transcript uses Leaf chat without feed-through from canonical discussion rows", () => {
+  assert.match(panelSource, /import { ChatPanel } from "@redbamboo\/chat"/)
+  assert.match(panelSource, /data-slot="voice-session-transcript"/)
+  assert.match(panelSource, /<ChatPanel[\s\S]*messages=\{displayMessages\}/)
   assert.match(panelSource, /sessionId=\{null\}/)
   assert.match(panelSource, /persistQueue=\{false\}/)
   assert.match(panelSource, /hideComposer/)
   assert.doesNotMatch(panelSource, /fetch\(|useChatStream|WebSocket/)
-  assert.match(chatViewSource, /<VoiceSessionPanel[\s\S]*messages=\{activeMessages\}[\s\S]*isStreaming=\{isStreaming\}/)
-})
-
-test("live captions are transient native chat bubbles rather than a parallel visual transcript", () => {
-  assert.match(panelSource, /projectVoiceCaption\(messages/)
-  assert.match(panelSource, /messages=\{displayMessages\}/)
+  assert.match(chatViewSource, /<VoiceSessionPanel[\s\S]*transcriptRows=\{voiceSession.transcript.rows\}/)
+  assert.match(panelSource, /projectVoiceMessages\(transcriptRows\)/)
   assert.match(panelSource, /aria-live="polite"/)
-  assert.doesNotMatch(panelSource, /nova-voice-mode__caption/)
 })
 
-test("canonical discussion floats directly on the backdrop and fades before the portrait", () => {
-  assert.match(cssSource, /\.nova-voice-mode__discussion \{/)
-  assert.match(cssSource, /\.nova-voice-mode__discussion[\s\S]*min-height: 10rem/)
-  assert.match(cssSource, /\.nova-voice-mode__discussion-body[\s\S]*mask-image: linear-gradient\(to bottom, transparent 0, #000 3\.5rem/)
-  assert.match(cssSource, /\.nova-voice-mode__chat-panel \{[\s\S]*height: 100%/)
-  assert.match(cssSource, /@media \(max-height: 700px\)[\s\S]*\.nova-voice-mode__discussion/)
-  assert.doesNotMatch(panelSource, /nova-voice-mode__discussion-header/)
-  assert.doesNotMatch(cssSource, /\.nova-voice-mode__discussion-header/)
+test("Portrait Stage uses Cozy tokens for the frame and reserves a separate transcript scroller", () => {
+  assert.match(cssSource, /:scope\[data-cozy\][\s\S]*border-radius: var\(--cozy-radius\)/)
+  assert.match(cssSource, /backdrop-filter: var\(--cozy-glass-filter\)/)
+  assert.match(cssSource, /\.nova-voice-stage__transcript \{[\s\S]*min-height:/)
+  assert.match(cssSource, /\.nova-voice-stage__history \{[\s\S]*min-height: 0/)
 })
 
 test("voice mode keeps the closing phase mounted for its exit", () => {

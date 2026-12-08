@@ -3,7 +3,7 @@ import { api } from "../lib/api"
 import { getSettings } from "../lib/settings-store"
 import { acquireVoiceInput, applyVoiceOutputDevice } from "../lib/voice-audio-devices"
 import { shouldCloseVoiceWhenHidden } from "../lib/voice-session-lifecycle"
-import { applyVoiceEvent, type VoiceCaptionState } from "./voice-session-events"
+import { openVoiceTranscript, recordVoiceEvent } from "./voice-session-events"
 import { useScreenWakeLock } from "./use-screen-wake-lock"
 import type { VoiceCallSelection } from "../lib/voice-call-options"
 
@@ -48,7 +48,7 @@ export function useVoiceSession(discussionId: string | null) {
   const [startedAt, setStartedAt] = useState<number | null>(null)
   const [delegating, setDelegating] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [captions, setCaptions] = useState<VoiceCaptionState>({ speaker: null, user: "", assistant: "" })
+  const [transcript, setTranscript] = useState(() => openVoiceTranscript())
   const peerRef = useRef<RTCPeerConnection | null>(null)
   const channelRef = useRef<RTCDataChannel | null>(null)
   const streamRef = useRef<MediaStream | null>(null)
@@ -88,7 +88,7 @@ export function useVoiceSession(discussionId: string | null) {
       setStartedAt(null)
       setMuted(false)
       setDelegating(false)
-      setCaptions({ speaker: null, user: "", assistant: "" })
+      setTranscript(openVoiceTranscript())
       setPhase("closed")
     }, VOICE_MODE_EXIT_MS)
   }, [])
@@ -106,7 +106,7 @@ export function useVoiceSession(discussionId: string | null) {
     setMuted(false)
     setDelegating(false)
     setError(null)
-    setCaptions({ speaker: null, user: "", assistant: "" })
+    setTranscript(openVoiceTranscript())
     setPhase("ready")
   }, [discussionId, phase])
 
@@ -149,7 +149,7 @@ export function useVoiceSession(discussionId: string | null) {
     }
     discussionRef.current = discussionId
     setError(null)
-    setCaptions({ speaker: null, user: "", assistant: "" })
+    setTranscript(current => openVoiceTranscript(attempt, reconnect ? current : undefined))
     try {
       const voiceSettings = getSettings()
       if (!retainedStream && !navigator.mediaDevices?.getUserMedia)
@@ -200,9 +200,11 @@ export function useVoiceSession(discussionId: string | null) {
         if (channelRef.current !== channel) return
         try {
           const event = JSON.parse(String(message.data)) as Record<string, unknown>
-          setCaptions(previous => applyVoiceEvent(previous, event))
+          const timestamp = new Date().toISOString()
+          setTranscript(previous => recordVoiceEvent(previous, event, attempt, timestamp))
           if (event.type === "session.delegation.created") setDelegating(true)
           else if (event.type === "session.output_transcript.delta") setDelegating(false)
+          else if (event.caption_reason === "barge_in") setDelegating(false)
           if (event.type === "session.started") {
             setPhase("connected")
             setStartedAt(value => value ?? Date.now())
@@ -295,5 +297,5 @@ export function useVoiceSession(discussionId: string | null) {
     }
   }, [releaseMedia])
 
-  return { phase, sessionId, muted, startedAt, delegating, error, captions, activeSelection, open, start, stop, toggleMute, applyVoice }
+  return { phase, sessionId, muted, startedAt, delegating, error, transcript, captions: transcript.captions, activeSelection, open, start, stop, toggleMute, applyVoice }
 }

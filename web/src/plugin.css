@@ -104,21 +104,6 @@
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
-@keyframes nova-voice-ring-breathe {
-  0%, 100% { opacity: 0.35; transform: scale(0.96); }
-  50% { opacity: 0.78; transform: scale(1.05); }
-}
-
-@keyframes nova-voice-ring-speak {
-  0%, 100% { opacity: 0.35; transform: scale(0.94); }
-  35% { opacity: 0.9; transform: scale(1.08); }
-  62% { opacity: 0.55; transform: scale(1.01); }
-}
-
-@keyframes nova-voice-ring-work {
-  to { transform: rotate(360deg); }
-}
-
 @keyframes nova-voice-meter {
   0%, 100% { transform: scaleY(0.35); opacity: 0.65; }
   50% { transform: scaleY(1); opacity: 1; }
@@ -129,30 +114,6 @@
   --nova-voice-call: #22c55e;
   animation: nova-voice-mode-enter 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
   transform-origin: center;
-}
-
-.nova-voice-mode:not([data-presentation="fullscreen"]) .nova-voice-mode__identity {
-  width: 4.5rem;
-  margin-top: 0.5rem;
-}
-
-.nova-voice-mode:not([data-presentation="fullscreen"]) .nova-voice-mode__name {
-  margin-top: 0.75rem;
-  font-size: 1.125rem;
-  text-shadow: none;
-}
-
-.nova-voice-mode[data-presentation="pane"] main {
-  padding-inline: 1rem;
-  overflow-y: auto;
-}
-
-.nova-voice-mode main:has(.nova-voice-mode__settings[open]) {
-  overflow-y: auto;
-}
-
-.nova-voice-mode__settings[open] ~ .nova-voice-mode__discussion {
-  min-height: 7rem;
 }
 
 .nova-voice-mode[data-state="closing"] {
@@ -205,102 +166,12 @@
   mix-blend-mode: soft-light;
 }
 
-.nova-voice-mode__header,
-.nova-voice-mode main,
-.nova-voice-mode footer {
-  animation: nova-voice-content-enter 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
-}
-
-.nova-voice-mode main { animation-delay: 20ms; }
-.nova-voice-mode footer { animation-delay: 40ms; }
-
-.nova-voice-mode__status-pill,
-.nova-voice-mode__timer {
-  border: 1px solid rgb(from var(--border) r g b / 0.72);
-  background: rgb(from var(--popover) r g b / 0.72);
-  box-shadow: 0 14px 40px rgb(from var(--background) r g b / 0.24), inset 0 1px rgb(from var(--contrast) r g b / 0.06);
-  -webkit-backdrop-filter: blur(18px) saturate(1.15);
-  backdrop-filter: blur(18px) saturate(1.15);
-}
-
-.nova-voice-mode__status-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5rem;
-  min-height: 2rem;
-  padding: 0.35rem 0.75rem;
-  border-radius: 999px;
-  color: rgb(from var(--foreground) r g b / 0.82);
-  font-size: 0.72rem;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-}
-
-.nova-voice-mode__status-dot {
-  width: 0.42rem;
-  height: 0.42rem;
-  border-radius: 999px;
-  background: rgb(from var(--nova-voice-accent) r g b / 0.9);
-  box-shadow: 0 0 0.9rem rgb(from var(--nova-voice-accent) r g b / 0.65);
-}
-
 .nova-voice-mode__timer {
   min-width: 3.5rem;
   padding: 0.45rem 0.7rem;
   border-radius: 999px;
   color: rgb(from var(--foreground) r g b / 0.68);
   text-align: center;
-}
-
-.nova-voice-mode__identity {
-  position: relative;
-  display: grid;
-  width: clamp(9.5rem, 22vw, 12.5rem);
-  aspect-ratio: 1;
-  place-items: center;
-}
-
-.nova-voice-mode__ring {
-  position: absolute;
-  inset: -1rem;
-  border: 1px solid rgb(from var(--nova-voice-accent) r g b / 0.34);
-  border-radius: 999px;
-  box-shadow: 0 0 2.2rem rgb(from var(--nova-voice-accent) r g b / 0.12);
-  transition: border-color 240ms ease, box-shadow 240ms ease, opacity 240ms ease;
-}
-
-.nova-voice-mode__ring--outer { inset: -2rem; opacity: 0.38; }
-.nova-voice-mode__ring--middle { inset: -0.8rem; opacity: 0.65; }
-
-.nova-voice-mode__portrait-shell {
-  position: relative;
-  width: 100%;
-  height: 100%;
-  overflow: hidden;
-  border: 1px solid rgb(from var(--border) r g b / 0.8);
-  border-radius: 999px;
-  background: rgb(from var(--popover) r g b / 0.52);
-  box-shadow:
-    0 1.5rem 4rem rgb(from var(--background) r g b / 0.48),
-    0 0 0 0.4rem rgb(from var(--contrast) r g b / 0.045),
-    inset 0 1px rgb(from var(--contrast) r g b / 0.16);
-  transition: transform 360ms cubic-bezier(0.2, 0, 0, 1), box-shadow 360ms ease;
-}
-
-.nova-voice-mode__portrait {
-  display: flex;
-  width: 100%;
-  height: 100%;
-  align-items: center;
-  justify-content: center;
-  object-fit: cover;
-  object-position: 50% 28%;
-  font-size: 2.5rem;
-}
-
-.nova-voice-mode__portrait--fallback {
-  color: var(--primary);
-  background: radial-gradient(circle at 50% 35%, var(--accent), var(--color-surface-deep));
 }
 
 .nova-voice-mode__meter {
@@ -328,28 +199,6 @@
   background: rgb(from var(--nova-voice-accent) r g b / 0.92);
   transform-origin: center;
   transition: opacity 200ms ease, transform 200ms ease;
-}
-
-.nova-voice-mode__name {
-  color: var(--foreground);
-  text-shadow: 0 0.2rem 1.5rem rgb(from var(--background) r g b / 0.58);
-}
-
-.nova-voice-mode__discussion {
-  min-height: 10rem;
-  position: relative;
-}
-
-.nova-voice-mode__discussion-body {
-  position: relative;
-  isolation: isolate;
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 3.5rem, #000 100%);
-  mask-image: linear-gradient(to bottom, transparent 0, #000 3.5rem, #000 100%);
-}
-
-.nova-voice-mode__chat-panel {
-  height: 100%;
-  background: transparent;
 }
 
 .nova-voice-mode__error {
@@ -389,44 +238,8 @@
 .nova-voice-mode[data-visual-state="interrupted"],
 .nova-voice-mode[data-visual-state="error"] { --nova-voice-accent: var(--destructive); }
 
-.nova-voice-mode[data-visual-state="connecting"] .nova-voice-mode__ring,
-.nova-voice-mode[data-visual-state="listening"] .nova-voice-mode__ring--middle {
-  animation: nova-voice-ring-breathe 2.6s ease-in-out infinite;
-}
-
-.nova-voice-mode[data-visual-state="speaking"] .nova-voice-mode__portrait-shell {
-  transform: scale(1.025);
-  box-shadow: 0 1.5rem 4rem rgb(from var(--background) r g b / 0.48), 0 0 2.6rem rgb(from var(--nova-voice-accent) r g b / 0.22), 0 0 0 0.4rem rgb(from var(--contrast) r g b / 0.055);
-}
-
-.nova-voice-mode[data-visual-state="speaking"] .nova-voice-mode__ring--outer {
-  animation: nova-voice-ring-speak 1.35s ease-in-out infinite;
-}
-
-.nova-voice-mode[data-visual-state="speaking"] .nova-voice-mode__ring--middle {
-  animation: nova-voice-ring-speak 1.05s ease-in-out -280ms infinite;
-}
-
 .nova-voice-mode[data-visual-state="speaking"] .nova-voice-mode__meter span {
   animation: nova-voice-meter 520ms ease-in-out calc(var(--voice-bar) * -85ms) infinite;
-}
-
-.nova-voice-mode[data-visual-state="working"] .nova-voice-mode__ring--outer {
-  border-color: transparent;
-  background: conic-gradient(from 0deg, transparent 0 30%, rgb(from var(--nova-voice-accent) r g b / 0.8), transparent 58% 100%);
-  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 1px), #000 0);
-  mask: radial-gradient(farthest-side, transparent calc(100% - 1px), #000 0);
-  animation: nova-voice-ring-work 1.8s linear infinite;
-}
-
-@media (max-height: 700px) {
-  .nova-voice-mode__identity { width: clamp(7.5rem, 20vh, 9rem); }
-  .nova-voice-mode__name { margin-top: 1rem; }
-  .nova-voice-mode__discussion { min-height: 8rem; }
-  .nova-voice-mode__discussion-body {
-    -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 2.5rem, #000 100%);
-    mask-image: linear-gradient(to bottom, transparent 0, #000 2.5rem, #000 100%);
-  }
 }
 
 /* Float retains the desktop eligibility of its former header action. */
@@ -472,10 +285,7 @@
   .nova-voice-mode,
   .nova-voice-mode[data-state="closing"],
   .nova-voice-mode__backdrop,
-  .nova-voice-mode__header,
-  .nova-voice-mode main,
-  .nova-voice-mode footer,
-  .nova-voice-mode__ring,
+  .nova-voice-stage__header,
   .nova-voice-mode__meter span {
     animation-duration: 1ms !important;
     animation-iteration-count: 1 !important;
@@ -501,4 +311,214 @@
   .nova-discussions-header {
     container: dock-header / inline-size;
   }
+}
+
+/* Portrait Stage is a sibling surface in Cozy, with the same frame as the discussion. */
+.nova-voice-stage {
+  background: var(--color-background);
+  --voice-stage-line: var(--border);
+  --voice-stage-radius: 12px;
+}
+.nova-voice-stage[data-presentation="pane"] {
+  border-inline-start: 1px solid var(--voice-stage-line);
+  width: clamp(18.5rem, 25vw, 23rem);
+}
+:scope[data-cozy] [data-slot="nova-voice-layout"]:has(> [data-presentation="pane"]) {
+  gap: var(--cozy-gap);
+  width: 100%;
+  max-width: calc(var(--cozy-reading-width, 980px) + 24rem + var(--cozy-gap));
+  margin-inline: auto;
+}
+:scope[data-cozy] .nova-voice-stage[data-presentation="pane"] {
+  border: 1px solid var(--cozy-glass-line);
+  border-radius: var(--cozy-radius);
+  background: var(--cozy-glass);
+  backdrop-filter: var(--cozy-glass-filter);
+  box-shadow: var(--cozy-shadow);
+  --voice-stage-line: var(--cozy-glass-line);
+  --voice-stage-radius: calc(var(--cozy-radius) - 7px);
+}
+.nova-voice-stage__header {
+  flex: none;
+  min-height: 3rem;
+  padding: max(.4rem, env(safe-area-inset-top)) .75rem .4rem 1rem;
+  border-bottom: 1px solid var(--voice-stage-line);
+}
+.nova-voice-stage__content {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: .625rem;
+  width: 100%;
+  min-height: 0;
+  padding: .75rem max(.75rem, env(safe-area-inset-right))
+    max(.75rem, env(safe-area-inset-bottom)) max(.75rem, env(safe-area-inset-left));
+}
+.nova-voice-stage[data-presentation="fullscreen"] .nova-voice-stage__content {
+  max-width: 58rem;
+  margin-inline: auto;
+}
+.nova-voice-stage__portrait {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: flex-end;
+  flex: 1;
+  min-height: 7rem;
+  overflow: hidden;
+  border: 1px solid var(--voice-stage-line);
+  border-radius: var(--voice-stage-radius);
+  background: var(--color-surface-deep);
+  color: #faf7f2;
+}
+.nova-voice-stage__content[data-call-active="true"] .nova-voice-stage__portrait {
+  flex: 0 1 clamp(8rem, 24dvh, 14.75rem);
+}
+.nova-voice-stage__photo,
+.nova-voice-stage__placeholder,
+.nova-voice-stage__portrait::after {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  width: 100%;
+  height: 100%;
+}
+.nova-voice-stage__photo {
+  object-fit: cover;
+  object-position: 50% 23%;
+}
+.nova-voice-stage__portrait::after {
+  content: "";
+  background: linear-gradient(180deg, rgb(16 15 20 / .12), transparent 28%, rgb(18 17 22 / .22) 50%, rgb(16 15 20 / .9) 100%);
+}
+.nova-voice-stage__placeholder {
+  display: grid;
+  place-items: center;
+  background: radial-gradient(ellipse at 50% 40%, rgb(from var(--brand) r g b / .26), transparent 70%);
+  font-size: 2rem;
+}
+.nova-voice-stage__overlay {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: .5rem;
+  width: 100%;
+  padding: .875rem;
+}
+.nova-voice-stage__content[data-call-active="false"] .nova-voice-stage__overlay {
+  flex-direction: column;
+  align-items: center;
+  gap: .75rem;
+  padding-bottom: 1.25rem;
+  text-align: center;
+}
+.nova-voice-stage__status,
+.nova-voice-stage__controls {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+}
+.nova-voice-stage__status { font-size: .75rem; }
+.nova-voice-stage .nova-voice-mode__meter {
+  position: static;
+  transform: none;
+  height: 1rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+.nova-voice-stage .nova-voice-mode__timer {
+  position: absolute;
+  top: .75rem;
+  right: .75rem;
+  min-width: auto;
+  padding: .25rem .5rem;
+  border-radius: 999px;
+  color: inherit;
+  background: rgb(20 18 24 / .7);
+}
+.nova-voice-stage__controls .nova-voice-mode__control {
+  width: 2.75rem;
+  height: 2.75rem;
+}
+.nova-voice-stage__controls .nova-voice-mode__control--call {
+  width: auto;
+  padding-inline: 1rem;
+  gap: .4rem;
+  color: #08211a;
+}
+.nova-voice-stage__controls .nova-voice-mode__control--mute:not([data-active]) {
+  color: inherit;
+  border-color: rgb(255 255 255 / .26);
+  background: rgb(25 23 30 / .72);
+}
+.nova-voice-stage__transcript,
+.nova-voice-stage__settings {
+  min-width: 0;
+  border: 1px solid var(--voice-stage-line);
+  border-radius: var(--voice-stage-radius);
+  background: color-mix(in srgb, var(--background) 32%, transparent);
+}
+.nova-voice-stage__transcript {
+  display: flex;
+  flex: 1;
+  min-height: 4.5rem;
+  flex-direction: column;
+  overflow: hidden;
+}
+.nova-voice-stage__transcript-title {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: .5rem;
+  padding: .625rem .75rem;
+  border-bottom: 1px solid var(--voice-stage-line);
+  font-size: .75rem;
+  font-weight: 600;
+}
+.nova-voice-stage__history {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.nova-voice-stage__history [data-slot="chat-panel"].nova-voice-stage__chat,
+:scope[data-cozy] .nova-voice-stage__history [data-slot="chat-panel"].nova-voice-stage__chat {
+  width: 100%;
+  max-width: none;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+.nova-voice-stage__caption {
+  flex: 0 0 auto;
+  max-height: 6rem;
+  overflow-y: auto;
+  padding: .5rem .75rem;
+  font-size: .875rem;
+}
+.nova-voice-stage__settings { flex: none; }
+.nova-voice-stage__settings-summary {
+  display: flex;
+  align-items: center;
+  gap: .625rem;
+  min-height: 3rem;
+  padding: .5rem .75rem;
+  list-style: none;
+  cursor: pointer;
+}
+.nova-voice-stage__settings-summary::-webkit-details-marker { display: none; }
+.nova-voice-stage__settings[open] .ph-caret-down { transform: rotate(180deg); }
+.nova-voice-stage__fields {
+  border-top: 1px solid var(--voice-stage-line);
+  padding: .75rem;
+  max-height: min(40dvh, 24rem);
+  overflow-y: auto;
+}
+@media (max-height: 650px) {
+  .nova-voice-stage__content[data-call-active="true"] .nova-voice-stage__portrait { flex-basis: 8rem; }
+  .nova-voice-stage__fields { max-height: 31dvh; }
 }

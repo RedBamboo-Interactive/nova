@@ -33,7 +33,7 @@ export function useVoiceCallSettings(discussionId: string | null) {
   const current = loaded?.id === discussionId ? loaded : null
   const choice = resolveVoiceCall(current?.catalog ?? null, draft)
   return {
-    ...choice, draft, setDraft, loading: !!discussionId && !current, error: current?.error, legacy: current?.legacy,
+    ...choice, catalog: current?.catalog ?? null, draft, setDraft, loading: !!discussionId && !current, error: current?.error, legacy: current?.legacy,
     canCall: !!current?.legacy || (!!choice.selection && !choice.reason),
     retry: () => { setLoaded(null); setReload(value => value + 1) },
   }
@@ -52,6 +52,9 @@ export function VoiceCallSettings({ settings, ready, active, onApply }: {
   const { provider, providers, speech, engines, source, draft, setDraft, voice, selection, reason } = settings
   const change = !ready && active && selection ? voiceChange(active, selection) : null
   const custom = voice === CUSTOM_VOICE
+  const selected = active && !ready ? resolveVoiceCall(settings.catalog, active) : settings
+  const directVoice = selected.source?.voices.find(choice => choice.id === selected.voice)?.name ?? selected.selection?.voice
+  const summary = [selected.speech?.name ?? selected.provider?.name, directVoice].filter(Boolean).join(" · ")
   const edit = (next: VoiceCallDraft) => {
     setFeedback(null)
     setDraft(next)
@@ -72,9 +75,16 @@ export function VoiceCallSettings({ settings, ready, active, onApply }: {
   }
 
   return (
-    <details open={ready || undefined} className="nova-voice-mode__settings my-3 w-full max-w-sm shrink-0 rounded-lg border border-overlay-10 bg-background px-3 py-2 text-left text-sm">
-      <summary className="cursor-pointer font-medium">Call settings</summary>
-      <div className="mt-2 grid gap-2.5">
+    <details className="nova-voice-mode__settings nova-voice-stage__settings text-left text-sm">
+      <summary className="nova-voice-stage__settings-summary">
+        <i className="ph ph-sliders-horizontal text-muted-foreground" aria-hidden="true" />
+        <span className="min-w-0">
+          <span className="block font-semibold">Call settings</span>
+          {summary && <span className="block truncate text-xs text-muted-foreground">{summary}</span>}
+        </span>
+        <i className="ph ph-caret-down ms-auto text-muted-foreground" aria-hidden="true" />
+      </summary>
+      <div className="nova-voice-stage__fields grid gap-2.5">
         {settings.loading ? <p role="status">Loading call options…</p> : settings.error ? (
           <div>
             <p role="status">{settings.legacy ? "Provider choices are unavailable on this build. Call uses your saved settings." : settings.error}</p>

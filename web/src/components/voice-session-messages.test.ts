@@ -1,62 +1,42 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import type { MessageBlock } from "@redbamboo/chat"
-import { projectVoiceCaption } from "./voice-session-messages.ts"
+import { openVoiceTranscript, recordVoiceEvent } from "../hooks/voice-session-events.ts"
+import { projectVoiceMessages } from "./voice-session-messages.ts"
 
-const canonical: MessageBlock[] = [{
-  id: "canonical",
-  role: "assistant",
-  timestamp: "2026-10-12T18:00:00Z",
-  parts: [
-    { type: "tool_use", toolName: "Read", toolInput: "{}", content: "" },
-    { type: "tool_result", toolName: "Read", content: "done" },
-    { type: "text", content: "The canonical answer." },
-  ],
-}]
+const timestamp = "2026-12-08T15:41:00Z"
+const input = "session.input_transcript.delta"
+const output = "session.output_transcript.delta"
 
-test("projects the active user caption as a transient ordinary chat block", () => {
-  const projected = projectVoiceCaption(canonical, {
-    speaker: "user",
-    userCaption: "Can you hear me?",
-    assistantCaption: "",
-    timestamp: "2026-10-12T18:00:01Z",
-  })
-  assert.notEqual(projected, canonical)
-  assert.equal(projected.length, 2)
-  assert.equal(projected[1]?.role, "user")
-  assert.equal(projected[1]?.id, "voice-caption-user")
-  assert.equal(projected[1]?.metadata?.transientVoiceCaption, true)
-  assert.equal(projected[1]?.parts[0]?.content, "Can you hear me?")
-  assert.equal(projected[1]?.parts[0]?.isPartial, false)
-  assert.equal(canonical.length, 1, "canonical input remains untouched")
-  assert.equal(canonical[0]?.parts.length, 3, "tool activity remains untouched")
+test("separate same-speaker captions, event deduplication and exact barge-in stay in chat order", () => {
+  let state = openVoiceTranscript(1)
+  const apply = (event: Record<string, unknown>) => { state = recordVoiceEvent(state, event, 1, timestamp) }
+  apply({ type: input, event_id: "e1", caption_id: "u1", caption_final: true, delta: "First question" })
+  apply({ type: input, event_id: "e2", caption_id: "u2", caption_final: true, delta: "Second question" })
+  const spoken = { type: output, event_id: "e3", caption_id: "s1", delegation_id: "d2", delta: "Already spoken." }
+  apply(spoken)
+  apply(spoken)
+  apply({ type: "session.output_transcript.ended", event_id: "e4", caption_id: "s1", delegation_id: "d2", caption_reason: "barge_in" })
+  apply({ type: "session.delegation.cancelled", event_id: "e5", delegation_id: "d2", caption_reason: "barge_in" })
+  apply({ ...spoken, event_id: "e6", caption_id: "late", delta: "Stale" })
+  apply({ type: "session.delegation.cancelled", event_id: "e7", delegation_id: "d1", caption_reason: "new_delegation" })
+  apply({ type: output, event_id: "e8", caption_id: "s2", delegation_id: "d3", caption_final: true, delta: "Recovered." })
+  assert.deepEqual(projectVoiceMessages(state.rows).map(block => block.parts[0]?.content), [
+    "First question", "Second question", "Already spoken.", "Reply interrupted", "Recovered.",
+  ])
+  assert.equal(state.rows[2]?.role === "assistant" && state.rows[2].final, true)
+  assert.equal(projectVoiceMessages(state.rows)[3]?.parts[0]?.toolName, "event:voice-session")
 })
 
-test("projects assistant speech as streaming text without inventing canonical state", () => {
-  const projected = projectVoiceCaption(canonical, {
-    speaker: "assistant",
-    userCaption: "",
-    assistantCaption: "Yes, clearly.",
-    timestamp: "2026-10-12T18:00:02Z",
-  })
-  assert.equal(projected[1]?.role, "assistant")
-  assert.equal(projected[1]?.id, "voice-caption-assistant")
-  assert.equal(projected[1]?.parts[0]?.isPartial, true)
-})
-
-test("does not duplicate an equal canonical tail or allocate for silence", () => {
-  const duplicate = projectVoiceCaption(canonical, {
-    speaker: "assistant",
-    userCaption: "",
-    assistantCaption: "  The   canonical answer. ",
-    timestamp: "2026-10-12T18:00:03Z",
-  })
-  assert.equal(duplicate, canonical)
-  const silent = projectVoiceCaption(canonical, {
-    speaker: null,
-    userCaption: "",
-    assistantCaption: "",
-    timestamp: "2026-10-12T18:00:04Z",
-  })
-  assert.equal(silent, canonical)
+test("a replacement preserves the visible transcript, rejects the old transport and supports legacy captions", () => {
+  const old = recordVoiceEvent(openVoiceTranscript(1), {
+    type: output, caption_id: "s1", delta: "Prior", event_id: "same-remote-id",
+  }, 1, timestamp)
+  const replacement = openVoiceTranscript(2, old)
+  const late = recordVoiceEvent(replacement, { type: output, caption_id: "s1", delta: "Late" }, 1, timestamp)
+  assert.equal(late, replacement)
+  const legacy = recordVoiceEvent(replacement, { type: output, delta: "Current caption", event_id: "same-remote-id" }, 2, timestamp)
+  assert.equal(legacy.legacy, true)
+  assert.equal(legacy.captions.assistant, "Current caption")
+  assert.deepEqual(projectVoiceMessages(legacy.rows).map(block => block.parts[0]?.content), ["Prior"])
+  assert.equal(legacy.rows[0]?.role === "assistant" && legacy.rows[0].final, true)
 })
