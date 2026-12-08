@@ -1,6 +1,6 @@
 ---
 name: interactive-cards
-description: "Put a small interactive card in a chat reply: choices, image picks, colours, sliders, toggles, rankings, dates, calendars, before/after image wipes, short text, tables and charts (bars, columns, lines, donuts, progress, steps, sparklines) the person can read and work with by hand, including picking from a chart. Their choices reach you in your next context without them pressing Send, and you can read them any time. Use when picking, comparing, tuning or exploring is easier by hand than in words, and before writing any openui-lang block."
+description: "Put a small interactive card in a chat reply: choices, image picks, colours, sliders, toggles, rankings, dates, calendars, maps of places, before/after image wipes, short text, tables and charts (bars, columns, lines, donuts, progress, steps, sparklines) the person can read and work with by hand, including picking from a chart. Their choices reach you in your next context without them pressing Send, and you can read them any time. Use when picking, comparing, tuning or exploring is easier by hand than in words, and before writing any openui-lang block."
 ---
 
 # Interactive cards
@@ -21,6 +21,7 @@ Use a card when the person has to **do** something that is easier by hand than i
 - tick several things at once;
 - put options in order of preference, when more than the winner matters;
 - pick a date, or a day on a month of events you already have;
+- see a few places on a map, or pick one (a meeting point, a venue), each a click away in Google Maps;
 - compare two versions of one image (a draft and a final, before and after a fix) by wiping between them;
 - compare a few options side by side (a small table, a chart) and pick, even straight from the chart;
 - show numbers that read better as a chart, a few metrics, a progress bar or a list of steps than as prose
@@ -143,6 +144,19 @@ go = Buttons([Button("Dig into it", @ToAssistant("Dig into this quarter"), "defa
 - **`ImageCompare`** wipes between two versions of the same image with the same framing. For different images,
   use an `ImageChoice` or plain markdown.
 
+## Maps
+
+- **`Map`** takes `[latitude, longitude]` pairs in decimal degrees with titles parallel to them, up to 20 places.
+  It frames them by itself: leave `zoom` out unless one place needs a wider view (12 to 13 shows a neighbourhood).
+  With several places a zoom only caps how close it comes; every place stays in view on any screen.
+- **Only coordinates you are sure of.** A pin in the wrong street is worse than no map. If you don't know a
+  place's coordinates well, look them up first, or name the places in prose instead.
+- Name it to let the person pick; the bound value is the picked title, so keep titles short and distinct.
+- Each place is listed under the map with an "Open in Google Maps" link: that is where directions and opening
+  hours live. A map shows only what you give it: it reads no location, plans no route and has no live data.
+- The tiles come from OpenStreetMap, loaded by the person's browser for the area in view. Don't map a private
+  address unless the person brought it up.
+
 ## Media
 
 Plain markdown stays the way to show things: `![alt](url)` shows an image, and several images one per line with
@@ -218,6 +232,7 @@ Calendar(name: string, dates: string[], titles?: string[], month?: string, value
 Image(src: string, alt?: string, caption?: string) — One image with optional alt text and caption.
 Gallery(images: string[], captions?: string[]) — Several images in a grid, with optional parallel captions.
 ImageCompare(before: string, after: string, beforeLabel?: string, afterLabel?: string) — Two versions of one image, one over the other, with a divider the person drags (or moves with arrow keys) to wipe between them: before on the left, after on the right. Labels name each side.
+Map(places: number[][], titles?: string[], zoom?: number, name?: string, value?: $binding<string>) — Places on a map the person can drag and zoom. places are [latitude, longitude] pairs in decimal degrees (up to 20), with titles parallel to them. The map frames every place; zoom (1 world … 18 street) sets how close it comes, though every place stays in view. Each place is listed under the map with a link to open it in Google Maps. Give it a name to let the person pick a place: the bound value is the picked title. Only use coordinates you are sure of.
 
 ## Built-in Functions
 

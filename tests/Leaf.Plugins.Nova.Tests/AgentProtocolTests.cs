@@ -110,7 +110,7 @@ public sealed class AgentProtocolTests
     [
         "Card", "Stack", "Text", "Tag", "Metric", "Divider", "Table", "BarChart", "LineChart", "ColumnChart", "PieChart",
         "Progress", "Steps", "Button", "Buttons", "Choice", "MultiChoice", "TextField", "Slider", "Toggle", "ColorField",
-        "ImageChoice", "Rank", "DateField", "Calendar", "Image", "Gallery", "ImageCompare",
+        "ImageChoice", "Rank", "DateField", "Calendar", "Image", "Gallery", "ImageCompare", "Map",
     ];
 
     [Fact]
