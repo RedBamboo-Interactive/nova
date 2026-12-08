@@ -89,6 +89,7 @@ function CallSettingsFixture() {
       {voice.phase !== "idle" && voice.phase !== "closed" && (
         <VoiceSessionPanel
           agentName="Nova" discussionId={discussionId} activeSelection={voice.activeSelection}
+          avatarUrl={new URLSearchParams(window.location.search).get("avatar") ?? undefined}
           phase={voice.phase} muted={voice.muted} startedAt={voice.startedAt}
           delegating={voice.delegating} error={voice.error} captionSpeaker={voice.captions.speaker}
           userCaption={voice.captions.user} assistantCaption={voice.captions.assistant}

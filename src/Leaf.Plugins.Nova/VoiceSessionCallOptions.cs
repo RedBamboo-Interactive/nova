@@ -20,14 +20,16 @@ internal sealed record CallProviderOption(string Id, string Name, string? Unavai
     string? DefaultSpeechProvider, SpeechProviderOption[]? SpeechProviders)
 {
     public CallVoiceOption[] Voices { get; init; } = [];
+    public string? EntityId { get; init; }
     public string? AgentVoice { get; init; }
 }
 internal sealed record SpeechProviderOption(string Id, string Name, string? UnavailableReason, string? DefaultVoice)
 {
     public CallVoiceOption[] Voices { get; init; } = [];
+    public string? EntityId { get; init; }
     public string? AgentVoice { get; init; }
 }
-internal sealed record CallVoiceOption(string Id, string Name);
+internal sealed record CallVoiceOption(string Id, string Name, string? EntityId = null);
 
 internal static class VoiceSessionCallOptions
 {
@@ -40,6 +42,13 @@ internal static class VoiceSessionCallOptions
         var savedSpeech = await GetSavedSpeechAsync(store, agent, ct);
         var live = await ReadCatalogAsync(store, VoiceType, ct);
         var speech = await ReadCatalogAsync(store, SpeechVoice, ct);
+        var providerRefs = new Dictionary<string, string>(StringComparer.Ordinal);
+        var providerIds = catalog.Providers.Select(provider => provider.Id)
+            .Concat(catalog.Providers.SelectMany(provider => provider.SpeechProviders ?? []).Select(engine => engine.Id))
+            .Distinct(StringComparer.Ordinal);
+        foreach (var id in providerIds)
+            if (await ResolveReferenceAsync(store, id, "provider", ct) is { } entity)
+                providerRefs[id] = entity.Id.ToString();
 
         return catalog with
         {
@@ -50,6 +59,7 @@ internal static class VoiceSessionCallOptions
                 var matches = savedLive?.ProviderSlug == provider.Id ? savedLive.ProviderVoiceId : null;
                 return provider with
                 {
+                    EntityId = providerRefs.GetValueOrDefault(provider.Id),
                     AgentVoice = matches,
                     Voices = Choices(live.GetValueOrDefault(provider.Id), provider.DefaultVoice, matches),
                     SpeechProviders = provider.SpeechProviders?.Select(engine =>
@@ -58,6 +68,7 @@ internal static class VoiceSessionCallOptions
                         agentVoice ??= PipelineAgentVoice(provider, engine, matches);
                         return engine with
                         {
+                            EntityId = providerRefs.GetValueOrDefault(engine.Id),
                             AgentVoice = agentVoice,
                             Voices = Choices(speech.GetValueOrDefault(engine.Id), engine.DefaultVoice, agentVoice),
                         };
@@ -122,7 +133,7 @@ internal static class VoiceSessionCallOptions
                 continue;
             if (!voices.TryGetValue(binding.ProviderSlug, out var entries))
                 voices[binding.ProviderSlug] = entries = [];
-            entries.Add(new(binding.ProviderVoiceId, entity.Name));
+            entries.Add(new(binding.ProviderVoiceId, entity.Name, entity.Id.ToString()));
         }
         return voices;
     }

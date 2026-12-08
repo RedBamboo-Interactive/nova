@@ -27,13 +27,13 @@ async function verifyCallSettings(browser, url, viewport) {
     if (pathname === `${base}/voice-options`) {
       return route.fulfill({ json: {
         defaultProvider: "openai-live", providers: [
-          { id: "openai-live", name: "GPT-Live", defaultVoice: "marin", voices: [{ id: "marin", name: "Marin" }] },
-          { id: "voice-pipeline", name: "Voice Pipeline", defaultSpeechProvider: "tts-local", voices: [],
+          { id: "openai-live", entityId: "11111111-1111-4111-8111-111111111111", name: "GPT-Live", defaultVoice: "marin", voices: [{ id: "marin", entityId: "55555555-5555-4555-8555-555555555555", name: "Marin" }] },
+          { id: "voice-pipeline", entityId: "22222222-2222-4222-8222-222222222222", name: "Voice Pipeline", defaultSpeechProvider: "tts-local", voices: [],
             speechProviders: [
-              { id: "tts-local", name: "Qwen", defaultVoice: "Serena", voices: [{ id: "Serena", name: "Serena" }] },
-              { id: "elevenlabs", name: "ElevenLabs", agentVoice: "AgentVoice",
+              { id: "tts-local", entityId: "33333333-3333-4333-8333-333333333333", name: "Qwen", defaultVoice: "Serena", voices: [{ id: "Serena", entityId: "66666666-6666-4666-8666-666666666666", name: "Serena" }] },
+              { id: "elevenlabs", entityId: "44444444-4444-4444-8444-444444444444", name: "ElevenLabs", agentVoice: "AgentVoice",
                 unavailableReason: allowed ? null : "Allow this provider in Voice Pipeline settings.",
-                voices: [{ id: "AgentVoice", name: "Nova" }, { id: "SecondVoice", name: "Second voice" }] },
+                voices: [{ id: "AgentVoice", entityId: "77777777-7777-4777-8777-777777777777", name: "Alexandra" }, { id: "SecondVoice", entityId: "88888888-8888-4888-8888-888888888888", name: "Second voice" }] },
             ] },
         ],
       } })
@@ -78,31 +78,62 @@ async function verifyCallSettings(browser, url, viewport) {
       close() { ++counters.closed }
     }
   })
-  await page.goto(`${url}?settings`)
+  const previewAvatar = process.env.VOICE_FIELD_PREVIEWS ? "&avatar=" + encodeURIComponent("http://127.0.0.1:18804/api/assets/0c6c4b2a-aeee-4481-9264-749ceabaf325.png") : ""
+  await page.goto(`${url}?settings${previewAvatar}`)
+  if (process.env.VOICE_FIELD_PREVIEWS && process.env.VOICE_SHELL_ICONS_ROOT) {
+    await page.route("**/fixture-icons/**", route => {
+      const [, weight, file] = new URL(route.request().url()).pathname.match(/\/fixture-icons\/(regular|bold)\/(style\.css|Phosphor(?:-Bold)?\.woff2?)$/) ?? []
+      return weight && file
+        ? route.fulfill({ path: path.join(process.env.VOICE_SHELL_ICONS_ROOT, weight, file) })
+        : route.abort()
+    })
+    for (const weight of ["regular", "bold"]) await page.addStyleTag({ url: `/fixture-icons/${weight}/style.css` })
+  }
   const open = page.getByRole("button", { name: "Open voice" })
   await open.click()
   const panel = page.getByRole(viewport.width >= 1024 ? "complementary" : "dialog", { name: "Voice conversation with Nova" })
-  const provider = panel.getByLabel("Call provider", { exact: true })
-  const speech = panel.getByLabel("Speech provider", { exact: true })
-  const voice = panel.getByLabel("Voice", { exact: true })
+  const field = label => panel.getByRole("group", { name: label, exact: true })
+  const trigger = label => field(label).getByRole("combobox", { name: label, exact: true })
+  const current = (label, name) => trigger(label).getByText(name, { exact: true })
+  const picker = page.getByRole("listbox")
+  async function choose(label, from, next) {
+    await current(label, from).click()
+    await picker.getByRole("option").filter({ has: page.getByText(next, { exact: true }) }).click({ timeout: 5000 })
+  }
   const call = panel.getByRole("button", { name: "Start voice call" })
   const settings = panel.getByText("Call settings", { exact: true })
   await settings.click()
-  await provider.waitFor({ timeout: 8000 }).catch(async error => {
+  await current("Call provider", "GPT-Live").waitFor({ timeout: 8000 }).catch(async error => {
     throw new Error(`${error.message}\n${await page.locator("body").innerText()}`)
   })
-  assert.equal(await provider.inputValue(), "openai-live")
-  assert.equal(await speech.count(), 0)
-  await provider.selectOption("voice-pipeline")
-  assert.equal(await speech.inputValue(), "tts-local")
-  assert.equal(await voice.inputValue(), "Serena")
-  await speech.selectOption("elevenlabs")
+  assert.ok(await current("Call provider", "GPT-Live").isVisible())
+  assert.equal(await field("Speech provider").count(), 0)
+  await choose("Call provider", "GPT-Live", "Voice Pipeline")
+  await current("Speech provider", "Qwen").waitFor()
+  await current("Voice", "Serena").waitFor()
+  await choose("Speech provider", "Qwen", "ElevenLabs")
   assert.ok(await call.isDisabled())
-  assert.equal(await voice.inputValue(), "AgentVoice")
+  await current("Voice", "Alexandra").waitFor()
   assert.ok(await panel.getByText("Allow this provider", { exact: false }).isVisible())
 
   allowed = true
   await panel.getByRole("button", { name: "Reload options" }).click()
+  if (process.env.VOICE_FIELD_PREVIEWS) {
+    await current("Speech provider", "ElevenLabs").waitFor()
+    await panel.locator("img").first().evaluate(img => img.decode())
+    if (process.env.VOICE_SHELL_ICONS_ROOT) {
+      await page.evaluate(() => document.fonts.ready)
+      assert.ok(await panel.locator('[data-slot="entity-media"] i').first()
+        .evaluate(icon => getComputedStyle(icon, "::before").content !== "none"))
+    }
+    await page.screenshot({ path: path.join(process.env.VOICE_FIELD_PREVIEWS, `nova-call-fields-${viewport.width}.png`), animations: "disabled" })
+    await current("Voice", "Alexandra").click()
+    await picker.getByRole("option", { name: /Alexandra/ }).waitFor()
+    await page.screenshot({ path: path.join(process.env.VOICE_FIELD_PREVIEWS, `nova-call-voice-picker-${viewport.width}.png`), animations: "disabled" })
+    await page.keyboard.press("Escape")
+    await picker.waitFor({ state: "hidden" })
+    assert.ok(await trigger("Voice").evaluate(el => el === document.activeElement))
+  }
   await call.click()
   await panel.getByRole("button", { name: "Mute microphone" }).click()
   if (await settings.locator("..").getAttribute("open") === null) await settings.click()
@@ -113,13 +144,13 @@ async function verifyCallSettings(browser, url, viewport) {
     }) })
   })
   await panel.getByText("Spoken reply.", { exact: true }).waitFor()
-  await voice.selectOption("SecondVoice")
+  await choose("Voice", "Alexandra", "Second voice")
   await panel.getByRole("button", { name: "Apply to next reply" }).click()
   await panel.getByText("The next reply will use this voice.").waitFor()
   assert.equal(admissions.length, 1)
   assert.deepEqual(voiceUpdates, [{ pathname: `${base}/voice-sessions/test-1/voice`, voice: "SecondVoice" }])
 
-  await provider.selectOption("openai-live")
+  await choose("Call provider", "Voice Pipeline", "GPT-Live")
   await panel.getByRole("button", { name: "Reconnect call" }).click()
   await panel.getByRole("button", { name: "Unmute microphone" }).waitFor()
   await page.evaluate(() => {
@@ -142,11 +173,11 @@ async function verifyCallSettings(browser, url, viewport) {
   assert.deepEqual(await page.evaluate(() => globalThis.fixtureCounters), { microphone: 1, peer: 2, closed: 2, stopped: 1 })
   await open.click()
   await settings.click()
-  await provider.waitFor({ timeout: 8000 }).catch(async error => {
+  await current("Call provider", "GPT-Live").waitFor({ timeout: 8000 }).catch(async error => {
     throw new Error(`${error.message}\n${await page.locator("body").innerText()}`)
   })
-  assert.equal(await provider.inputValue(), "openai-live")
-  assert.equal(await voice.inputValue(), "marin")
+  assert.ok(await current("Call provider", "GPT-Live").isVisible())
+  await current("Voice", "Marin").waitFor()
   assert.deepEqual(errors, [])
   await page.close()
   return { admissions, voiceUpdates, closeRequests }
@@ -181,7 +212,8 @@ async function main() {
   const results = []
   try {
     await server.listen()
-    browser = await chromium.launch({ headless: true })
+    const { REDLEAF_EXECUTION_TOKEN: unused, ...browserEnv } = process.env
+    browser = await chromium.launch({ headless: true, ...(process.env.VOICE_FIELD_PREVIEWS ? { channel: "msedge" } : {}), env: browserEnv })
     for (const fixture of [
       { label: "desktop", viewport: { width: 1440, height: 1000 } },
       { label: "mobile", viewport: { width: 390, height: 844 } },

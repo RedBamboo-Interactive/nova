@@ -1,9 +1,12 @@
 import { useEffect, useState } from "react"
-import { Button } from "@redbamboo/ui"
+import {
+  Button, EntityIdentity, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
+  useEntityPickerResolution,
+} from "@redbamboo/ui"
 import { api, ApiError } from "../lib/api"
 import {
   CUSTOM_VOICE, resolveVoiceCall, voiceChange,
-  type VoiceCallCatalog, type VoiceCallDraft, type VoiceCallSelection,
+  type VoiceCallCatalog, type VoiceCallDraft, type VoiceCallSelection, type VoiceOption,
 } from "../lib/voice-call-options"
 
 export function useVoiceCallSettings(discussionId: string | null) {
@@ -39,7 +42,58 @@ export function useVoiceCallSettings(discussionId: string | null) {
   }
 }
 
-const fieldClass = "w-full min-w-0 rounded-md border border-border bg-background px-2.5 py-1.5 text-sm text-foreground"
+type CallFieldOption = VoiceOption & { unavailableReason?: string | null }
+
+function CallReferenceField({ label, type, options, value, disabled, defaultValue, onChange }: {
+  label: string
+  type: "provider" | "voice" | "voice-session-voice"
+  options: CallFieldOption[]
+  value?: string
+  disabled: boolean
+  defaultValue?: string | null
+  onChange: (value: string) => void
+}) {
+  const resolved = useEntityPickerResolution({
+    type,
+    references: options.flatMap(option => option.entityId ? [option.entityId] : []),
+  })
+  const subtitle = (option: CallFieldOption) => option.unavailableReason ? "Needs setup"
+    : option.id === defaultValue ? "Agent default" : undefined
+  const identity = (option: CallFieldOption) => {
+    const resolution = option.entityId ? resolved.get(option.entityId) : null
+    const item = resolution?.status === "resolved" ? resolution.item : null
+    return <EntityIdentity entity={item?.entity ?? { id: option.entityId ?? option.id, typeSlug: type, name: option.name }}
+      visual={item?.visual ?? { icon: type === "provider" ? "ph ph-plugs-connected" : "ph ph-waveform", color: "var(--primary)" }}
+      subtitle={subtitle(option)} />
+  }
+
+  return (
+    <fieldset className="grid min-w-0 gap-1.5">
+      <legend className="text-sm font-medium text-foreground">{label}</legend>
+      {options.length ? (
+        <Select items={Object.fromEntries(options.map(option => [option.id, option.name]))}
+          value={value ?? null} onValueChange={next => { if (typeof next === "string") onChange(next) }}
+          modal={false} disabled={disabled}>
+          <SelectTrigger aria-label={label} className="h-auto! min-h-9 w-full min-w-0">
+            <SelectValue placeholder={`Choose ${label.toLowerCase()}`}>
+              {(id: string | null) => {
+                const option = options.find(entry => entry.id === id)
+                return option ? identity(option) : `Choose ${label.toLowerCase()}`
+              }}
+            </SelectValue>
+          </SelectTrigger>
+          <SelectContent alignItemWithTrigger={false} className="max-h-(--available-height) w-(--anchor-width)">
+            {options.map(option => (
+              <SelectItem key={option.id} value={option.id} label={option.name} className="[&>[data-slot=select-item-text]]:min-w-0">
+                {identity(option)}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      ) : <p className="text-xs text-muted-foreground">No {label.toLowerCase()} choices configured.</p>}
+    </fieldset>
+  )
+}
 
 export function VoiceCallSettings({ settings, ready, active, onApply }: {
   settings: ReturnType<typeof useVoiceCallSettings>
@@ -94,45 +148,31 @@ export function VoiceCallSettings({ settings, ready, active, onApply }: {
           <p role="status">No call providers are configured. <a className="underline" href="/extensions" target="_blank" rel="noreferrer">Open Extensions</a></p>
         ) : (
           <>
-            <label className="grid gap-1">
-              Call provider
-              <select className={fieldClass} aria-label="Call provider" value={provider?.id ?? ""} disabled={applying}
-                onChange={event => edit({ provider: event.target.value })}>
-                {providers.map(option => (
-                  <option key={option.id} value={option.id}>{option.name}{option.unavailableReason ? " · Needs setup" : ""}</option>
-                ))}
-              </select>
-            </label>
+            <CallReferenceField label="Call provider" type="provider" options={providers} value={provider?.id}
+              disabled={applying} onChange={id => edit({ provider: id })} />
             {engines && (
-              <label className="grid gap-1">
-                Speech provider
-                <select className={fieldClass} aria-label="Speech provider" value={speech?.id ?? ""} disabled={applying || engines.length === 0}
-                  onChange={event => edit({ provider: provider?.id, speechProvider: event.target.value })}>
-                  {engines.length === 0 && <option value="">No speech providers configured</option>}
-                  {engines.map(option => (
-                    <option key={option.id} value={option.id}>{option.name}{option.unavailableReason ? " · Needs setup" : ""}</option>
-                  ))}
-                </select>
-              </label>
+              <CallReferenceField label="Speech provider" type="provider" options={engines} value={speech?.id}
+                disabled={applying} onChange={id => edit({ provider: provider?.id, speechProvider: id })} />
             )}
             {source && (
               <>
-                <label className="grid gap-1">
-                  Voice
-                  <select className={fieldClass} aria-label="Voice" value={voice} disabled={applying}
-                    onChange={event => edit({ ...draft, voice: event.target.value, customVoice: "" })}>
-                    {source.voices.map(option => (
-                      <option key={option.id} value={option.id}>{option.name}{option.id === source.agentVoice ? " · Agent default" : ""}</option>
-                    ))}
-                    <option value={CUSTOM_VOICE}>Use a voice ID</option>
-                  </select>
-                </label>
+                {!custom && (
+                  <CallReferenceField label="Voice" type={engines ? "voice" : "voice-session-voice"}
+                    options={source.voices} value={voice} defaultValue={source.agentVoice}
+                    disabled={applying} onChange={id => edit({ ...draft, voice: id, customVoice: "" })} />
+                )}
                 {custom && (
-                  <label className="grid gap-1">
-                    Voice ID
-                    <input className={fieldClass} aria-label="Voice ID" value={draft.customVoice ?? ""} maxLength={160} disabled={applying}
+                  <div className="grid gap-1.5">
+                    <Label htmlFor="nova-call-custom-voice">Voice ID</Label>
+                    <Input id="nova-call-custom-voice" value={draft.customVoice ?? ""} maxLength={160} disabled={applying}
                       onChange={event => edit({ ...draft, customVoice: event.target.value })} />
-                  </label>
+                  </div>
+                )}
+                {source.voices.length > 0 && (
+                  <Button variant="ghost" size="sm" className="justify-self-start" disabled={applying}
+                    onClick={() => edit({ ...draft, voice: custom ? undefined : CUSTOM_VOICE, customVoice: "" })}>
+                    {custom ? "Choose a listed voice" : "Use a voice ID"}
+                  </Button>
                 )}
               </>
             )}
@@ -140,7 +180,7 @@ export function VoiceCallSettings({ settings, ready, active, onApply }: {
               <div className="text-muted-foreground">
                 <p role="status">{reason}</p>
                 <div className="flex flex-wrap items-center gap-x-2">
-                  <a className="underline" href="/extensions" target="_blank" rel="noreferrer">Open Extensions</a>
+                  <a className="underline" href="/extensions/cap-voice-session" target="_blank" rel="noreferrer">Voice Session settings</a>
                   <Button variant="ghost" size="sm" onClick={settings.retry}>Reload options</Button>
                 </div>
               </div>

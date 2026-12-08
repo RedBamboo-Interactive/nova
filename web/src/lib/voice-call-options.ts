@@ -4,14 +4,13 @@ export interface VoiceCallSelection {
   voice?: string
 }
 
-interface VoiceOption {
+export interface VoiceOption {
   id: string
   name: string
+  entityId?: string | null
 }
 
-interface VoiceChoices {
-  id: string
-  name: string
+interface VoiceChoices extends VoiceOption {
   unavailableReason?: string | null
   defaultVoice?: string | null
   agentVoice?: string | null

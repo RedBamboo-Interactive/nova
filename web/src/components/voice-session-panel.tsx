@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type RefObject } from "react"
 import { ChatPanel } from "@redbamboo/chat"
-import { Button } from "@redbamboo/ui"
+import { Button, UiEnvironmentProvider, useUiEnvironment } from "@redbamboo/ui"
 import type { VoiceSessionPhase } from "../hooks/use-voice-session"
 import {
   resolveVoiceSessionVisualState,
@@ -74,6 +74,8 @@ export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedA
   returnFocusRef, discussionId, activeSelection, onApplyVoice, onStart, onMute, onEnd }: Props) {
   const settings = useVoiceCallSettings(discussionId ?? null)
   const [now, setNow] = useState(Date.now())
+  const ui = useUiEnvironment()
+  const [settingsPortal, setSettingsPortal] = useState<HTMLDivElement | null>(null)
   const [fullscreen, setFullscreen] = useState(false)
   const wide = useVoicePaneViewport()
   const docked = wide && !fullscreen
@@ -113,7 +115,8 @@ export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedA
     // Tool and event details are portaled dialogs. Their React events still
     // bubble through this component even though their DOM lives outside the
     // voice panel; leave their own focus trap and Escape handling authoritative.
-    if (!panelRef.current?.contains(event.target as Node)) return
+    const target = event.target as Node
+    if (!panelRef.current?.contains(target) || settingsPortal?.contains(target)) return
     if (event.key === "Escape") {
       event.preventDefault()
       if (fullscreen) {
@@ -251,9 +254,12 @@ export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedA
 
         {error && <p className="nova-voice-mode__error rounded-xl border border-destructive-a30 bg-destructive-a10 px-3 py-2 text-sm text-destructive" role="alert">{error}</p>}
         {discussionId && canConfigure && (
-          <VoiceCallSettings settings={settings} ready={canStart} active={activeSelection} onApply={onApplyVoice} />
+          <UiEnvironmentProvider document={ui.document} portalContainer={(!docked && settingsPortal) || ui.portalContainer}>
+            <VoiceCallSettings settings={settings} ready={canStart} active={activeSelection} onApply={onApplyVoice} />
+          </UiEnvironmentProvider>
         )}
       </main>
+      <div ref={setSettingsPortal} />
     </div>
   )
 }
