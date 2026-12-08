@@ -81,6 +81,31 @@ public sealed class AgentProtocolTests
         Assert.Single(AgentProtocols.Select([Protocol("Cards", body)]));
     }
 
+    [Fact]
+    public void Nova_ships_a_self_contained_rich_media_protocol()
+    {
+        var lines = File.ReadAllText(SeedPath("protocols", "rich-media.md")).Replace("\r\n", "\n").Split('\n');
+        Assert.Equal("---", lines[0]);
+        var closing = Array.IndexOf(lines, "---", 1);
+        var frontmatter = lines[1..closing];
+        Assert.Equal(2, frontmatter.Length);
+        Assert.Contains("name: rich-media", frontmatter);
+        Assert.Single(frontmatter, line => line.StartsWith("description: ", StringComparison.Ordinal) && !line[13..].Contains(": "));
+
+        var body = string.Join('\n', lines[(closing + 1)..]).Trim();
+        Assert.True(body.Length <= AgentProtocols.MaxInstructionLength);
+        // Inline images, the gallery rule as the chat renderer implements it, and no dependency on any Skill,
+        // so any Agent can select it.
+        Assert.Contains("![descriptive alt text](url)", body);
+        Assert.Contains("one per line, with nothing between them", body);
+        Assert.Contains("a line of text between two runs starts a new gallery", body);
+        Assert.Contains("a single image stays on its own", body);
+        Assert.DoesNotContain("Skill", body);
+        Assert.DoesNotContain("openui-lang", body);
+        Assert.DoesNotContain("Laurent", body);
+        Assert.Single(AgentProtocols.Select([Protocol("Rich media", body)]));
+    }
+
     private static readonly string[] CardComponents =
     [
         "Card", "Stack", "Text", "Tag", "Metric", "Divider", "Table", "BarChart", "Button", "Buttons",
@@ -138,7 +163,8 @@ public sealed class AgentProtocolTests
         Assert.DoesNotContain("React to messages", template.OutputProtocol, StringComparison.Ordinal);
         Assert.DoesNotContain("nova-no-reply", template.OutputProtocol, StringComparison.Ordinal);
         Assert.Contains("Read what you wrote before sending it.", template.OutputProtocol, StringComparison.Ordinal);
-        Assert.Equal("1.2.0-draft.5", template.TemplateVersion);
+        Assert.Equal("1.2.0-draft.6", template.TemplateVersion);
+        Assert.Contains("one per line, with nothing between them, show as a gallery", template.OutputProtocol, StringComparison.Ordinal);
     }
 
     [Fact]

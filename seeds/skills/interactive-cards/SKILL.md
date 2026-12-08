@@ -102,8 +102,9 @@ An empty title shows no heading. Every card takes the full width of the message 
 
 ## Media
 
-Plain markdown stays the way to show things: `![alt](url)` shows an image, several of them show several, and
-audio and video embeds work as before. Never wrap media in a card just to show it. Use `Image` or `Gallery` inside a card only when the media is part of a choice or a composition (the
+Plain markdown stays the way to show things: `![alt](url)` shows an image, and several images one per line with
+nothing between them show as one gallery (a line of text starts a new one). Audio and video embeds work as before.
+Never wrap media in a card just to show it. Use `Image` or `Gallery` inside a card only when the media is part of a choice or a composition (the
 options of an `ImageChoice`, a picture next to its sliders).
 
 ## Troubleshooting
