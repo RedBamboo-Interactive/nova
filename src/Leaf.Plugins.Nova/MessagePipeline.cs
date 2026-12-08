@@ -615,6 +615,14 @@ public sealed class MessagePipeline(
         else
             contextBlock = NovaContextBuilder.BuildDeltaContext(currentSnapshot, previousSnapshot!, discussion.Id, now, device, input, agentName, reactions.Lines, discussion.Worktrees, requestedMessageUid, attachedSkillLines, cardNotes.Lines);
 
+        if (persistUserMessage)
+        {
+            var language = discussion.VoicePreferences?.Language
+                ?? (await VoicePreferences.ReadAgentAsync(entities, agent.Id, ct)).Language;
+            if (VoicePreferences.LanguageName(language) is { } replyLanguage)
+                contextBlock += $"\n<nova-reply-language>Use {replyLanguage} for the reply. Keep user text and quotations in their original language.</nova-reply-language>\n";
+        }
+
         var metadata = NovaContextBuilder.BuildMetadata(currentSnapshot, now, device, input, discussion.Id, agentName);
 
         var priorBlock = priorMessage != null

@@ -2119,6 +2119,7 @@ export function ChatView({
       transcriptAnnouncement={voiceSession.transcript.announcement}
       returnFocusRef={voiceSessionTriggerRef}
       discussionId={activeDiscussionId}
+      discussionName={activeDiscussion.title}
       activeSelection={voiceSession.activeSelection}
       onApplyVoice={voiceSession.applyVoice}
       onStart={selection => void voiceSession.start(selection)}

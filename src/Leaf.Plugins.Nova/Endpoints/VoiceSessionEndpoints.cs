@@ -2,6 +2,8 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using Leaf.Sdk.Services;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Leaf.Plugins.Nova.Endpoints;
 
@@ -19,6 +21,42 @@ public static class VoiceSessionEndpoints
             var result = await voice.GetOptionsAsync(discussion, ctx.RequestAborted);
             return Results.Content(result.Content, result.ContentType, statusCode: result.StatusCode);
         }).WithSummary("Lists call providers, speech providers and voice choices for one discussion.");
+
+        group.MapPut("/discussions/{id}/voice-preferences/{scope}", async (string id, string scope,
+            HttpContext ctx, DiscussionStore store, [FromKeyedServices(NovaAppPlugin.PluginId)] IEntityStore entities) =>
+        {
+            NoStore(ctx);
+            var ct = ctx.RequestAborted;
+            var discussion = await store.GetAsync(id, ct);
+            if (discussion is null) return Results.NotFound();
+            if (!DiscussionAccessPolicy.CanRead(discussion, ctx)) return AccessDenied(discussion);
+            if (DiscussionMutationPolicy.RejectSend(discussion) || DiscussionApplicationOwner.IsForeign(discussion))
+                return Results.Conflict(new { error = "discussion_read_only" });
+            if (!DiscussionAccessPolicy.IsPersonAtBrowser(ctx.User) && !DiscussionAccessPolicy.IsExplicitHuman(ctx.User))
+                return Results.Forbid();
+
+            VoicePreferences? preferences;
+            try { preferences = await ctx.Request.ReadFromJsonAsync<VoicePreferences>(ct); }
+            catch (JsonException) { return Results.BadRequest(new { error = "invalid_voice_preferences" }); }
+            if (preferences is not { IsValid: true })
+                return Results.UnprocessableEntity(new { error = "invalid_voice_preferences", message = "Choose a valid language, provider and voice." });
+
+            if (scope == "discussion")
+                await store.PatchAsync(discussion.EntityId, preferences.Patch(), ct: ct);
+            else if (scope == "agent")
+            {
+                var agent = await VoicePreferences.FindAgentAsync(entities, discussion.AgentId, ct);
+                if (agent is not { TypeSlug: "agent" }) return Results.NotFound();
+                var subject = ctx.User.FindFirst("sub")?.Value;
+                if (!DiscussionAccessPolicy.IsInstallOwnerOrAdministrator(ctx.User)
+                    && (string.IsNullOrEmpty(subject) || !string.Equals(agent.CreatedBy, subject, StringComparison.OrdinalIgnoreCase)))
+                    return Results.Forbid();
+                await entities.PatchAsync(agent.Id, preferences.Patch(), ct: ct);
+            }
+            else return Results.NotFound();
+
+            return Results.Json(preferences);
+        }).WithSummary("Saves independent discussion Voice choices or the linked Agent defaults.");
 
         group.MapPost("/discussions/{id}/voice-sessions", async (string id, HttpContext ctx,
             DiscussionStore store, VoiceSessionService voice) =>

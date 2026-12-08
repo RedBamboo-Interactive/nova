@@ -15,10 +15,14 @@ internal sealed record VoiceCallSelection(string? Provider, string? SpeechProvid
         && value.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-' or '.' or ':');
 }
 
-internal sealed record VoiceCallCatalog(string? DefaultProvider, CallProviderOption[] Providers);
+internal sealed record VoiceCallCatalog(string? DefaultProvider, CallProviderOption[] Providers)
+{
+    public VoicePreferenceScopes? Preferences { get; init; }
+}
 internal sealed record CallProviderOption(string Id, string Name, string? UnavailableReason, string DefaultVoice,
     string? DefaultSpeechProvider, SpeechProviderOption[]? SpeechProviders)
 {
+    public string? DefaultListeningLanguage { get; init; }
     public CallVoiceOption[] Voices { get; init; } = [];
     public string? EntityId { get; init; }
     public string? AgentVoice { get; init; }

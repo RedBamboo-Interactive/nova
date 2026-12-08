@@ -1,3 +1,4 @@
+import { voiceChange } from "../lib/voice-call-options"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { api } from "../lib/api"
 import { getSettings } from "../lib/settings-store"
@@ -254,8 +255,9 @@ export function useVoiceSession(discussionId: string | null) {
 
   const applyVoice = useCallback(async (selection: VoiceCallSelection) => {
     if (!discussionId || !sessionRef.current || !activeSelection) return
-    if (selection.provider !== activeSelection.provider || selection.speechProvider !== activeSelection.speechProvider
-      || !selection.speechProvider) {
+    const change = voiceChange(activeSelection, selection)
+    if (change === "unchanged") return
+    if (change === "reconnect") {
       await start(selection, true)
       return
     }

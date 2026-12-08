@@ -1,16 +1,33 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 import {
-  Button, EntityIdentity, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
+  Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle, DialogTrigger,
+  DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger,
+  EntityIdentity, Input, SettingRow,
+  Tabs, TabsContent, TabsList, TabsTrigger, UiEnvironmentProvider, useUiEnvironment,
   useEntityPickerResolution,
 } from "@redbamboo/ui"
 import { api, ApiError } from "../lib/api"
+import { VoiceLanguageMark } from "./voice-language-mark"
 import {
-  CUSTOM_VOICE, resolveVoiceCall, voiceChange,
-  type VoiceCallCatalog, type VoiceCallDraft, type VoiceCallSelection, type VoiceOption,
+  CUSTOM_VOICE, inheritVoicePreferences, resolveVoiceCall, validVoiceId, voiceChange,
+  type VoiceCallCatalog, type VoiceCallDraft, type VoiceCallSelection, type VoiceOption, type VoicePreferenceScopes,
 } from "../lib/voice-call-options"
 
+const emptyPreferences: VoicePreferenceScopes = { discussion: {}, agent: {} }
+const keys = ["language", "listeningLanguage", "provider", "speechProvider", "voice"] as const
+type PreferenceScope = keyof VoicePreferenceScopes
+
+function editablePreferences(data: VoicePreferenceScopes | undefined | null): VoicePreferenceScopes {
+  const clean = (draft: VoiceCallDraft) =>
+    Object.fromEntries(keys.flatMap(key => draft[key] == null ? [] : [[key, draft[key]]]))
+  return data ? { discussion: clean(data.discussion), agent: clean(data.agent) } : emptyPreferences
+}
+
+function preferencesEqual(a: VoiceCallDraft, b: VoiceCallDraft) {
+  return keys.every(key => (a[key] ?? null) === (b[key] ?? null))
+}
+
 export function useVoiceCallSettings(discussionId: string | null) {
-  const [draft, setDraft] = useState<VoiceCallDraft>({})
   const [reload, setReload] = useState(0)
   const [loaded, setLoaded] = useState<{ id: string; catalog: VoiceCallCatalog | null; error?: string; legacy?: boolean } | null>(null)
 
@@ -34,24 +51,78 @@ export function useVoiceCallSettings(discussionId: string | null) {
   }, [discussionId, reload])
 
   const current = loaded?.id === discussionId ? loaded : null
-  const choice = resolveVoiceCall(current?.catalog ?? null, draft)
+  const preferences = editablePreferences(current?.catalog?.preferences)
+  const choice = resolveVoiceCall(current?.catalog ?? null, inheritVoicePreferences(preferences.agent, preferences.discussion))
+
+  const save = async (draft: VoicePreferenceScopes) => {
+    if (!discussionId) return
+    const base = `/api/apps/nova/discussions/${encodeURIComponent(discussionId)}/voice-preferences`
+    for (const scope of ["agent", "discussion"] as const) {
+      if (preferencesEqual(preferences[scope], draft[scope])) continue
+      const body = Object.fromEntries(keys.map(key => [key, draft[scope][key] ?? null]))
+      const saved = await api.put<VoiceCallDraft>(`${base}/${scope}`, body)
+      setLoaded(previous => {
+        if (previous?.id !== discussionId || !previous.catalog) return previous
+        const old = editablePreferences(previous.catalog.preferences)
+        return { ...previous, catalog: { ...previous.catalog, preferences: { ...old, [scope]: saved } } }
+      })
+    }
+  }
+
   return {
-    ...choice, catalog: current?.catalog ?? null, draft, setDraft, loading: !!discussionId && !current, error: current?.error, legacy: current?.legacy,
+    ...choice, catalog: current?.catalog ?? null, preferences, save,
+    loading: !!discussionId && !current, error: current?.error, legacy: current?.legacy,
     canCall: !!current?.legacy || (!!choice.selection && !choice.reason),
     retry: () => { setLoaded(null); setReload(value => value + 1) },
   }
 }
+const inheritOption = "@inherit"
+
+function VoiceChoice({ label, checked, selected, items, onChange, disabled }: {
+  label: string
+  checked: string
+  selected: ReactNode
+  items: { value: string; content: ReactNode; title?: string }[]
+  onChange: (value?: string) => void
+  disabled?: boolean
+}) {
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  return (
+    <DropdownMenu modal={false} onOpenChange={(open, details) => {
+      if (!open && details.reason === "escape-key") triggerRef.current?.focus({ preventScroll: true })
+    }}>
+      <DropdownMenuTrigger ref={triggerRef} aria-label={label} disabled={disabled}
+        className="nova-voice-settings__select bg-overlay-6 enabled:hover:bg-overlay-10 focus-visible:ring-2 focus-visible:ring-primary/50">
+        {selected}
+        <i className="ph-bold ph-caret-down ms-auto shrink-0 text-[10px] text-text-muted" aria-hidden="true" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent finalFocus={triggerRef} align="end" sideOffset={4} aria-label={label}
+        className="w-max min-w-[var(--anchor-width)] max-w-[var(--available-width)] max-h-[var(--available-height)] overflow-y-auto">
+        <DropdownMenuRadioGroup value={checked} onValueChange={value => onChange(value === inheritOption ? undefined : value)}>
+          {items.map(item => (
+            <DropdownMenuRadioItem key={item.value} value={item.value} title={item.title} closeOnClick
+              className="data-checked:text-primary data-checked:focus:text-primary">
+              {item.content}
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
 
 type CallFieldOption = VoiceOption & { unavailableReason?: string | null }
 
-function CallReferenceField({ label, type, options, value, disabled, defaultValue, onChange }: {
+function CallReferenceField({ label, type, options, value, inherited, disabled, defaultValue, allowCustom, onChange }: {
   label: string
   type: "provider" | "voice" | "voice-session-voice"
   options: CallFieldOption[]
   value?: string
+  inherited?: string | null
   disabled: boolean
   defaultValue?: string | null
-  onChange: (value: string) => void
+  allowCustom?: boolean
+  onChange: (value: string | undefined) => void
 }) {
   const resolved = useEntityPickerResolution({
     type,
@@ -67,133 +138,240 @@ function CallReferenceField({ label, type, options, value, disabled, defaultValu
       subtitle={subtitle(option)} />
   }
 
+  if (!options.length && !allowCustom) return <span className="text-xs text-muted-foreground">No choices available</span>
+  const selected = options.find(entry => entry.id === (value ?? inherited))
+  const items = [
+    ...(inherited ? [{ value: inheritOption, content: "Use default" }] : []),
+    ...options.map(option => ({ value: option.id, content: identity(option), title: option.name })),
+    ...(allowCustom ? [{ value: CUSTOM_VOICE, content: "Enter voice ID" }] : []),
+  ]
+  return <VoiceChoice label={label} checked={value ?? (inherited ? inheritOption : "")}
+    selected={selected ? identity(selected) : `Choose ${label.toLowerCase()}`}
+    items={items} disabled={disabled} onChange={onChange} />
+}
+
+const replyLanguages = { en: "English", fr: "French", zh: "Chinese", ja: "Japanese", ko: "Korean" }
+const listeningLanguages = { auto: "Auto-detect", ...replyLanguages }
+
+function LanguageField({ label, value, inherited, items, onChange }: {
+  label: string
+  value?: string
+  inherited?: string | null
+  items: Readonly<Record<string, string>>
+  onChange: (value?: string) => void
+}) {
+  const defaultLabel = inherited ? items[inherited] ?? inherited : "Use default"
+  const selected = value ?? inherited
+  const labelFor = (code: string | null | undefined, text: string) => <span className="nova-voice-settings__option"><VoiceLanguageMark language={code} />{text}</span>
+  return <VoiceChoice label={label} checked={value ?? inheritOption}
+    selected={labelFor(selected, (selected && items[selected]) || defaultLabel)}
+    items={[
+      { value: inheritOption, content: labelFor(inherited, "Use default") },
+      ...Object.entries(items).map(([code, name]) => ({ value: code, content: labelFor(code, name), title: name })),
+    ]}
+    onChange={onChange} />
+}
+
+function VoicePreferencesForm({ scope, draft, catalog, update, retry }: {
+  scope: PreferenceScope
+  draft: VoicePreferenceScopes
+  catalog: VoiceCallCatalog
+  update: (scope: PreferenceScope, change: VoiceCallDraft) => void
+  retry: () => void
+}) {
+  const values = draft[scope]
+  const isDiscussion = scope === "discussion"
+  const effective = isDiscussion ? inheritVoicePreferences(draft.agent, values) : values
+  const { provider, providers, speech, engines, source, voice, reason } = resolveVoiceCall(catalog, effective)
+  const inheritedChoices = resolveVoiceCall(catalog, isDiscussion ? draft.agent : {})
+  const languageLabel = isDiscussion ? "Discussion language" : "Default reply language"
+  const inheritedLanguage = isDiscussion ? draft.agent.language : undefined
+  const inheritedListening = (isDiscussion ? draft.agent.listeningLanguage : undefined) ?? provider?.defaultListeningLanguage
+  const custom = values.voice === CUSTOM_VOICE
+  const voices = source?.voices ?? []
+  const inheritedVoice = voice === CUSTOM_VOICE ? null : voice
+  const voiceIsDefault = isDiscussion && values.voice === undefined
+    && (draft.agent.voice === voice || source?.agentVoice === voice)
+  const set = (change: VoiceCallDraft) => update(scope, { ...values, ...change })
+
   return (
-    <fieldset className="grid min-w-0 gap-1.5">
-      <legend className="text-sm font-medium text-foreground">{label}</legend>
-      {options.length ? (
-        <Select items={Object.fromEntries(options.map(option => [option.id, option.name]))}
-          value={value ?? null} onValueChange={next => { if (typeof next === "string") onChange(next) }}
-          modal={false} disabled={disabled}>
-          <SelectTrigger aria-label={label} className="h-auto! min-h-9 w-full min-w-0">
-            <SelectValue placeholder={`Choose ${label.toLowerCase()}`}>
-              {(id: string | null) => {
-                const option = options.find(entry => entry.id === id)
-                return option ? identity(option) : `Choose ${label.toLowerCase()}`
-              }}
-            </SelectValue>
-          </SelectTrigger>
-          <SelectContent alignItemWithTrigger={false} className="max-h-(--available-height) w-(--anchor-width)">
-            {options.map(option => (
-              <SelectItem key={option.id} value={option.id} label={option.name} className="[&>[data-slot=select-item-text]]:min-w-0">
-                {identity(option)}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      ) : <p className="text-xs text-muted-foreground">No {label.toLowerCase()} choices configured.</p>}
-    </fieldset>
+    <div className="nova-voice-settings__groups">
+      <section className="nova-voice-settings__group" aria-label="Language">
+        <h3><i className="ph ph-translate" aria-hidden="true" />Language</h3>
+        <SettingRow label={languageLabel} hint={isDiscussion
+          ? "Used for replies in chat and calls." : "Used by discussions that follow this agent’s defaults."}>
+          <LanguageField label={languageLabel} items={replyLanguages} value={values.language}
+            inherited={inheritedLanguage} onChange={language => set({ language })} />
+        </SettingRow>
+        {provider?.defaultListeningLanguage && (
+          <SettingRow label="Listening language" hint="Auto-detect lets you switch languages as you speak.">
+            <LanguageField label="Listening language" items={listeningLanguages}
+              value={values.listeningLanguage} inherited={inheritedListening}
+              onChange={listeningLanguage => set({ listeningLanguage })} />
+          </SettingRow>
+        )}
+      </section>
+      <section className="nova-voice-settings__group" aria-label="Call audio">
+        <h3><i className="ph ph-headphones" aria-hidden="true" />Call audio</h3>
+        <SettingRow label="Call provider" hint="Handles the connection and microphone.">
+          <CallReferenceField label="Call provider" type="provider" options={providers} value={values.provider}
+            inherited={inheritedChoices.provider?.id} disabled={false}
+            onChange={provider => set({ provider, speechProvider: undefined, voice: undefined, customVoice: undefined })} />
+        </SettingRow>
+        {engines && (
+          <SettingRow label="Speech provider" hint="Turns replies into audio.">
+            <CallReferenceField label="Speech provider" type="provider" options={engines} value={values.speechProvider}
+              inherited={speech?.id} disabled={false}
+              onChange={speechProvider => set({ speechProvider, voice: undefined, customVoice: undefined })} />
+          </SettingRow>
+        )}
+        {source && (
+          <>
+            <SettingRow label="Voice" hint={voiceIsDefault ? "Uses the voice saved for this agent." : undefined}>
+              {custom ? <Input aria-label="Voice ID" value={values.customVoice ?? ""} maxLength={160}
+                className="nova-voice-settings__select"
+                onChange={event => set({ customVoice: event.target.value })} /> :
+                <CallReferenceField label="Voice" type={engines ? "voice" : "voice-session-voice"}
+                  options={voices.some(option => option.id === voice) || !inheritedVoice
+                    ? voices : [...voices, { id: inheritedVoice, name: inheritedVoice }]}
+                  value={values.voice} inherited={inheritedVoice} defaultValue={source.agentVoice}
+                  disabled={false} allowCustom onChange={voice => set({ voice, customVoice: undefined })} />}
+            </SettingRow>
+            {custom && <Button variant="ghost" size="sm"
+              onClick={() => set({ voice: undefined, customVoice: undefined })}>
+              Use default voice
+            </Button>}
+          </>
+        )}
+      </section>
+      {reason && <div role="status" className="text-sm text-muted-foreground">
+        {reason} <a className="underline" href="/extensions/cap-voice-session" target="_blank" rel="noreferrer">Voice Session extensions</a>
+        <Button variant="ghost" size="sm" onClick={retry}>Reload options</Button>
+      </div>}
+    </div>
   )
 }
 
-export function VoiceCallSettings({ settings, ready, active, onApply }: {
+function forSave(values: VoiceCallDraft): VoiceCallDraft {
+  if (values.voice !== CUSTOM_VOICE) return values
+  const voice = values.customVoice?.trim()
+  if (!validVoiceId(voice)) throw new Error("Enter a valid voice ID.")
+  return { ...values, voice }
+}
+
+export function VoiceCallSettings({ settings, agentName, avatarUrl, discussionName, ready, active, onApply }: {
   settings: ReturnType<typeof useVoiceCallSettings>
+  agentName: string
+  avatarUrl?: string | null
+  discussionName?: string | null
   ready: boolean
   active?: VoiceCallSelection | null
   onApply?: (selection: VoiceCallSelection) => Promise<void>
 }) {
-  const [applying, setApplying] = useState(false)
+  const [open, setOpen] = useState(false)
+  const [portal, setPortal] = useState<HTMLDivElement | null>(null)
+  const [edited, setEdited] = useState<VoicePreferenceScopes | null>(null)
+  const [working, setWorking] = useState(false)
   const [feedback, setFeedback] = useState<string | null>(null)
-  const { provider, providers, speech, engines, source, draft, setDraft, voice, selection, reason } = settings
+  const [feedbackIsError, setFeedbackIsError] = useState(false)
+  const environment = useUiEnvironment()
+  const { catalog, preferences, selection, canCall } = settings
+  const draft = edited ?? preferences
+  const dirty = !preferencesEqual(draft.agent, preferences.agent)
+    || !preferencesEqual(draft.discussion, preferences.discussion)
   const change = !ready && active && selection ? voiceChange(active, selection) : null
-  const custom = voice === CUSTOM_VOICE
-  const selected = active && !ready ? resolveVoiceCall(settings.catalog, active) : settings
-  const directVoice = selected.source?.voices.find(choice => choice.id === selected.voice)?.name ?? selected.selection?.voice
-  const summary = [selected.speech?.name ?? selected.provider?.name, directVoice].filter(Boolean).join(" · ")
-  const edit = (next: VoiceCallDraft) => {
-    setFeedback(null)
-    setDraft(next)
-  }
 
+  const changeOpen = (next: boolean) => {
+    if (working) return
+    if (next) setEdited(null)
+    setFeedback(null)
+    setOpen(next)
+  }
+  const update = (scope: PreferenceScope, values: VoiceCallDraft) => {
+    setFeedback(null)
+    setEdited(previous => ({ ...(previous ?? preferences), [scope]: values }))
+  }
+  const save = async () => {
+    if (working) return
+    setWorking(true)
+    setFeedback(null)
+    try {
+      const saved = { discussion: forSave(draft.discussion), agent: forSave(draft.agent) }
+      await settings.save(saved)
+      setEdited(null)
+      if (ready) setOpen(false)
+      else {
+        setFeedbackIsError(false)
+        setFeedback("Saved for future calls.")
+      }
+    } catch (error) {
+      setFeedbackIsError(true)
+      setFeedback(error instanceof Error ? error.message : "Could not save Voice settings.")
+    } finally { setWorking(false) }
+  }
   const apply = async () => {
-    if (!selection || !onApply || applying) return
-    setApplying(true)
+    if (!selection || !onApply || working) return
+    setWorking(true)
     setFeedback(null)
     try {
       await onApply(selection)
+      setFeedbackIsError(false)
       if (change === "reply") setFeedback("The next reply will use this voice.")
     } catch (error) {
-      setFeedback(error instanceof Error ? error.message : "Could not change the call voice")
-    } finally {
-      setApplying(false)
-    }
+      setFeedbackIsError(true)
+      setFeedback(error instanceof Error ? error.message : "Could not change this call.")
+    } finally { setWorking(false) }
   }
 
   return (
-    <details className="nova-voice-mode__settings nova-voice-stage__settings text-left text-sm">
-      <summary className="nova-voice-stage__settings-summary">
-        <i className="ph ph-sliders-horizontal text-muted-foreground" aria-hidden="true" />
-        <span className="min-w-0">
-          <span className="block font-semibold">Call settings</span>
-          {summary && <span className="block truncate text-xs text-muted-foreground">{summary}</span>}
-        </span>
-        <i className="ph ph-caret-down ms-auto text-muted-foreground" aria-hidden="true" />
-      </summary>
-      <div className="nova-voice-stage__fields grid gap-2.5">
-        {settings.loading ? <p role="status">Loading call options…</p> : settings.error ? (
+    <Dialog open={open} onOpenChange={changeOpen}>
+      <DialogTrigger render={<Button type="button" variant="ghost" size="icon-sm"
+        aria-label={`Voice settings for ${agentName}`} title="Voice settings" />}>
+        <i className="ph ph-sliders-horizontal text-base" aria-hidden="true" />
+      </DialogTrigger>
+      <DialogContent className="nova-voice-settings">
+        <div className="nova-voice-settings__identity">
+          {avatarUrl && <img src={avatarUrl} alt="" />}
           <div>
-            <p role="status">{settings.legacy ? "Provider choices are unavailable on this build. Call uses your saved settings." : settings.error}</p>
-            <Button variant="ghost" size="sm" onClick={settings.retry}>Reload options</Button>
+            <DialogTitle>Voice settings</DialogTitle>
+            <DialogDescription>{agentName}</DialogDescription>
           </div>
-        ) : providers.length === 0 ? (
-          <p role="status">No call providers are configured. <a className="underline" href="/extensions" target="_blank" rel="noreferrer">Open Extensions</a></p>
-        ) : (
-          <>
-            <CallReferenceField label="Call provider" type="provider" options={providers} value={provider?.id}
-              disabled={applying} onChange={id => edit({ provider: id })} />
-            {engines && (
-              <CallReferenceField label="Speech provider" type="provider" options={engines} value={speech?.id}
-                disabled={applying} onChange={id => edit({ provider: provider?.id, speechProvider: id })} />
-            )}
-            {source && (
-              <>
-                {!custom && (
-                  <CallReferenceField label="Voice" type={engines ? "voice" : "voice-session-voice"}
-                    options={source.voices} value={voice} defaultValue={source.agentVoice}
-                    disabled={applying} onChange={id => edit({ ...draft, voice: id, customVoice: "" })} />
-                )}
-                {custom && (
-                  <div className="grid gap-1.5">
-                    <Label htmlFor="nova-call-custom-voice">Voice ID</Label>
-                    <Input id="nova-call-custom-voice" value={draft.customVoice ?? ""} maxLength={160} disabled={applying}
-                      onChange={event => edit({ ...draft, customVoice: event.target.value })} />
-                  </div>
-                )}
-                {source.voices.length > 0 && (
-                  <Button variant="ghost" size="sm" className="justify-self-start" disabled={applying}
-                    onClick={() => edit({ ...draft, voice: custom ? undefined : CUSTOM_VOICE, customVoice: "" })}>
-                    {custom ? "Choose a listed voice" : "Use a voice ID"}
-                  </Button>
-                )}
-              </>
-            )}
-            {reason && (
-              <div className="text-muted-foreground">
-                <p role="status">{reason}</p>
-                <div className="flex flex-wrap items-center gap-x-2">
-                  <a className="underline" href="/extensions/cap-voice-session" target="_blank" rel="noreferrer">Voice Session settings</a>
-                  <Button variant="ghost" size="sm" onClick={settings.retry}>Reload options</Button>
-                </div>
-              </div>
-            )}
-            {change && change !== "unchanged" && onApply && (
-              <Button size="sm" onClick={() => void apply()} disabled={applying || !settings.canCall}>
-                {change === "reconnect" ? "Reconnect call" : "Apply to next reply"}
-              </Button>
-            )}
-            {feedback && <p role="status">{feedback}</p>}
-          </>
-        )}
-      </div>
-    </details>
+        </div>
+        <UiEnvironmentProvider document={environment.document} portalContainer={portal ?? environment.portalContainer}>
+          {settings.loading ? <p role="status">Loading Voice settings…</p> : settings.error ? (
+            <div>
+              <p role="status">{settings.legacy ? "Voice settings require a newer Nova build." : settings.error}</p>
+              {!settings.legacy && <Button variant="ghost" size="sm" onClick={settings.retry}>Reload options</Button>}
+            </div>
+          ) : catalog && (
+            <Tabs defaultValue="discussion" className="nova-voice-settings__tabs">
+              <TabsList variant="settings">
+                <TabsTrigger value="discussion"><i className="ph ph-chat-circle" aria-hidden="true" />This discussion</TabsTrigger>
+                <TabsTrigger value="agent"><i className="ph ph-user-circle" aria-hidden="true" />{agentName} defaults</TabsTrigger>
+              </TabsList>
+              <TabsContent value="discussion">
+                {discussionName && <p className="nova-voice-settings__scope"><i className="ph ph-chat-circle-text" aria-hidden="true" />{discussionName}</p>}
+                <VoicePreferencesForm scope="discussion" draft={draft} catalog={catalog} update={update} retry={settings.retry} />
+              </TabsContent>
+              <TabsContent value="agent">
+                <p className="nova-voice-settings__scope">Used when a discussion follows {agentName}’s defaults.</p>
+                <VoicePreferencesForm scope="agent" draft={draft} catalog={catalog} update={update} retry={settings.retry} />
+              </TabsContent>
+            </Tabs>
+          )}
+          <div ref={setPortal} />
+        </UiEnvironmentProvider>
+        {feedback && <p role={feedbackIsError ? "alert" : "status"} className={feedbackIsError ? "text-destructive" : "text-muted-foreground"}>{feedback}</p>}
+        <DialogFooter className="nova-voice-settings__footer">
+          <Button variant="ghost" disabled={working} onClick={() => changeOpen(false)}>Cancel</Button>
+          {change && change !== "unchanged" && onApply && (
+            <Button variant="outline" disabled={working || dirty || !canCall} onClick={() => void apply()}>
+              {change === "reconnect" ? "Reconnect call" : "Apply to next reply"}
+            </Button>
+          )}
+          <Button disabled={working || !catalog || !dirty} onClick={() => void save()}>Save changes</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   )
 }

@@ -161,7 +161,8 @@ public sealed record DiscussionRead(
     IReadOnlyList<string>? HeldEventUids = null,
     DiscussionSummary? AutoSummary = null,
     LastTurnError? LastTurnError = null,
-    CardCursor? CardsNoted = null)
+    CardCursor? CardsNoted = null,
+    VoicePreferences? VoicePreferences = null)
 {
     /// <summary>The Skills attached to this discussion on demand, beside the Agent's defaults.</summary>
     public IReadOnlyList<CapabilityAttachment> AttachedSkills
@@ -1483,7 +1484,8 @@ public sealed class DiscussionStore(
             HeldEventDeliveries.Read(d).Select(entry => entry.Uid).ToList(),
             DiscussionSummary.Read(d),
             LastTurnError.Read(d),
-            CardCursor.Read(d));
+            CardCursor.Read(d),
+            VoicePreferences.Read(d));
     }
 
     /// <summary>

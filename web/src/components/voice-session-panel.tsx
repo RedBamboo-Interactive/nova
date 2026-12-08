@@ -27,6 +27,7 @@ interface Props {
   transcriptAnnouncement?: string
   returnFocusRef: RefObject<HTMLButtonElement | null>
   discussionId?: string | null
+  discussionName?: string | null
   activeSelection?: VoiceCallSelection | null
   onApplyVoice?: (selection: VoiceCallSelection) => Promise<void>
   onStart: (selection?: VoiceCallSelection) => void
@@ -71,7 +72,7 @@ function useRecentActivity(value: string) {
 
 export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedAt, error,
   delegating, userCaption, assistantCaption, captionSpeaker, transcriptRows, transcriptLegacy, transcriptAnnouncement,
-  returnFocusRef, discussionId, activeSelection, onApplyVoice, onStart, onMute, onEnd }: Props) {
+  returnFocusRef, discussionId, discussionName, activeSelection, onApplyVoice, onStart, onMute, onEnd }: Props) {
   const settings = useVoiceCallSettings(discussionId ?? null)
   const [now, setNow] = useState(Date.now())
   const ui = useUiEnvironment()
@@ -171,6 +172,12 @@ export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedA
           <i className="ph ph-waveform text-muted-foreground" aria-hidden="true" /> Voice
         </h2>
         <div className="flex items-center gap-1">
+          {discussionId && canConfigure && (
+            <UiEnvironmentProvider document={ui.document} portalContainer={(!docked && settingsPortal) || ui.portalContainer}>
+              <VoiceCallSettings key={discussionId} settings={settings} agentName={agentName} avatarUrl={avatarUrl}
+                discussionName={discussionName} ready={canStart} active={activeSelection} onApply={onApplyVoice} />
+            </UiEnvironmentProvider>
+          )}
           <Button ref={fullscreenRef} type="button" variant="ghost" size="icon-sm"
             onClick={() => setFullscreen(value => !value)} aria-label={fullscreenLabel} title={fullscreenLabel}>
             <i className={fullscreen ? "ph-bold ph-arrows-in text-base" : "ph-bold ph-arrows-out text-base"} aria-hidden="true" />
@@ -253,11 +260,6 @@ export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedA
         )}
 
         {error && <p className="nova-voice-mode__error rounded-xl border border-destructive-a30 bg-destructive-a10 px-3 py-2 text-sm text-destructive" role="alert">{error}</p>}
-        {discussionId && canConfigure && (
-          <UiEnvironmentProvider document={ui.document} portalContainer={(!docked && settingsPortal) || ui.portalContainer}>
-            <VoiceCallSettings settings={settings} ready={canStart} active={activeSelection} onApply={onApplyVoice} />
-          </UiEnvironmentProvider>
-        )}
       </main>
       <div ref={setSettingsPortal} />
     </div>

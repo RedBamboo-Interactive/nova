@@ -15,6 +15,7 @@ async function verifyCallSettings(browser, url, viewport) {
   let allowed = false
   let session = 0
   const admissions = []
+  const preferences = { discussion: {}, agent: { language: "en" } }
   const voiceUpdates = []
   const closeRequests = []
   const base = "/api/apps/nova/discussions/settings-fixture"
@@ -26,9 +27,9 @@ async function verifyCallSettings(browser, url, viewport) {
     const pathname = new URL(request.url()).pathname
     if (pathname === `${base}/voice-options`) {
       return route.fulfill({ json: {
-        defaultProvider: "openai-live", providers: [
+        defaultProvider: "openai-live", preferences, providers: [
           { id: "openai-live", entityId: "11111111-1111-4111-8111-111111111111", name: "GPT-Live", defaultVoice: "marin", voices: [{ id: "marin", entityId: "55555555-5555-4555-8555-555555555555", name: "Marin" }] },
-          { id: "voice-pipeline", entityId: "22222222-2222-4222-8222-222222222222", name: "Voice Pipeline", defaultSpeechProvider: "tts-local", voices: [],
+          { id: "voice-pipeline", entityId: "22222222-2222-4222-8222-222222222222", name: "Voice Pipeline", defaultListeningLanguage: "fr", defaultSpeechProvider: "tts-local", voices: [],
             speechProviders: [
               { id: "tts-local", entityId: "33333333-3333-4333-8333-333333333333", name: "Qwen", defaultVoice: "Serena", voices: [{ id: "Serena", entityId: "66666666-6666-4666-8666-666666666666", name: "Serena" }] },
               { id: "elevenlabs", entityId: "44444444-4444-4444-8444-444444444444", name: "ElevenLabs", agentVoice: "AgentVoice",
@@ -37,6 +38,11 @@ async function verifyCallSettings(browser, url, viewport) {
             ] },
         ],
       } })
+    }
+    if (pathname.startsWith(base + "/voice-preferences/") && request.method() === "PUT") {
+      const scope = pathname.split("/").at(-1)
+      preferences[scope] = request.postDataJSON()
+      return route.fulfill({ json: preferences[scope] })
     }
     if (pathname === `${base}/voice-sessions` && request.method() === "POST") {
       const { selection } = request.postDataJSON()
@@ -92,66 +98,82 @@ async function verifyCallSettings(browser, url, viewport) {
   const open = page.getByRole("button", { name: "Open voice" })
   await open.click()
   const panel = page.getByRole(viewport.width >= 1024 ? "complementary" : "dialog", { name: "Voice conversation with Nova" })
-  const field = label => panel.getByRole("group", { name: label, exact: true })
-  const trigger = label => field(label).getByRole("combobox", { name: label, exact: true })
+  const modal = page.getByRole("dialog", { name: "Voice settings", exact: true })
+  const settings = panel.getByRole("button", { name: "Voice settings for Nova", exact: true })
+  const trigger = label => modal.getByRole("button", { name: label, exact: true })
   const current = (label, name) => trigger(label).getByText(name, { exact: true })
-  const picker = page.getByRole("listbox")
+  const picker = page.getByRole("menu")
   async function choose(label, from, next) {
     await current(label, from).click()
-    await picker.getByRole("option").filter({ has: page.getByText(next, { exact: true }) }).click({ timeout: 5000 })
+    await picker.getByRole("menuitemradio").filter({ has: page.getByText(next, { exact: true }) }).click({ timeout: 8000 })
   }
+  const save = modal.getByRole("button", { name: "Save changes", exact: true })
   const call = panel.getByRole("button", { name: "Start voice call" })
-  const settings = panel.getByText("Call settings", { exact: true })
   await settings.click()
-  await current("Call provider", "GPT-Live").waitFor({ timeout: 8000 }).catch(async error => {
-    throw new Error(`${error.message}\n${await page.locator("body").innerText()}`)
-  })
-  assert.ok(await current("Call provider", "GPT-Live").isVisible())
-  assert.equal(await field("Speech provider").count(), 0)
+  await current("Call provider", "GPT-Live").waitFor({ timeout: 8000 })
+  assert.equal(await trigger("Speech provider").count(), 0)
   await choose("Call provider", "GPT-Live", "Voice Pipeline")
   await current("Speech provider", "Qwen").waitFor()
-  await current("Voice", "Serena").waitFor()
   await choose("Speech provider", "Qwen", "ElevenLabs")
-  assert.ok(await call.isDisabled())
   await current("Voice", "Alexandra").waitFor()
-  assert.ok(await panel.getByText("Allow this provider", { exact: false }).isVisible())
-
+  await modal.getByText("Allow this provider", { exact: false }).waitFor()
   allowed = true
-  await panel.getByRole("button", { name: "Reload options" }).click()
+  await modal.getByRole("button", { name: "Reload options" }).click()
+  await choose("Discussion language", "English", "French")
+  await choose("Listening language", "French", "Auto-detect")
+  assert.ok(await trigger("Discussion language").locator("svg").count())
+  await save.click()
+  await modal.waitFor({ state: "hidden" })
+  assert.equal(preferences.discussion.listeningLanguage, "auto")
+  assert.equal(preferences.agent.language, "en")
+
+  await panel.getByRole("button", { name: "Close voice mode" }).click()
+  await panel.waitFor({ state: "hidden" })
+  await open.click()
+  await settings.click()
+  await current("Discussion language", "French").waitFor()
+  await current("Listening language", "Auto-detect").waitFor()
+  await modal.getByRole("tab", { name: "Nova defaults" }).click()
+  await current("Default reply language", "English").waitFor()
+  await modal.getByRole("tab", { name: "This discussion" }).click()
   if (process.env.VOICE_FIELD_PREVIEWS) {
-    await current("Speech provider", "ElevenLabs").waitFor()
-    await panel.locator("img").first().evaluate(img => img.decode())
-    if (process.env.VOICE_SHELL_ICONS_ROOT) {
-      await page.evaluate(() => document.fonts.ready)
-      assert.ok(await panel.locator('[data-slot="entity-media"] i').first()
-        .evaluate(icon => getComputedStyle(icon, "::before").content !== "none"))
-    }
-    await page.screenshot({ path: path.join(process.env.VOICE_FIELD_PREVIEWS, `nova-call-fields-${viewport.width}.png`), animations: "disabled" })
-    await current("Voice", "Alexandra").click()
-    await picker.getByRole("option", { name: /Alexandra/ }).waitFor()
-    await page.screenshot({ path: path.join(process.env.VOICE_FIELD_PREVIEWS, `nova-call-voice-picker-${viewport.width}.png`), animations: "disabled" })
+    await page.evaluate(() => document.fonts.ready)
+    await page.screenshot({ path: path.join(process.env.VOICE_FIELD_PREVIEWS, `voice-preferences-${viewport.width}.png`), animations: "disabled" })
+    await trigger("Discussion language").click()
+    await picker.getByRole("menuitemradio", { name: "French" }).waitFor()
+    await page.screenshot({ path: path.join(process.env.VOICE_FIELD_PREVIEWS, `voice-preferences-languages-${viewport.width}.png`), animations: "disabled" })
     await page.keyboard.press("Escape")
     await picker.waitFor({ state: "hidden" })
-    assert.ok(await trigger("Voice").evaluate(el => el === document.activeElement))
   }
+  await trigger("Voice").click()
+  await picker.getByRole("menuitemradio", { name: /Alexandra/ }).waitFor()
+  await page.keyboard.press("Escape")
+  await picker.waitFor({ state: "hidden" })
+  await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Voice", null, { timeout: 5_000 })
+    .catch(async error => {
+      throw new Error(`${viewport.width} px menu focus: ${await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 260))}\n${error.message}`)
+    })
+  await modal.getByRole("button", {name:"Cancel"}).click()
+  await modal.waitFor({state:"hidden"})
   await call.click()
   await panel.getByRole("button", { name: "Mute microphone" }).click()
-  if (await settings.locator("..").getAttribute("open") === null) await settings.click()
-
+  await settings.click()
   await page.evaluate(() => {
     globalThis.fixtureChannels[0].onmessage({ data: JSON.stringify({
       type: "session.output_transcript.delta", event_id: "first-caption", caption_id: "one", caption_final: true, delta: "Spoken reply.",
     }) })
   })
-  await panel.getByText("Spoken reply.", { exact: true }).waitFor()
+  await page.locator('[data-slot="voice-session-transcript"]').getByText("Spoken reply.", { exact: true }).waitFor()
   await choose("Voice", "Alexandra", "Second voice")
-  await panel.getByRole("button", { name: "Apply to next reply" }).click()
-  await panel.getByText("The next reply will use this voice.").waitFor()
+  await save.click()
+  await modal.getByRole("button", { name: "Apply to next reply" }).click()
+  await modal.getByText("The next reply will use this voice.").waitFor()
   assert.equal(admissions.length, 1)
   assert.deepEqual(voiceUpdates, [{ pathname: `${base}/voice-sessions/test-1/voice`, voice: "SecondVoice" }])
 
   await choose("Call provider", "Voice Pipeline", "GPT-Live")
-  await panel.getByRole("button", { name: "Reconnect call" }).click()
+  await save.click()
+  await modal.getByRole("button", { name: "Reconnect call" }).click()
   await panel.getByRole("button", { name: "Unmute microphone" }).waitFor()
   await page.evaluate(() => {
     globalThis.fixtureChannels[0].onmessage({ data: JSON.stringify({
@@ -161,8 +183,8 @@ async function verifyCallSettings(browser, url, viewport) {
   assert.equal(await panel.getByText("Spoken reply.", { exact: true }).count(), 1)
   assert.equal(await panel.getByText("Late reply.", { exact: true }).count(), 0)
   assert.deepEqual(admissions, [
-    { provider: "voice-pipeline", speechProvider: "elevenlabs", voice: "AgentVoice" },
-    { provider: "openai-live", voice: "marin" },
+    { provider: "voice-pipeline", speechProvider: "elevenlabs", voice: "AgentVoice", language: "fr", listeningLanguage: "auto" },
+    { provider: "openai-live", voice: "marin", language: "fr" },
   ])
   assert.deepEqual(await page.evaluate(() => globalThis.fixtureCounters), { microphone: 1, peer: 2, closed: 1, stopped: 0 })
   const ending = page.waitForResponse(response => response.url().endsWith("test-2/close"))
@@ -305,7 +327,15 @@ async function main() {
       assert.deepEqual(pageErrors, [])
       assert.deepEqual(consoleErrors, [])
       await page.screenshot({ path: path.join(output, `${fixture.label}.png`), fullPage: true })
-      await panel.getByRole("button", { name: "Exit full screen" }).focus()
+      try {
+        await panel.getByRole("button", { name: "Exit full screen" }).focus({ timeout: 5_000 })
+      } catch (error) {
+        throw new Error(fixture.label + ": " + error.message + "\n" + await page.evaluate(() => JSON.stringify({
+          presentation: document.querySelector('[data-slot="voice-session-panel"]')?.getAttribute('data-presentation'),
+          focus: document.activeElement?.outerHTML.slice(0, 180),
+          inert: [...document.querySelectorAll('[inert], [role="dialog"]')].map(el => el.outerHTML.slice(0, 180)),
+        })))
+      }
       await page.keyboard.press("Escape")
       await initial.getByRole("button", { name: "Show full screen" }).waitFor()
       assert.equal(await initial.getAttribute("data-presentation"), isDesktop ? "pane" : "focus")

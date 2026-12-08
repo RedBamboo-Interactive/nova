@@ -57,7 +57,9 @@ public sealed class VoiceSessionService(
         if (compute.StatusCode != 200) return compute;
         var options = JsonSerializer.Deserialize<VoiceCallCatalog>(compute.Content, JsonSerializerOptions.Web);
         if (options is null) return Json(502, new { error = "invalid_voice_options", message = "Could not read Voice options" });
-        return Json(200, await VoiceSessionCallOptions.WithAgentVoicesAsync(entities, agent, options, ct));
+        var catalog = await VoiceSessionCallOptions.WithAgentVoicesAsync(entities, agent, options, ct);
+        var defaults = await VoicePreferences.ReadAgentAsync(entities, agent.Id, ct);
+        return Json(200, catalog with { Preferences = new(discussion.VoicePreferences ?? VoicePreferences.Empty, defaults) });
     }
 
     public Task<RedComputeClient.ProxyResult> StartAsync(DiscussionRead discussion,
@@ -70,6 +72,12 @@ public sealed class VoiceSessionService(
         var agent = discussion.AgentId is null ? null : await agents.GetAgentAsync(discussion.AgentId, ct);
         if (agent is null)
             return Json(422, new { error = "missing_agent", message = "The discussion has no linked Agent" });
+
+        var defaults = await VoicePreferences.ReadAgentAsync(entities, agent.Id, ct);
+        var preferences = (discussion.VoicePreferences ?? VoicePreferences.Empty).Over(defaults);
+        var selected = new VoicePreferences(Provider: selection.Provider,
+            SpeechProvider: selection.SpeechProvider, Voice: selection.Voice).Over(preferences);
+        selection = new(selected.Provider, selected.SpeechProvider, selected.Voice);
 
         VoiceSessionVoiceBinding? voiceBinding = null;
         try
@@ -120,6 +128,8 @@ public sealed class VoiceSessionService(
                 [new ComputeContextReference("discussion", discussion.Id),
                  new ComputeContextReference("session", sessionId)], method: "POST", ct: ct, cause: cause);
             var instructions = BuildVoiceInstructions(agent);
+            if (VoicePreferences.LanguageName(preferences.Language) is { } replyLanguage)
+                instructions += $"\nUse {replyLanguage} for all spoken replies. Keep quotations in their original language.";
             // The previous transport is fully drained above. Only now may a replacement
             // snapshot canonical history, otherwise phone-sleep reconnect can rewind.
             var historySnapshot = await redCompute.GetSessionAsync(sessionId, ct, tail: 100);
@@ -130,6 +140,8 @@ public sealed class VoiceSessionService(
                 provider,
                 voice,
                 speechProvider = selection.SpeechProvider,
+                listeningLanguage = provider == "voice-pipeline" ? preferences.ListeningLanguage : null,
+                replyLanguage = preferences.Language,
                 instructions,
                 discussionId = discussion.Id,
                 aiSessionId = sessionId,
