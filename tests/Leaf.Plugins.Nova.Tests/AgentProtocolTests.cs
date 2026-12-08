@@ -108,8 +108,9 @@ public sealed class AgentProtocolTests
 
     private static readonly string[] CardComponents =
     [
-        "Card", "Stack", "Text", "Tag", "Metric", "Divider", "Table", "BarChart", "Button", "Buttons",
-        "Choice", "MultiChoice", "TextField", "Slider", "Toggle", "ColorField", "ImageChoice", "Image", "Gallery",
+        "Card", "Stack", "Text", "Tag", "Metric", "Divider", "Table", "BarChart", "LineChart", "ColumnChart", "PieChart",
+        "Progress", "Steps", "Button", "Buttons", "Choice", "MultiChoice", "TextField", "Slider", "Toggle", "ColorField",
+        "ImageChoice", "Rank", "DateField", "Calendar", "Image", "Gallery", "ImageCompare",
     ];
 
     [Fact]

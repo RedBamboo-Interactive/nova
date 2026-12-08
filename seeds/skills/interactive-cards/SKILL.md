@@ -1,6 +1,6 @@
 ---
 name: interactive-cards
-description: "Put a small interactive card in a chat reply: choices, image picks, colours, sliders, toggles, short text, tables and charts the person can work with by hand. Their choices reach you in your next context without them pressing Send, and you can read them any time. Use when picking, comparing, tuning or exploring is easier by hand than in words, and before writing any openui-lang block."
+description: "Put a small interactive card in a chat reply: choices, image picks, colours, sliders, toggles, rankings, dates, calendars, before/after image wipes, short text, tables and charts (bars, columns, lines, donuts, progress, steps, sparklines) the person can read and work with by hand, including picking from a chart. Their choices reach you in your next context without them pressing Send, and you can read them any time. Use when picking, comparing, tuning or exploring is easier by hand than in words, and before writing any openui-lang block."
 ---
 
 # Interactive cards
@@ -19,8 +19,12 @@ Use a card when the person has to **do** something that is easier by hand than i
 - tune a value and see it (a budget slider, a temperature, a weight);
 - choose a colour;
 - tick several things at once;
-- compare a few options side by side (a small table, a bar chart) and pick;
-- show numbers that read better as a chart, a small table or a few metrics than as prose (frameless, see below).
+- put options in order of preference, when more than the winner matters;
+- pick a date, or a day on a month of events you already have;
+- compare two versions of one image (a draft and a final, before and after a fix) by wiping between them;
+- compare a few options side by side (a small table, a chart) and pick, even straight from the chart;
+- show numbers that read better as a chart, a few metrics, a progress bar or a list of steps than as prose
+  (frameless, see below).
 
 Don't use a card for:
 
@@ -100,6 +104,45 @@ chart = BarChart(["Cards", "S8", "Nightly"], [14, 9, 4], " h")
 
 An empty title shows no heading. Every card takes the full width of the message either way.
 
+## Charts and figures
+
+Pick the form by what the numbers have to say. A chart shows numbers you actually have: never invent data to fill
+one, and say where the numbers come from in your prose.
+
+- **One headline number**: `Metric`, with a `trend` (recent values, oldest first) when the direction matters.
+- **How far something has got**: `Progress`. **Where a plan stands**: `Steps`, with `done` steps finished.
+- **Comparing or ranking categories, one series**: `BarChart` (horizontal, easy to read long labels).
+- **Categories across two or more series, or parts of a total per category**: `ColumnChart`, `stacked` for parts.
+- **Change over an ordered axis (days, weeks, versions)**: `LineChart`; `area` only for a single series.
+- **One whole split into 2 to 6 parts, read at a glance**: `PieChart`. For close values, or more parts, use
+  `BarChart`: angles are hard to compare.
+
+Series are lists of values parallel to the labels: `LineChart(["Mon", "Tue", "Wed"], [[4, 6, 5], [2, 3, 2]],
+["Grove", "Hollow"], " min")`. At most 6 series; name them, a legend appears from two. `unit` is appended to
+each value as written (`" h"`, `"%"`, `" CHF"`). Colours are fixed and theme-aware: you can't and needn't choose
+them. Every chart has a tooltip and a "Show data" table, so don't repeat its numbers in your prose: say what they
+mean. When a card holds several charts, put a short `Text` above each to name it.
+
+**Picking from a chart.** Give a chart a `name` and a `$variable` as its last two arguments and the person can
+pick a label by tapping its bar, column, point or slice (a pick row under the chart does the same by keyboard):
+
+```openui-lang
+root = Card("Which quarter should we dig into?", [cols, go])
+$quarter = "Q3"
+cols = ColumnChart(["Q1", "Q2", "Q3", "Q4"], [[40, 52, 61, 70], [35, 50, 66, 64]], ["Plan", "Real"], "k", false, "quarter", $quarter)
+go = Buttons([Button("Dig into it", @ToAssistant("Dig into this quarter"), "default")])
+```
+
+## More inputs
+
+- **`Rank`** binds the full ordered list, most preferred first. Use it when the order matters, not just the winner.
+- **`DateField`** binds `"YYYY-MM-DD"`, or `"YYYY-MM-DDTHH:mm"` with `time` true, exactly as written: no time zone.
+- **`Calendar`** shows a month of the events you give it and binds the day the person picks. It only shows what
+  you pass: it reads no calendar account and books nothing. If you have no dates, don't draw an empty calendar:
+  ask, or use a `DateField`.
+- **`ImageCompare`** wipes between two versions of the same image with the same framing. For different images,
+  use an `ImageChoice` or plain markdown.
+
 ## Media
 
 Plain markdown stays the way to show things: `![alt](url)` shows an image, and several images one per line with
@@ -151,10 +194,15 @@ Card(title: string, children: any[], subtitle?: string, frame?: "panel" | "none"
 Stack(children: any[], direction?: "row" | "column") — Lays children out. direction "row" puts them side by side and wraps; default "column".
 Text(content: string, tone?: "normal" | "muted") — A paragraph. tone "muted" for secondary notes.
 Tag(label: string, variant?: "default" | "secondary" | "outline" | "destructive") — A small status pill.
-Metric(label: string, value: string | number, hint?: string) — One headline value with its label and an optional short hint.
+Metric(label: string, value: string | number, hint?: string, trend?: number[]) — One headline value with its label, an optional short hint, and an optional trend: recent values, oldest first, drawn as a sparkline.
 Divider() — A thin separator between sections.
 Table(columns: string[], rows: any[][]) — A table. columns are header labels; rows is a list of rows, each a list of cells (text, numbers or Tag).
-BarChart(labels: string[], values: number[], unit?: string) — Horizontal bars. labels and values are parallel lists; unit is appended to each value.
+BarChart(labels: string[], values: number[], unit?: string, name?: string, value?: $binding<string>) — Horizontal bars. labels and values are parallel lists; unit is appended to each value. With name (and value bound to a $variable), the person can pick one label by tapping its mark; the bound value is that label.
+LineChart(labels: string[], series: number[][], names?: string[], unit?: string, area?: boolean, name?: string, value?: $binding<string>) — Values over an ordered axis such as time: one line per series. labels run along the axis; series is a list of value lists, each parallel to labels; names names each series (a legend appears from two). unit is appended to values. area true adds a light wash under the lines. Up to 6 series. With name (and value bound to a $variable), the person can pick one label by tapping its point; the bound value is that label.
+ColumnChart(labels: string[], series: number[][], names?: string[], unit?: string, stacked?: boolean, name?: string, value?: $binding<string>) — Vertical columns per label, to compare categories across one or more series. series is a list of value lists, each parallel to labels; names names each series. stacked true stacks the series into one column per label (parts of a total). Up to 6 series. With name (and value bound to a $variable), the person can pick one label by tapping its column; the bound value is that label.
+PieChart(labels: string[], values: number[], unit?: string, name?: string, value?: $binding<string>) — A donut showing one whole split into 2 to 6 parts, with each part's share. labels and values are parallel; past 6 parts the smallest fold into Other. To compare close values, use BarChart instead. With name (and value bound to a $variable), the person can pick one label by tapping its slice; the bound value is that label.
+Progress(label: string, value: number, max?: number, hint?: string) — How far something has got: a labelled bar for value out of max (default 100), with an optional short hint.
+Steps(items: string[], done?: number, details?: string[]) — An ordered list of steps showing where things stand: the first done steps are finished and the next one is current. details are optional short notes, parallel to items.
 Button(label: string, action?: ActionExpression, variant?: "default" | "secondary" | "outline" | "ghost") — A button. action is usually @ToAssistant("what the person says", context); without one the label is sent. variant "default" is the main action.
 Buttons(buttons: Button[]) — A row of Buttons.
 Choice(name: string, options: string[], value?: $binding<string>) — Pick one option. Bind value to a $variable so other statements react to it.
@@ -164,8 +212,12 @@ Slider(name: string, label: string, min: number, max: number, step?: number, val
 Toggle(name: string, label: string, value?: $binding<boolean>) — An on/off switch with a label.
 ColorField(name: string, label: string, swatches?: string[], value?: $binding<string>) — Pick a colour: suggested #rrggbb swatches plus any colour. The bound value is a #rrggbb string.
 ImageChoice(name: string, images: string[], labels: string[], value?: $binding<string>) — Pick one image from thumbnails. images are URLs and labels their names; the bound value is the picked label.
+Rank(name: string, options: string[], value?: $binding<string[]>) — Put options in order, most preferred first: drag a row, or use its arrows or the arrow keys on its handle. The bound value is the full ordered list.
+DateField(name: string, label: string, time?: boolean, min?: string, max?: string, value?: $binding<string>) — Pick a date, or a date and time when time is true. The bound value is "YYYY-MM-DD" or "YYYY-MM-DDTHH:mm", as written, with no time zone. min and max use the same form.
+Calendar(name: string, dates: string[], titles?: string[], month?: string, value?: $binding<string>) — A month calendar showing events, where the person can pick a day. dates are "YYYY-MM-DD" or "YYYY-MM-DDTHH:mm" with titles parallel to them; month ("YYYY-MM") is the month it opens on, else the picked day's, else the first event's. The bound value is the picked "YYYY-MM-DD". It only shows what you give it: it reads no account and books nothing.
 Image(src: string, alt?: string, caption?: string) — One image with optional alt text and caption.
 Gallery(images: string[], captions?: string[]) — Several images in a grid, with optional parallel captions.
+ImageCompare(before: string, after: string, beforeLabel?: string, afterLabel?: string) — Two versions of one image, one over the other, with a divider the person drags (or moves with arrow keys) to wipe between them: before on the left, after on the right. Labels name each side.
 
 ## Built-in Functions
 
