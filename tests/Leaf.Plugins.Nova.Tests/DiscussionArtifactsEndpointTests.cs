@@ -23,6 +23,249 @@ public sealed class DiscussionArtifactsEndpointTests
     private const string DiscussionId = "abcd1234";
     private const string SessionId = "session-1";
 
+    [Fact]
+    public async Task CompactTurnKeepsAll205PairsAtLimitOne()
+    {
+        var fixture = new Fixture();
+        fixture.Add(owner: Owner);
+        var records = new JsonArray();
+        for (var index = 0; index < 205; index++)
+        {
+            var callId = $"write-{index}";
+            var id = 2 * index + 1;
+            records.Add(CompactRow(id, "tool_use", callId));
+            records.Add(CompactRow(id + 1, "tool_result", callId));
+        }
+        var final = CompactRow(411, "text", "final");
+        final["content"] = "Final reply exactly once.";
+        final["phase"] = "final_answer";
+        records.Add(final);
+        fixture.Gateway.Respond(200, new JsonObject
+        {
+            ["session"] = new JsonObject { ["id"] = SessionId },
+            ["messages"] = records,
+            ["page"] = new JsonObject
+            {
+                ["epoch"] = "epoch/opaque+value", ["projection"] = "compact-v1", ["direction"] = "newest",
+                ["boundaryComplete"] = true, ["fromSequence"] = 1, ["throughSequence"] = 411,
+            },
+        }.ToJsonString());
+
+        var response = await fixture.GetCompactHistoryAsync(Human(Owner), "?limit=1");
+        Assert.Equal(200, response.Status);
+        Assert.True(System.Text.Encoding.UTF8.GetByteCount(response.Body) < 512 * 1024);
+        var page = JsonNode.Parse(response.Body)!;
+        var visible = page["messages"]!.AsArray();
+        Assert.Equal(411, visible.Count);
+        for (var index = 0; index < 205; index++)
+        {
+            var call = visible[2 * index]!;
+            var result = visible[2 * index + 1]!;
+            Assert.Equal(call["messageId"]!.GetValue<string>(), result["messageId"]!.GetValue<string>());
+            Assert.Equal(call["id"]!.GetValue<long>(), call["toolInputRef"]!["recordId"]!.GetValue<long>());
+            Assert.Equal(result["id"]!.GetValue<long>(), result["toolResultRef"]!["recordId"]!.GetValue<long>());
+            Assert.Null(call["toolInput"]);
+            Assert.Null(result["toolResult"]);
+        }
+        Assert.Equal("Final reply exactly once.", visible[^1]!["content"]!.GetValue<string>());
+        Assert.Equal(411, page["page"]!["throughSequence"]!.GetValue<long>());
+        Assert.EndsWith("/transcript-page/compact?limit=1", Assert.Single(fixture.Gateway.Paths));
+    }
+
+    private static JsonObject CompactRow(int id, string type, string call)
+    {
+        var row = new JsonObject
+        {
+            ["id"] = id, ["role"] = "assistant", ["eventType"] = type,
+            ["messageId"] = call, ["messageUid"] = "same-turn", ["epoch"] = "epoch/opaque+value",
+            ["sequence"] = id, ["recordCreatedAt"] = "2026-10-27T10:00:00Z",
+        };
+        if (type != "text")
+        {
+            var field = type == "tool_use" ? "arguments" : "result";
+            row[type == "tool_use" ? "toolInputRef" : "toolResultRef"] = new JsonObject
+            {
+                ["field"] = field, ["recordId"] = id, ["state"] = "available",
+            };
+        }
+        return row;
+    }
+
+    [Fact]
+    public async Task CompactHistoryForwardsAssociationMetadataAndUsesNoSnapshot()
+    {
+        var fixture = new Fixture();
+        fixture.Add(owner: Owner);
+        fixture.Gateway.Respond(200, """
+            {"session":{"id":"session-1"},"messages":[
+              {"id":7,"role":"assistant","eventType":"tool_result","messageUid":"turn","messageId":"call",
+               "parentToolUseId":"parent","epoch":"opaque:epoch","sequence":7,"recordCreatedAt":"2026-10-27T10:00:00Z",
+               "toolActivity":{"outcome":"error"},"toolInputRef":{"recordId":7,"field":"arguments","state":"available"},
+               "toolResultRef":{"recordId":7,"field":"result","state":"available"}}
+            ],"page":{"epoch":"opaque:epoch","projection":"compact-v1","newestCursor":"compute-next","boundaryComplete":true}}
+            """);
+
+        var (status, body) = await fixture.InvokeAsync(Human(Owner), "?limit=2", (ctx, compute) =>
+            DiscussionEndpoints.GetHistoryPageAsync(DiscussionId, ctx, fixture.Store, fixture.Discussions,
+                compute, new ConversationUnread(fixture.Store, fixture.Discussions, compute), compact: true));
+
+        Assert.Equal(200, status);
+        Assert.Equal("/ai-session/sessions/session-1/transcript-page/compact?limit=2", Assert.Single(fixture.Gateway.Paths));
+        var page = JsonNode.Parse(body)!;
+        Assert.Equal("compact-v1", page["page"]!["projection"]!.GetValue<string>());
+        Assert.Equal("opaque:epoch", page["page"]!["epoch"]!.GetValue<string>());
+        var record = page["messages"]![0]!;
+        Assert.Equal("call", record["messageId"]!.GetValue<string>());
+        Assert.Equal("parent", record["parentToolUseId"]!.GetValue<string>());
+        Assert.Equal("error", record["toolActivity"]!["outcome"]!.GetValue<string>());
+        Assert.Equal(7, record["toolInputRef"]!["recordId"]!.GetValue<long>());
+        Assert.Equal("result", record["toolResultRef"]!["field"]!.GetValue<string>());
+    }
+
+    [Theory]
+    [InlineData(404, "", 503, "history_compact_unavailable")]
+    [InlineData(413, "{\"error\":\"transcript_message_too_large\"}", 413, "transcript_message_too_large")]
+    [InlineData(409, "{\"error\":\"transcript_cursor_stale\"}", 409, "history_cursor_stale")]
+    [InlineData(503, "{\"error\":\"redleaf_unavailable\"}", 503, "redleaf_unavailable")]
+    public async Task CompactHistorySeparatesCapabilityFromUpstreamErrors(int upstream, string content, int expected, string code)
+    {
+        var fixture = new Fixture();
+        fixture.Add(owner: Owner);
+        fixture.Gateway.Respond(upstream, content);
+        var (status, body) = await fixture.InvokeAsync(Human(Owner), "", (ctx, compute) =>
+            DiscussionEndpoints.GetHistoryPageAsync(DiscussionId, ctx, fixture.Store, fixture.Discussions,
+                compute, new ConversationUnread(fixture.Store, fixture.Discussions, compute), compact: true));
+        Assert.Equal(expected, status);
+        Assert.Equal(code, JsonNode.Parse(body)!["error"]!.GetValue<string>());
+        Assert.Contains("/transcript-page/compact?", Assert.Single(fixture.Gateway.Paths));
+    }
+
+    [Fact]
+    public async Task CompactCursorChecksDiscussionAndProfileBeforeCompute()
+    {
+        var fixture = new Fixture();
+        fixture.Add(owner: Owner, confidential: true);
+        var legacyCursor = HistoryPageCursorCodec.Encode(new(DiscussionId, SessionId, "opaque", HistoryPageCursorEdge.Newest,
+            "do-not-forward", new(DateTimeOffset.UnixEpoch, 1), 1));
+
+        Assert.Equal(404, (await fixture.GetCompactHistoryAsync(Human("other"), "?after=bad&before=bad")).Status);
+        var stale = await fixture.GetCompactHistoryAsync(Human(Owner), $"?after={legacyCursor}");
+        Assert.Equal(409, stale.Status);
+        Assert.Equal("history_cursor_stale", JsonNode.Parse(stale.Body)!["error"]!.GetValue<string>());
+        Assert.Empty(fixture.Gateway.Paths);
+    }
+
+    [Fact]
+    public async Task SessionlessCompactPageRetriesCompositionBeforeEmittingACursor()
+    {
+        var fixture = new Fixture();
+        fixture.Add(owner: Owner, sessionId: null);
+        var entityId = fixture.Entities.Items.Single().Id;
+        var text = new string('x', 9 * 1024 * 1024);
+        var source = new JsonObject { ["source"] = "event:system" };
+        var first = new DiscussionMessage(1, entityId, "user", text, source, DateTimeOffset.UnixEpoch);
+        var last = first with { Id = 2, CreatedAt = DateTimeOffset.UnixEpoch.AddSeconds(1) };
+        var limits = new List<int>();
+        fixture.OverlayPage = request =>
+        {
+            limits.Add(request.Limit);
+            return request.Limit == 1
+                ? new([last], true, false, 2, 2)
+                : new([first, last], false, false, 1, 2);
+        };
+
+        var response = await fixture.GetCompactHistoryAsync(Human(Owner), "?limit=2");
+        Assert.Equal(200, response.Status);
+        Assert.Equal(new[] { 2, 1 }, limits);
+        Assert.Empty(fixture.Gateway.Paths);
+        var json = JsonNode.Parse(response.Body)!;
+        Assert.Single(json["overlays"]!.AsArray());
+        var page = json["page"]!;
+        Assert.True(page["hasEarlier"]!.GetValue<bool>());
+        var cursor = HistoryPageCursorCodec.Decode(page["oldestCursor"]!.GetValue<string>(), DiscussionId,
+            null, $"discussion:{entityId:N}", HistoryPageCursorEdge.Oldest, "compact-v1");
+        Assert.Equal(2, cursor.OverlayAnchorId);
+    }
+
+    [Fact]
+    public async Task FieldProxyChecksAccessBeforeReferenceAndUsesOnlyCurrentSession()
+    {
+        var fixture = new Fixture();
+        fixture.Add(owner: Owner, confidential: true);
+        var denied = Human("other");
+        Assert.Equal(404, (await fixture.InvokeAsync(denied, "", (ctx, compute) =>
+            DiscussionEndpoints.GetToolFieldAsync(DiscussionId, "bad-id", "result", ctx, fixture.Store, compute))).Status);
+        Assert.Equal("private, no-store", denied.Response.Headers.CacheControl.ToString());
+        Assert.Empty(fixture.Gateway.Paths);
+
+        var owner = Human(Owner);
+        owner.Request.Headers.Range = "bytes=0-4";
+        fixture.Gateway.Respond(206, "hello");
+        fixture.Gateway.ContentRange = new(0, 4, 100);
+        var (status, body) = await fixture.InvokeAsync(owner, "?epoch=opaque%2F%2B&sessionId=forged", (ctx, compute) =>
+            DiscussionEndpoints.GetToolFieldAsync(DiscussionId, "7", "result", ctx, fixture.Store, compute));
+        Assert.Equal(206, status);
+        Assert.Equal("hello", body);
+        Assert.Equal("bytes 0-4/100", owner.Response.Headers.ContentRange.ToString());
+        Assert.Equal("nosniff", owner.Response.Headers.XContentTypeOptions.ToString());
+        Assert.Equal("/ai-session/sessions/session-1/messages/7/result?epoch=opaque%2F%2B", Assert.Single(fixture.Gateway.Paths));
+        Assert.Equal("bytes=0-4", fixture.Gateway.Range);
+    }
+
+    [Theory]
+    [InlineData("bytes=0-32768")]
+    [InlineData("bytes=0-1,3-5")]
+    [InlineData("bytes=0-")]
+    public async Task FieldProxyRejectsUnboundedRangesLocally(string range)
+    {
+        var fixture = new Fixture();
+        fixture.Add(owner: Owner);
+        var owner = Human(Owner);
+        owner.Request.Headers.Range = range;
+        Assert.Equal(416, (await fixture.InvokeAsync(owner, "?epoch=e", (ctx, compute) =>
+            DiscussionEndpoints.GetToolFieldAsync(DiscussionId, "7", "arguments", ctx, fixture.Store, compute))).Status);
+        Assert.Empty(fixture.Gateway.Paths);
+    }
+
+    [Theory]
+    [InlineData(200, "oversized", 502, "invalid_tool_field_response")]
+    [InlineData(206, "more than advertised", 502, "invalid_tool_field_response")]
+    [InlineData(409, "{\"error\":\"transcript_cursor_stale\"}", 409, "transcript_cursor_stale")]
+    [InlineData(410, "{\"error\":\"transcript_field_expired\"}", 410, "transcript_field_expired")]
+    [InlineData(503, "{\"error\":\"redleaf_unavailable\"}", 503, "redleaf_unavailable")]
+    public async Task FieldProxyRejectsWrongSuccessBodiesAndRelaysBoundedErrors(int upstream, string content, int expected, string code)
+    {
+        var fixture = new Fixture();
+        fixture.Add(owner: Owner);
+        fixture.Gateway.Respond(upstream, content);
+        fixture.Gateway.ContentRange = upstream == 206 ? new(0, 4, 100) : null;
+        var owner = Human(Owner);
+        owner.Request.Headers.Range = "bytes=0-4";
+        var (status, body) = await fixture.InvokeAsync(owner, "?epoch=e", (ctx, compute) =>
+            DiscussionEndpoints.GetToolFieldAsync(DiscussionId, "7", "arguments", ctx, fixture.Store, compute));
+        Assert.Equal(expected, status);
+        Assert.Equal(code, JsonNode.Parse(body)!["error"]!.GetValue<string>());
+        Assert.Equal("private, no-store", owner.Response.Headers.CacheControl.ToString());
+    }
+
+    [Fact]
+    public async Task ExplicitFieldDownloadUsesAnInertAttachment()
+    {
+        var fixture = new Fixture();
+        fixture.Add(owner: Owner);
+        const string content = "{\"file_path\":\"Élan\",\"content\":\"<script>synthetic</script>\"}";
+        fixture.Gateway.Respond(200, content);
+        var owner = Human(Owner);
+        var (status, body) = await fixture.InvokeAsync(owner, "?epoch=e&download=true", (ctx, compute) =>
+            DiscussionEndpoints.GetToolFieldAsync(DiscussionId, "7", "arguments", ctx, fixture.Store, compute));
+        Assert.Equal(200, status);
+        Assert.Equal(content, body);
+        Assert.Equal("text/plain; charset=utf-8", owner.Response.ContentType);
+        Assert.Equal("attachment; filename=tool-arguments.txt", owner.Response.Headers.ContentDisposition.ToString());
+        Assert.EndsWith("/messages/7/arguments?epoch=e&download=true", Assert.Single(fixture.Gateway.Paths));
+        Assert.Null(fixture.Gateway.Range);
+    }
+
     private const string PageJson = """
         {"sessionId":"session-1","epoch":"e1","throughSequence":9,"extractorVersion":1,"items":[
           {"key":"payload:7","kind":"image","origin":"assistant-image","role":"assistant",
@@ -268,7 +511,13 @@ public sealed class DiscussionArtifactsEndpointTests
         public DiscussionStore Store { get; }
         public RecordingGateway Gateway { get; } = new();
 
-        public Fixture() => Store = new DiscussionStore(Entities, new NoDiscussions());
+        public IDiscussions Discussions { get; }
+        public Func<DiscussionMessagePageRequest, DiscussionMessagePage>? OverlayPage { get; set; }
+        public Fixture()
+        {
+            Discussions = new NoDiscussions(request => OverlayPage?.Invoke(request) ?? new([], false, false, null, null));
+            Store = new DiscussionStore(Entities, Discussions);
+        }
 
         public void Add(string owner, bool confidential = false, string? sessionId = SessionId)
         {
@@ -289,14 +538,22 @@ public sealed class DiscussionArtifactsEndpointTests
                 DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, "test"));
         }
 
-        public async Task<(int Status, string Body)> GetAsync(string id, HttpContext ctx, string query = "")
+        public Task<(int Status, string Body)> GetAsync(string id, HttpContext ctx, string query = "")
+            => InvokeAsync(ctx, query, (context, compute) => DiscussionEndpoints.GetArtifactsAsync(id, context, Store, compute));
+
+        public Task<(int Status, string Body)> GetCompactHistoryAsync(HttpContext ctx, string query = "")
+            => InvokeAsync(ctx, query, (context, compute) => DiscussionEndpoints.GetHistoryPageAsync(DiscussionId, context,
+                Store, Discussions, compute, new ConversationUnread(Store, Discussions, compute), compact: true));
+
+        public async Task<(int Status, string Body)> InvokeAsync(HttpContext ctx, string query, Func<HttpContext, RedComputeClient, Task<IResult>> handler)
         {
             ctx.Request.QueryString = new QueryString(query);
-            ctx.RequestServices = new ServiceCollection().AddLogging().AddOptions().BuildServiceProvider();
+            using var services = new ServiceCollection().AddLogging().AddOptions().BuildServiceProvider();
+            ctx.RequestServices = services;
             using var body = new MemoryStream();
             ctx.Response.Body = body;
 
-            var result = await DiscussionEndpoints.GetArtifactsAsync(id, ctx, Store, new RedComputeClient(Gateway));
+            var result = await handler(ctx, new RedComputeClient(Gateway));
             await result.ExecuteAsync(ctx);
 
             return (ctx.Response.StatusCode, System.Text.Encoding.UTF8.GetString(body.ToArray()));
@@ -309,6 +566,8 @@ public sealed class DiscussionArtifactsEndpointTests
         private string _content = PageJson;
         public List<string> Paths { get; } = [];
         public Exception? Throw { get; set; }
+        public string? Range { get; private set; }
+        public System.Net.Http.Headers.ContentRangeHeaderValue? ContentRange { get; set; }
 
         public void Respond(int status, string content) => (_status, _content) = (status, content);
 
@@ -316,11 +575,14 @@ public sealed class DiscussionArtifactsEndpointTests
             ComputeProvenance? provenance = null, CancellationToken ct = default)
         {
             Paths.Add(request.RequestUri!.OriginalString);
+            Range = request.Headers.Range?.ToString();
             if (Throw is not null) throw Throw;
-            return Task.FromResult(new HttpResponseMessage((HttpStatusCode)_status)
+            var response = new HttpResponseMessage((HttpStatusCode)_status)
             {
                 Content = new StringContent(_content, System.Text.Encoding.UTF8, "application/json"),
-            });
+            };
+            response.Content.Headers.ContentRange = ContentRange;
+            return Task.FromResult(response);
         }
     }
 
@@ -346,8 +608,10 @@ public sealed class DiscussionArtifactsEndpointTests
         public Task DeleteAsync(Guid id, CancellationToken ct = default) => throw new NotSupportedException();
     }
 
-    private sealed class NoDiscussions : IDiscussions
+    private sealed class NoDiscussions(Func<DiscussionMessagePageRequest, DiscussionMessagePage> readPage) : IDiscussions
     {
+        public Task<DiscussionMessagePage> GetMessagePageAsync(Guid discussionId, DiscussionMessagePageRequest request, CancellationToken ct = default)
+            => Task.FromResult(readPage(request));
         public Task<LeafEntity> CreateAsync(string? title, string? agentSlugOrId = null, JsonObject? data = null, CancellationToken ct = default) =>
             throw new NotSupportedException();
         public Task PostAsync(Guid discussionId, string role, string content, JsonObject? metadata = null, string? userId = null, CancellationToken ct = default) =>

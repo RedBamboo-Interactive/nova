@@ -4,6 +4,7 @@ import { JournalView } from "../components/journal/journal-view"
 import { JOURNAL_ROUTE, isJournalPath, journalPath } from "../lib/journal"
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger, MasterDetailLayout, PanelHeader, Popover, PopoverContent, PopoverHeader, PopoverTitle, PopoverTrigger, Tabs, TabsList, TabsTrigger, normalizeIcon, useToast, useUiEnvironment } from "@redbamboo/ui"
 import { useOfflineSessionNodes } from "@redbamboo/chat"
+import { useDiscussionToolFields } from "../hooks/use-discussion-tool-fields"
 import { ChatPanel, ConversationActionsMenu, EditableTitle, MESSAGE_PARAM, PendingContextAttachment, SessionInfoButton, createSessionNodeSettingsClient, type SessionInferenceSettingsClient, ShareDialog, discussionShareSource, fetchTranscriptPayload, messageDeepLinkStep, useConversationShortcuts, useGoToMessage, useMaintenanceStatus, useShare, useTitleUpdate, withoutMessageParam, useComposerFocusSettings, usePushToTalkSettings, useChatJobs, type AttachmentTransport, type ChatJob, type ChatInputPart, type ChatQueueSnapshot, type ChatQueueTransport, type ChatQueuedItem, type ImageAttachment, type OutgoingMessageDraft, type SendOptions, type MessageBlock, type ParsedEvent, type RenderEventDetails, type PermissionDecisionPayload, type ProviderUsageSnapshot, type AccessLevel, type QuestionAnswerPayload, type TranscriptPayloadLoader, type TranscriptPayloadRef, type UploadedAttachment, ChatBlockRenderersProvider, CardHostProvider, eventInputMessageUid, parseEventPart, type EventQueueStatus, type ResolveEventQueueStatus, type SessionInfoSkills } from "@redbamboo/chat"
 import { LiveReportBlock, LiveReportHostProvider, type LiveReportHost } from "../components/live-report/live-report"
 import { LIVE_REPORT_LANGUAGE } from "../lib/live-report"
@@ -307,6 +308,7 @@ export function ChatView({
     activeDiscussion,
     activeDiscussionId,
     activeMessages,
+    activeToolDetailView,
     isStreaming,
     supportsSteering,
     supportsRollback,
@@ -393,6 +395,11 @@ export function ChatView({
     : undefined, [activeDiscussionId, supportsRollback, rollbackDiscussion])
   const voiceSessionTriggerRef = useRef<HTMLButtonElement>(null)
   const payloadSessionId = activeDiscussion?.sessionId ?? null
+  const toolDetails = useDiscussionToolFields(
+    discussionSelectionPending || historyRenderPending ? null : activeDiscussionId,
+    payloadSessionId,
+    activeToolDetailView?.sessionId === payloadSessionId ? activeToolDetailView.epoch : undefined,
+  )
   const loadTranscriptPayload = useCallback<TranscriptPayloadLoader>((ref, range, signal) => {
     if (!activeDiscussionId) return Promise.reject(new Error("This discussion is not active"))
     const url = `/api/apps/nova/discussions/${encodeURIComponent(activeDiscussionId)}/messages/${ref.recordId}/output`
@@ -2101,6 +2108,7 @@ export function ChatView({
       loadTranscriptPayload={loadTranscriptPayload}
       getTranscriptPayloadMediaUrl={getTranscriptPayloadMediaUrl}
       getTranscriptPayloadDownloadUrl={getTranscriptPayloadDownloadUrl}
+      {...toolDetails}
       returnFocusRef={voiceSessionTriggerRef}
       discussionId={activeDiscussionId}
       activeSelection={voiceSession.activeSelection}
@@ -2205,6 +2213,7 @@ export function ChatView({
             loadTranscriptPayload={loadTranscriptPayload}
             getTranscriptPayloadMediaUrl={getTranscriptPayloadMediaUrl}
             getTranscriptPayloadDownloadUrl={getTranscriptPayloadDownloadUrl}
+            {...toolDetails}
             assistantAvatar={avatarSrc}
             resolveAgentInfo={resolveAgentInfo}
             resolveAgentNote={resolveAgentNote}

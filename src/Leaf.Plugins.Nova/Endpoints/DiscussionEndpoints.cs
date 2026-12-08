@@ -163,15 +163,10 @@ internal sealed record OverlayPageRead(
     long? OldestId,
     long? NewestId);
 
-internal sealed class HistoryOverlayPageTooLargeException : Exception
-{
-    public HistoryOverlayPageTooLargeException()
-        : base("One canonical history interval contains more than 10,000 Nova overlay records")
-    {
-    }
-}
+internal sealed class HistoryOverlayPageTooLargeException(
+    string message = "One canonical history interval contains more than 10,000 Nova overlay records") : Exception(message);
 
-public static class DiscussionEndpoints
+public static partial class DiscussionEndpoints
 {
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
 
@@ -1173,266 +1168,18 @@ public static class DiscussionEndpoints
         })
             .WithSummary("Reads the authorized exchange of Agent notes between this discussion and the other discussion. Query: other (discussion ID).");
 
-        group.MapGet("/discussions/{id}/history-page", async (
-            string id,
-            HttpContext ctx,
-            DiscussionStore store,
-            IDiscussions discussions,
-            RedComputeClient redCompute,
-            ConversationUnread conversationUnread) =>
-        {
-            var before = ctx.Request.Query["before"].FirstOrDefault();
-            var after = ctx.Request.Query["after"].FirstOrDefault();
-            if (!string.IsNullOrWhiteSpace(before) && !string.IsNullOrWhiteSpace(after))
-                return HistoryError(400, "invalid_pagination", "before and after are mutually exclusive");
+        group.MapGet("/discussions/{id}/history-page", (
+            string id, HttpContext ctx, DiscussionStore store, IDiscussions discussions,
+            RedComputeClient redCompute, ConversationUnread conversationUnread) =>
+            GetHistoryPageAsync(id, ctx, store, discussions, redCompute, conversationUnread))
+            .WithSummary("Returns one legacy page of a discussion transcript. Query: before or after, limit (1 to 500).");
 
-            var limit = 500;
-            var requestedLimit = ctx.Request.Query["limit"].FirstOrDefault();
-            if (!string.IsNullOrWhiteSpace(requestedLimit))
-            {
-                if (!int.TryParse(requestedLimit, out limit))
-                    return HistoryError(400, "invalid_pagination", "limit must be an integer");
-                limit = Math.Clamp(limit, 1, 500);
-            }
-
-            var discussion = await store.GetAsync(id);
-            if (discussion is null) return NotFound();
-            if (!DiscussionAccessPolicy.CanRead(discussion, ctx)) return AccessDenied(discussion);
-
-            var direction = !string.IsNullOrWhiteSpace(before)
-                ? "before"
-                : !string.IsNullOrWhiteSpace(after) ? "after" : "newest";
-            var edge = direction == "before"
-                ? HistoryPageCursorEdge.Oldest
-                : HistoryPageCursorEdge.Newest;
-            var sessionlessEpoch = discussion.SessionId is null
-                ? $"discussion:{discussion.EntityId:N}"
-                : null;
-
-            HistoryPageCursor? cursor = null;
-            try
-            {
-                var encoded = direction == "before" ? before : after;
-                if (!string.IsNullOrWhiteSpace(encoded))
-                {
-                    cursor = HistoryPageCursorCodec.Decode(
-                        encoded,
-                        discussion.Id,
-                        discussion.SessionId,
-                        sessionlessEpoch,
-                        edge);
-                }
-            }
-            catch (HistoryPageCursorException ex)
-            {
-                return HistoryError(
-                    ex.Code == "invalid_cursor" ? 400 : 409,
-                    ex.Code,
-                    ex.Message);
-            }
-
-            SessionTranscriptPage? transcript = null;
-            if (discussion.SessionId is not null)
-            {
-                // An empty transcript has no Compute keyset anchor. Older requests
-                // then advance only the overlay half of the composite cursor.
-                var skipComputeBefore = direction == "before"
-                    && cursor is { ComputeCursor: null };
-                if (!skipComputeBefore)
-                {
-                    SessionTranscriptPageResult result;
-                    try
-                    {
-                        result = await redCompute.GetTranscriptPageAsync(
-                            discussion.SessionId,
-                            limit,
-                            before: direction == "before" ? cursor?.ComputeCursor : null,
-                            after: direction == "after" ? cursor?.ComputeCursor : null,
-                            ctx.RequestAborted);
-                    }
-                    catch (Exception ex) when (!ctx.RequestAborted.IsCancellationRequested)
-                    {
-                        return HistoryError(503, "redcompute_unavailable", ex.Message);
-                    }
-
-                    if (!result.Success)
-                    {
-                        if (result.StatusCode == 200)
-                            return HistoryError(502, "invalid_transcript_page", "RedCompute returned an invalid transcript page");
-
-                        var upstreamError = ReadErrorCode(result.Content);
-                        if (upstreamError == "transcript_cursor_stale")
-                            return HistoryError(409, "history_cursor_stale", "The history cursor belongs to an earlier transcript epoch");
-                        if (upstreamError == "transcript_cursor_mismatch")
-                            return HistoryError(409, "history_cursor_mismatch", "The history cursor does not match this discussion");
-                        return Results.Content(result.Content, result.ContentType, statusCode: result.StatusCode);
-                    }
-                    transcript = result.Value!;
-                }
-
-                if (cursor?.Epoch is { } cursorEpoch
-                    && transcript is not null
-                    && !string.Equals(cursorEpoch, transcript.Page.Epoch, StringComparison.Ordinal))
-                    return HistoryError(409, "history_cursor_stale", "The history cursor belongs to an earlier transcript epoch");
-
-                // A discussion can begin with overlays before its first canonical
-                // transcript record exists. If more than one canonical page then
-                // appears, treating the newest page as an ordinary `after` append
-                // would strand its older prefix because the prior composite cursor
-                // had no Compute anchor. Force the client through its existing
-                // per-discussion reset/newest path so it installs a truthful oldest
-                // cursor and hasEarlier fact.
-                if (RequiresCanonicalBackfillReset(direction, cursor, transcript))
-                    return HistoryError(
-                        409,
-                        "history_cursor_stale",
-                        "Canonical transcript history appeared behind an overlay-only cursor; restart at the newest page");
-
-                if (transcript is not null)
-                {
-                    if (transcript.Messages.Any(message => message.RecordCreatedAt is null))
-                        return HistoryError(502, "invalid_transcript_page", "RedCompute transcript records do not expose storage boundaries");
-
-                    var sessionStatus = DiscussionStatus.FromSessionStatus(
-                        transcript.Session.Status,
-                        discussion.Type,
-                        transcript.Session.StopReason);
-                    if (sessionStatus is not null && sessionStatus != discussion.Status)
-                    {
-                        var applied = await store.TrySetStatusAsync(
-                            discussion.EntityId,
-                            sessionStatus,
-                            ctx.RequestAborted);
-                        if (applied is not null)
-                            discussion = discussion with { Status = applied };
-                    }
-                    if (transcript.Session.Status == "Idle")
-                    {
-                        discussion = await conversationUnread.ReconcileSettledAsync(
-                            discussion,
-                            ctx.RequestAborted);
-                    }
-
-                    var titled = await store.TryApplySessionTitleAsync(
-                        discussion.EntityId,
-                        transcript.Session.Title,
-                        ctx.RequestAborted);
-                    if (titled is not null)
-                        discussion = titled;
-                }
-            }
-
-            var epoch = transcript?.Page.Epoch ?? cursor?.Epoch ?? sessionlessEpoch!;
-            OverlayPageRead overlayPage;
-            try
-            {
-                overlayPage = await ReadOverlayPageAsync(
-                    discussions,
-                    discussion,
-                    transcript,
-                    cursor,
-                    direction,
-                    limit,
-                    ctx.RequestAborted);
-            }
-            catch (HistoryOverlayPageTooLargeException ex)
-            {
-                return HistoryError(413, "history_overlay_page_too_large", ex.Message);
-            }
-            catch (NotSupportedException ex)
-            {
-                return HistoryError(503, "history_paging_unavailable", ex.Message);
-            }
-
-            var canonicalUserUids = (transcript?.Messages ?? [])
-                .Where(message => message.Role == "user" && !string.IsNullOrWhiteSpace(message.MessageUid))
-                .Select(message => message.MessageUid!)
-                .ToHashSet(StringComparer.Ordinal);
-            var canonicalAssistantUids = (transcript?.Messages ?? [])
-                .Where(message => message.Role == "assistant" && !string.IsNullOrWhiteSpace(message.MessageUid))
-                .Select(message => message.MessageUid!)
-                .ToHashSet(StringComparer.Ordinal);
-            var overlays = ProjectHistoryOverlays(
-                overlayPage.Messages,
-                canonicalUserUids,
-                canonicalAssistantUids,
-                sessionBacked: discussion.SessionId is not null,
-                allowUserBridges: direction != "before",
-                heldUids: discussion.HeldEventUids);
-
-            var canonicalMessages = ProjectCanonicalHistoryMessages(transcript?.Messages ?? []);
-            var oldestBoundary = BoundaryAt(canonicalMessages, first: true)
-                ?? BoundaryAt(overlayPage.Messages, first: true)
-                ?? cursor?.Boundary;
-            var newestBoundary = MaxBoundary(
-                BoundaryAt(canonicalMessages, first: false),
-                BoundaryAt(overlayPage.Messages, first: false))
-                ?? cursor?.Boundary;
-            var oldestOverlayAnchor = canonicalMessages.Count > 0
-                ? canonicalMessages[0].Id
-                : overlayPage.OldestId ?? cursor?.OverlayAnchorId;
-            var newestOverlayAnchor = ResolveNewestOverlayAnchor(
-                direction,
-                overlayPage,
-                cursor);
-            // A null cursor on an authoritative Compute response means that edge is
-            // exhausted. Only retain the previous nested cursor when Compute was
-            // intentionally skipped for an already overlay-only older request.
-            var oldestComputeCursor = ResolveComputeCursor(transcript, cursor, oldest: true);
-            var newestComputeCursor = ResolveComputeCursor(
-                transcript,
-                cursor,
-                oldest: false,
-                preservePreviousOnEmpty: direction == "after");
-
-            var hasEarlier = (transcript?.Page.HasEarlier ?? false) || overlayPage.HasEarlier;
-            var hasLater = (transcript?.Page.HasLater ?? false) || overlayPage.HasLater;
-            var pageHasRecords = canonicalMessages.Count > 0 || overlayPage.Messages.Count > 0;
-            var oldestCursor = oldestBoundary is null
-                || !ShouldEmitHistoryCursor(direction, HistoryPageCursorEdge.Oldest, pageHasRecords, hasEarlier, hasLater)
-                ? null : HistoryPageCursorCodec.Encode(new(
-                discussion.Id,
-                discussion.SessionId,
-                epoch,
-                HistoryPageCursorEdge.Oldest,
-                oldestComputeCursor,
-                oldestBoundary,
-                oldestOverlayAnchor));
-            var newestCursor = newestBoundary is null
-                || !ShouldEmitHistoryCursor(direction, HistoryPageCursorEdge.Newest, pageHasRecords, hasEarlier, hasLater)
-                ? null : HistoryPageCursorCodec.Encode(new(
-                discussion.Id,
-                discussion.SessionId,
-                epoch,
-                HistoryPageCursorEdge.Newest,
-                newestComputeCursor,
-                newestBoundary,
-                newestOverlayAnchor));
-
-            return Results.Ok(new
-            {
-                discussion = DiscussionStore.ToInfo(discussion),
-                session = transcript?.Session,
-                messages = canonicalMessages,
-                overlays,
-                // Additive: the stored context of each user message on this page, by its uid. The
-                // canonical row stays RedCompute's; the client stamps this onto the same-uid block.
-                messageContexts = NovaMessageContext.ForUserMessages(overlayPage.Messages),
-                page = new
-                {
-                    epoch,
-                    direction,
-                    oldestCursor,
-                    newestCursor,
-                    hasEarlier,
-                    hasLater,
-                    fromSequence = transcript?.Page.FromSequence,
-                    throughSequence = transcript?.Page.ThroughSequence,
-                    boundaryComplete = transcript?.Page.BoundaryComplete ?? true,
-                },
-            });
-        })
-            .WithSummary("Returns one page of a discussion's transcript. Query: before or after (a cursor from a previous page, not both), limit (1 to 500, default 500).");
+        group.MapGet("/discussions/{id}/history-page/compact", (
+            string id, HttpContext ctx, DiscussionStore store, IDiscussions discussions,
+            RedComputeClient redCompute, ConversationUnread conversationUnread) =>
+            GetHistoryPageAsync(id, ctx, store, discussions, redCompute, conversationUnread, compact: true))
+            .WithSummary("Returns one compact-v1 page of a discussion transcript and its overlays")
+            .WithDescription("Uses the authorized discussion's linked session. Query: before or after, limit (1 to 500). Tool arguments and results are fetched separately.");
 
         group.MapGet("/discussions/{id}", async (string id, HttpContext ctx, DiscussionStore store, IDiscussions discussions, RedComputeClient redCompute, ConversationUnread conversationUnread) =>
         {
@@ -1450,12 +1197,12 @@ public static class DiscussionEndpoints
 
             int? tail = null;
             if (ctx.Request.Query["tail"].FirstOrDefault() is { } tv && int.TryParse(tv, out var tp))
-                tail = Math.Clamp(tp, 1, 10_000);
+                tail = Math.Clamp(tp, 0, 10_000);
 
             if (discussion.SessionId is not null)
             {
-                var snapshot = await redCompute.GetSessionAsync(discussion.SessionId, tail: tail);
-                if (snapshot is { Messages.Count: > 0 })
+                var snapshot = await redCompute.GetSessionAsync(discussion.SessionId, ctx.RequestAborted, tail);
+                if (snapshot is not null && (tail == 0 || snapshot.Messages.Count > 0))
                 {
                     // This projection is consumed by Nova itself and by the embedded
                     // Meet Nova chat. Reconcile the backing session here so every
@@ -1474,10 +1221,13 @@ public static class DiscussionEndpoints
                         if (applied is not null)
                             discussion = discussion with { Status = applied };
                     }
-                    if (snapshot.Status == "Idle")
+                    if (tail != 0 && snapshot.Status == "Idle")
                         discussion = await conversationUnread.ReconcileSettledAsync(
                             discussion,
                             ctx.RequestAborted);
+
+                    if (tail == 0)
+                        return Results.Ok(new { discussion = DiscussionStore.ToInfo(discussion), messages = Array.Empty<object>() });
 
                     var records = await discussions.GetMessagesAsync(discussion.EntityId);
                     var userAttachmentsByUid = records
@@ -1618,6 +1368,9 @@ public static class DiscussionEndpoints
                 }
             }
 
+            if (tail == 0)
+                return Results.Ok(new { discussion = DiscussionStore.ToInfo(discussion), messages = Array.Empty<object>() });
+
             // Fallback: nova-messages only (no active session or empty session transcript)
             var fallbackRecords = await discussions.GetMessagesAsync(discussion.EntityId);
             var msgs = fallbackRecords
@@ -1655,7 +1408,16 @@ public static class DiscussionEndpoints
                 messages = msgs,
             });
         })
-            .WithSummary("Returns one discussion with its transcript from the linked session, and reconciles its stored status with the session. Query: since, tail (last N messages, 1 to 10000).");
+            .WithSummary("Returns one discussion with its transcript from the linked session, and reconciles its stored status with the session. Query: since, tail (last N messages, 0 to 10000).");
+
+        foreach (var field in new[] { "arguments", "result" })
+        {
+            group.MapGet($"/discussions/{{id}}/messages/{{recordId}}/{field}", (
+                string id, string recordId, HttpContext ctx, DiscussionStore store, RedComputeClient redCompute) =>
+                GetToolFieldAsync(id, recordId, field, ctx, store, redCompute))
+                .WithSummary($"Reads recorded tool {field} in the authorized discussion")
+                .WithDescription("Requires the current epoch and either one closed byte range of at most 32 KiB or download=true.");
+        }
 
         group.MapGet("/discussions/{id}/messages/{recordId:long}/output", async (
             string id,
@@ -1881,7 +1643,7 @@ public static class DiscussionEndpoints
                 return Results.Ok(DiscussionStore.ToInfo(discussion));
 
             var snapshot = await redCompute.GetSessionAsync(
-                discussion.SessionId, ctx.RequestAborted, tail: 1);
+                discussion.SessionId, ctx.RequestAborted, tail: 0);
             if (snapshot is null)
                 return Results.Json(new { error = "RedCompute session unavailable", code = "session_unavailable" }, statusCode: 503);
 
@@ -2860,7 +2622,7 @@ public static class DiscussionEndpoints
                 : Results.Content(rewritten, "application/json");
         }
 
-        var upstreamError = ReadErrorCode(result.Content);
+        var upstreamError = RedComputeClient.ReadErrorCode(result.Content);
         // A 404 that names the session is a real refusal. Any other 404 is a RedCompute that does
         // not serve the route yet; an empty panel would pass that off as "nothing was shared".
         if (result.StatusCode == 404 && upstreamError != "not_found")
@@ -2902,22 +2664,6 @@ public static class DiscussionEndpoints
                 $"/api/apps/nova/discussions/{Uri.EscapeDataString(discussionId)}/messages/{match.Groups["record"].Value}/output{match.Groups["rest"].Value}";
         }
         return root.ToJsonString();
-    }
-
-    private static string? ReadErrorCode(string content)
-    {
-        try
-        {
-            using var document = JsonDocument.Parse(content);
-            return document.RootElement.TryGetProperty("error", out var error)
-                && error.ValueKind == JsonValueKind.String
-                    ? error.GetString()
-                    : null;
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
     }
 
     private static async Task<OverlayPageRead> ReadOverlayPageAsync(
@@ -3070,8 +2816,12 @@ public static class DiscussionEndpoints
                 ToolInput = message.ToolInput,
                 ToolResult = message.ToolResult,
                 PayloadRef = message.PayloadRef,
+                ToolInputRef = message.ToolInputRef,
+                ToolResultRef = message.ToolResultRef,
+                ToolActivity = message.ToolActivity,
                 Phase = message.Phase,
                 MessageId = message.MessageId,
+                ToolUseId = message.ToolUseId,
                 Epoch = message.Epoch,
                 Sequence = message.Sequence,
                 Timestamp = message.Timestamp,

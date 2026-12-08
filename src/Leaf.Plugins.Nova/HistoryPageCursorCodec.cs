@@ -18,7 +18,8 @@ internal sealed record HistoryPageCursor(
     HistoryPageCursorEdge Edge,
     string? ComputeCursor,
     HistoryPageBoundary? Boundary,
-    long? OverlayAnchorId);
+    long? OverlayAnchorId,
+    string? Projection = null);
 
 internal sealed class HistoryPageCursorException(string code, string message) : Exception(message)
 {
@@ -32,7 +33,8 @@ internal sealed class HistoryPageCursorException(string code, string message) : 
 /// </summary>
 internal static class HistoryPageCursorCodec
 {
-    private const int CurrentVersion = 1;
+    private const int LegacyVersion = 1;
+    private const int ProjectedVersion = 2;
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -42,7 +44,8 @@ internal static class HistoryPageCursorCodec
     {
         var payload = new CursorPayload
         {
-            Version = CurrentVersion,
+            Version = cursor.Projection is null ? LegacyVersion : ProjectedVersion,
+            Projection = cursor.Projection,
             DiscussionId = cursor.DiscussionId,
             SessionId = cursor.SessionId,
             Epoch = cursor.Epoch,
@@ -61,7 +64,8 @@ internal static class HistoryPageCursorCodec
         string expectedDiscussionId,
         string? expectedSessionId,
         string? expectedEpoch,
-        HistoryPageCursorEdge expectedEdge)
+        HistoryPageCursorEdge expectedEdge,
+        string? expectedProjection = null)
     {
         if (string.IsNullOrWhiteSpace(encoded) || encoded.Length > 4096)
             throw Invalid();
@@ -84,7 +88,9 @@ internal static class HistoryPageCursorCodec
         }
 
         var expectedEdgeValue = expectedEdge == HistoryPageCursorEdge.Oldest ? "oldest" : "newest";
-        if (payload.Version != CurrentVersion
+        if (payload.Version is not (LegacyVersion or ProjectedVersion)
+            || (payload.Version == LegacyVersion && payload.Projection is not null)
+            || (payload.Version == ProjectedVersion && string.IsNullOrWhiteSpace(payload.Projection))
             || string.IsNullOrWhiteSpace(payload.DiscussionId)
             || !string.Equals(payload.Edge, expectedEdgeValue, StringComparison.Ordinal))
             throw Invalid();
@@ -95,11 +101,11 @@ internal static class HistoryPageCursorCodec
                 "history_cursor_mismatch",
                 "The history cursor belongs to another discussion or session");
 
-        if (expectedEpoch is not null
-            && !string.Equals(payload.Epoch, expectedEpoch, StringComparison.Ordinal))
+        if (!string.Equals(payload.Projection, expectedProjection, StringComparison.Ordinal)
+            || (expectedEpoch is not null && !string.Equals(payload.Epoch, expectedEpoch, StringComparison.Ordinal)))
             throw new HistoryPageCursorException(
                 "history_cursor_stale",
-                "The history cursor belongs to an earlier transcript epoch");
+                "The history cursor belongs to an earlier transcript view");
 
         HistoryPageBoundary? boundary = null;
         if (payload.BoundaryTimestamp is not null || payload.BoundaryId.HasValue)
@@ -118,7 +124,8 @@ internal static class HistoryPageCursorCodec
             expectedEdge,
             payload.ComputeCursor,
             boundary,
-            payload.OverlayAnchorId);
+            payload.OverlayAnchorId,
+            payload.Projection);
     }
 
     private static HistoryPageCursorException Invalid() => new(
@@ -128,6 +135,8 @@ internal static class HistoryPageCursorCodec
     private sealed class CursorPayload
     {
         public int Version { get; set; }
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public string? Projection { get; set; }
         public string? DiscussionId { get; set; }
         public string? SessionId { get; set; }
         public string? Epoch { get; set; }

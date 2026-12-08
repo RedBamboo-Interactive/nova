@@ -66,7 +66,7 @@ export function useSessionStats(sessionId: string | null | undefined, isStreamin
 
     const fetchStats = async () => {
       try {
-        const data = await api.get<{ session: RedComputeSession }>(`/ai-session/sessions/${sessionId}?tail=1`)
+        const data = await api.get<{ session: RedComputeSession }>(`/ai-session/sessions/${sessionId}?tail=0`)
         if (!cancelled && data.session) {
           dataSessionRef.current = sessionId
           setSessionData(data.session)

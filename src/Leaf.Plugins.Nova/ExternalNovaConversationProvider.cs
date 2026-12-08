@@ -712,10 +712,10 @@ public sealed class ExternalAgentConversationProvider(
     {
         Validate(handle);
         Remember(handle);
-        // Session detail remains the owner of input-queue quiescence. Its one-record
-        // compatibility tail is sufficient here; transcript content comes only from
+        // Session detail remains the owner of input-queue quiescence. The info-only
+        // read is sufficient here; transcript content comes only from
         // the canonical keyset page contract below.
-        var (sessionStatus, session) = await redCompute.ReadSessionAsync(handle.SessionId, tail: 1, ct);
+        var (sessionStatus, session) = await redCompute.ReadSessionAsync(handle.SessionId, tail: 0, ct);
         using var document = session ?? throw Unavailable("RedCompute transcript is unavailable", sessionStatus);
         var isQuiescent = IsQuiescent(document.RootElement);
 

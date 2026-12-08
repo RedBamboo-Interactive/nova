@@ -353,6 +353,32 @@ public sealed class DiscussionRollbackTests
     }
 
     [Fact]
+    public async Task Explicit_Markdown_export_keeps_older_text_and_final_reply_on_a_legacy_service()
+    {
+        var fixture = new Fixture();
+        var oldest = User("first-user", "Opening question outside the newest 1000 records.", T0);
+        var final = new SessionMessage
+        {
+            Role = "assistant", EventType = "text", Phase = "final_answer", MessageUid = "last-turn",
+            Content = "The synthetic final reply.", Timestamp = T0.AddSeconds(1002).UtcDateTime,
+        };
+        fixture.Compute.Transcript = [oldest,
+            .. Enumerable.Range(1, 1000).Select(i => User($"user-{i}", $"Visible message {i}.", T0.AddSeconds(i))),
+            final];
+        fixture.Compute.LegacySnapshotOnly = true;
+
+        var export = await new ConversationExporter(fixture.Client, fixture.Discussions)
+            .ExportSingleAsync((await fixture.Store.GetAsync(fixture.Id))!);
+
+        Assert.Equal($"/ai-session/sessions/{Fixture.Session}", Assert.Single(fixture.Compute.ReadUrls));
+        Assert.Contains("Opening question outside the newest 1000 records.", export);
+        Assert.Contains("Visible message 1.", export);
+        Assert.Contains("Visible message 1000.", export);
+        Assert.EndsWith("The synthetic final reply." + Environment.NewLine + Environment.NewLine, export);
+        Assert.Equal(1, export.Split("The synthetic final reply.", StringSplitOptions.None).Length - 1);
+    }
+
+    [Fact]
     public void A_record_is_removed_by_its_uid_or_by_falling_inside_the_window()
     {
         DiscussionMessage At(DateTimeOffset when, string? uid = null) => new(1, Guid.Empty, "user", "x",
@@ -551,6 +577,8 @@ public sealed class DiscussionRollbackTests
         public List<ComputeProvenance?> RollbackProvenance { get; } = [];
         public List<string> RollbackBodies { get; } = [];
         public bool Throw { get; set; }
+        public bool LegacySnapshotOnly { get; set; }
+        public List<string> ReadUrls { get; } = [];
         /// <summary>What a session read returns after the rollback; null when it cannot be read.</summary>
         public List<SessionMessage>? Transcript { get; set; } = [];
 
@@ -565,6 +593,9 @@ public sealed class DiscussionRollbackTests
                 RollbackBodies.Add(await request.Content!.ReadAsStringAsync(ct));
                 return Json(RollbackStatus, RollbackAnswer);
             }
+            ReadUrls.Add(url);
+            if (LegacySnapshotOnly && url != $"/ai-session/sessions/{Session()}")
+                return Json(HttpStatusCode.NotFound, "{}");
             if (Transcript is null) return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
             return Json(HttpStatusCode.OK, JsonSerializer.Serialize(new
             {
@@ -575,6 +606,7 @@ public sealed class DiscussionRollbackTests
                     eventType = message.EventType,
                     content = message.Content,
                     messageUid = message.MessageUid,
+                    phase = message.Phase,
                     timestamp = message.Timestamp,
                 }),
             }));

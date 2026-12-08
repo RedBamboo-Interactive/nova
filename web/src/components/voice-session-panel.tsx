@@ -3,6 +3,7 @@ import {
   ChatPanel,
   type MessageBlock,
   type ParsedEvent,
+  type ToolDetailProps,
   type TranscriptPayloadLoader,
   type TranscriptPayloadRef,
 } from "@redbamboo/chat"
@@ -16,7 +17,7 @@ import { projectVoiceCaption, type VoiceCaptionSpeaker } from "./voice-session-m
 import { VoiceCallSettings, useVoiceCallSettings } from "./voice-call-settings"
 import type { VoiceCallSelection } from "../lib/voice-call-options"
 
-interface Props {
+interface Props extends ToolDetailProps {
   agentName: string
   avatarUrl?: string | null
   phase: VoiceSessionPhase
@@ -82,7 +83,8 @@ function useRecentActivity(value: string) {
 export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedAt, error,
   delegating, userCaption, assistantCaption, captionSpeaker, messages, isStreaming, resolveImageSrc,
   resolveFileLink, resolveEventLink, loadTranscriptPayload, getTranscriptPayloadMediaUrl, getTranscriptPayloadDownloadUrl,
-  returnFocusRef, discussionId, activeSelection, onApplyVoice, onStart, onMute, onEnd }: Props) {
+  returnFocusRef, discussionId, activeSelection, onApplyVoice, onStart, onMute, onEnd,
+  loadToolField, getToolFieldDownloadUrl, toolDetailScopeKey }: Props) {
   const settings = useVoiceCallSettings(discussionId ?? null)
   const [now, setNow] = useState(Date.now())
   const [fullscreen, setFullscreen] = useState(false)
@@ -263,6 +265,9 @@ export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedA
                     resolveFileLink={resolveFileLink}
                     resolveEventLink={resolveEventLink}
                     loadTranscriptPayload={loadTranscriptPayload}
+                    loadToolField={loadToolField}
+                    getToolFieldDownloadUrl={getToolFieldDownloadUrl}
+                    toolDetailScopeKey={toolDetailScopeKey}
                     getTranscriptPayloadMediaUrl={getTranscriptPayloadMediaUrl}
                     getTranscriptPayloadDownloadUrl={getTranscriptPayloadDownloadUrl}
                     assistantAvatar={avatarUrl ?? undefined}

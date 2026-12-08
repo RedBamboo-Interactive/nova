@@ -17,8 +17,16 @@ public sealed class SessionMessage
     public string? ToolInput { get; set; }
     public string? ToolResult { get; set; }
     public JsonElement? PayloadRef { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public JsonElement? ToolInputRef { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public JsonElement? ToolResultRef { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public JsonElement? ToolActivity { get; set; }
     public string? Phase { get; set; }
     public string? MessageId { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? ToolUseId { get; set; }
     public string? Epoch { get; set; }
     public long? Sequence { get; set; }
     public DateTime Timestamp { get; set; }
@@ -93,6 +101,7 @@ public sealed class SessionPageAuthenticationTarget
 /// <summary>Authoritative keyset facts returned by RedCompute.</summary>
 public sealed class SessionTranscriptPageMetadata
 {
+    public string? Projection { get; set; }
     public string Epoch { get; set; } = "";
     public string Direction { get; set; } = "newest";
     public string? OldestCursor { get; set; }
@@ -135,6 +144,8 @@ public sealed record SessionTranscriptPageResult(
 public sealed class RedComputeClient(IComputeGateway gateway)
 {
     public const string BaseUrl = "http://127.0.0.1:18800";
+    internal const string CompactProjection = "compact-v1";
+    internal const int CompactPageByteLimit = 16 * 1024 * 1024;
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -1097,7 +1108,7 @@ public sealed class RedComputeClient(IComputeGateway gateway)
         int limit,
         string? before = null,
         string? after = null,
-        CancellationToken ct = default, ComputeProvenance? provenance = null)
+        CancellationToken ct = default, ComputeProvenance? provenance = null, bool compact = false)
     {
         if (!string.IsNullOrWhiteSpace(before) && !string.IsNullOrWhiteSpace(after))
             throw new ArgumentException("before and after are mutually exclusive");
@@ -1108,9 +1119,24 @@ public sealed class RedComputeClient(IComputeGateway gateway)
         if (!string.IsNullOrWhiteSpace(after))
             query.Add($"after={Uri.EscapeDataString(after)}");
 
-        var url = $"/ai-session/sessions/{Uri.EscapeDataString(sessionId)}/transcript-page?{string.Join("&", query)}";
+        var route = compact ? "transcript-page/compact" : "transcript-page";
+        var url = $"/ai-session/sessions/{Uri.EscapeDataString(sessionId)}/{route}?{string.Join("&", query)}";
+        using var timeout = compact ? CancellationTokenSource.CreateLinkedTokenSource(ct) : null;
+        timeout?.CancelAfter(TimeSpan.FromSeconds(35));
+        ct = timeout?.Token ?? ct;
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
         using var response = await gateway.SendAsync(request, provenance, ct);
+        if (compact)
+        {
+            try
+            {
+                await response.Content.LoadIntoBufferAsync(CompactPageByteLimit, ct);
+            }
+            catch (HttpRequestException ex) when (ex.HttpRequestError == HttpRequestError.ConfigurationLimitExceeded)
+            {
+                return new(502, null, "{\"error\":\"invalid_transcript_page\"}", "application/json");
+            }
+        }
         var content = await response.Content.ReadAsStringAsync(ct);
         var contentType = response.Content.Headers.ContentType?.ToString() ?? "application/json";
 
@@ -1138,6 +1164,33 @@ public sealed class RedComputeClient(IComputeGateway gateway)
         }
 
         return new SessionTranscriptPageResult((int)response.StatusCode, page, content, contentType);
+    }
+
+    internal static string? ReadErrorCode(string content)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(content);
+            return document.RootElement.ValueKind == JsonValueKind.Object
+                && document.RootElement.TryGetProperty("error", out var error)
+                && error.ValueKind == JsonValueKind.String
+                    ? error.GetString() : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    internal async Task<HttpResponseMessage> OpenToolFieldAsync(
+        string sessionId, long recordId, string field, string epoch, string? range, bool download, CancellationToken ct)
+    {
+        var path = $"/ai-session/sessions/{Uri.EscapeDataString(sessionId)}/messages/{recordId}/{field}?epoch={Uri.EscapeDataString(epoch)}"
+            + (download ? "&download=true" : "");
+        using var request = new HttpRequestMessage(HttpMethod.Get, path);
+        if (range is not null)
+            request.Headers.Range = System.Net.Http.Headers.RangeHeaderValue.Parse(range);
+        return await gateway.SendAsync(request, provenance: null, ct);
     }
 
     /// <summary>One page of the job list over <c>[since, until)</c>, with the caller's derived identity.</summary>
@@ -1280,11 +1333,17 @@ public sealed class RedComputeClient(IComputeGateway gateway)
             && payloadRef.ValueKind == JsonValueKind.Object
                 ? payloadRef.Clone()
                 : null,
+        ToolInputRef = ReadObject(el, "toolInputRef"),
+        ToolResultRef = ReadObject(el, "toolResultRef"),
+        ToolActivity = ReadObject(el, "toolActivity"),
         Phase = el.TryGetProperty("phase", out var phase) && phase.ValueKind == JsonValueKind.String
             ? phase.GetString()
             : null,
         MessageId = el.TryGetProperty("messageId", out var messageId) && messageId.ValueKind == JsonValueKind.String
             ? messageId.GetString()
+            : null,
+        ToolUseId = el.TryGetProperty("toolUseId", out var toolUseId) && toolUseId.ValueKind == JsonValueKind.String
+            ? toolUseId.GetString()
             : null,
         Epoch = el.TryGetProperty("epoch", out var epoch) && epoch.ValueKind == JsonValueKind.String
             ? epoch.GetString()
@@ -1306,6 +1365,11 @@ public sealed class RedComputeClient(IComputeGateway gateway)
                 ? attachmentsJson.GetString()
                 : null,
     };
+
+    private static JsonElement? ReadObject(JsonElement parent, string propertyName)
+        => parent.TryGetProperty(propertyName, out var value) && value.ValueKind == JsonValueKind.Object
+            ? value.Clone()
+            : null;
 
     private static string? ReadStringOrJson(JsonElement parent, string propertyName)
     {

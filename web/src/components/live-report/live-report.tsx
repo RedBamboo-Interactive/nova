@@ -104,7 +104,7 @@ function factChips(entry: JournalEntry | undefined): JournalChipLink[] {
 // open list no longer carries. Each is read once by id, under the person's own access.
 
 const lookupDiscussion = createDiscussionLookup(async (id) =>
-  (await api.get<{ discussion: DiscussionInfo }>(`/api/apps/nova/discussions/${encodeURIComponent(id)}?tail=1`)).discussion)
+  (await api.get<{ discussion: DiscussionInfo }>(`/api/apps/nova/discussions/${encodeURIComponent(id)}?tail=0`)).discussion)
 
 function useUnlistedDiscussions(ids: readonly string[], listed: ReadonlyMap<string, DiscussionInfo>): ReadonlyMap<string, DiscussionInfo> {
   const missing = unlistedIds(ids, id => listed.has(id)).join(" ")

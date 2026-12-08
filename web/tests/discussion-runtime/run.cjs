@@ -1,19 +1,135 @@
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path')
+const { EventEmitter, once } = require('node:events')
 const { pathToFileURL } = require('node:url')
-const shared = path.resolve(__dirname, '../../../../redbamboo-packages')
+const shared = process.env.NOVA_REDBAMBOO_PACKAGES || path.resolve(__dirname, '../../../../redbamboo-packages')
 const { chromium } = require(require.resolve('playwright', { paths: [path.join(shared, 'packages/testing')] }))
+
+const fieldPath = /^\/api\/apps\/nova\/discussions\/live\/messages\/(\d+)\/(arguments|result)$/
+
+function fieldFixture() {
+  const state = { reads: [], holdResult: false, events: new EventEmitter() }
+  const middleware = (request, response, next) => {
+    const url = new URL(request.url, 'http://fixture.invalid')
+    const field = fieldPath.exec(url.pathname)
+    if (!field) return next()
+    const range = request.headers.range
+    const epoch = url.searchParams.get('epoch')
+    const download = url.searchParams.get('download') === 'true'
+    state.reads.push({ record: Number(field[1]), field: field[2], range, epoch, download })
+    state.events.emit(field[2])
+    if (field[2] === 'result' && state.holdResult) return
+    const body = Buffer.from(field[2] === 'arguments' ? 'x'.repeat(40 * 1024) : 'done!\n')
+    response.setHeader('Content-Type', 'text/plain; charset=utf-8')
+    if (download) {
+      response.setHeader('Content-Disposition', 'attachment; filename="args.txt"')
+      return response.end(body)
+    }
+    const [start, last] = range.match(/^bytes=(\d+)-(\d+)$/).slice(1).map(Number)
+    const end = Math.min(last + 1, body.length)
+    response.writeHead(206, { 'Content-Range': `bytes ${start}-${end - 1}/${body.length}` })
+    response.end(body.subarray(start, end))
+  }
+  return { state, plugin: { name: 'nova-field-fixture', configureServer(server) { server.middlewares.use(middleware) } } }
+}
+
+async function verifyCompact(browser, base, fields, results) {
+  const context = await browser.newContext()
+  const page = await context.newPage()
+  const origin = new URL(base).origin
+  const { reads } = fields
+  const errors = []
+  page.on('pageerror', error => errors.push(error.message))
+  await page.route('**/*', async route => {
+    const url = new URL(route.request().url())
+    if (url.origin !== origin) return route.abort()
+    if (!url.pathname.startsWith('/api/') || fieldPath.test(url.pathname)) return route.continue()
+    errors.push(`Unexpected API request ${url.pathname}`)
+    return route.abort()
+  })
+
+  try {
+    for (const width of [1440, 390]) {
+      reads.length = 0
+      await page.setViewportSize({ width, height: 844 })
+      await page.goto(base + '?compact')
+      await page.getByRole('button', { name: 'Open LIVE' }).click()
+      const retry = page.getByRole('button', { name: 'Retry history' })
+      await page.getByText('Fixture page too large').waitFor()
+      await page.evaluate(() => { runtimeTest.initialFailure = false; runtimeTest.projection = 'future-profile' })
+      await retry.click()
+      await page.getByText(/Compact discussion history is unavailable/).waitFor()
+      await page.evaluate(() => { runtimeTest.projection = 'compact-v1' })
+      await retry.click()
+
+      const final = page.getByText('Final reply exactly once.', { exact: true })
+      const marker = page.getByRole('button', { name: 'Write', exact: true })
+      await final.waitFor({ timeout: 8_000 })
+      assert.equal(await final.count(), 1)
+      assert.equal(await marker.count(), 205)
+      await marker.last().scrollIntoViewIfNeeded()
+      await marker.first().hover()
+      await marker.first().focus()
+      assert.deepEqual(reads, [])
+      await page.keyboard.press('Enter')
+      const dialog = page.getByRole('dialog')
+      const preview = dialog.locator('[data-slot="tool-field-preview"]')
+      await preview.waitFor()
+      assert.equal(Buffer.byteLength(await preview.textContent()), 32 * 1024)
+      assert.deepEqual(reads, [{ record: 1, field: 'arguments', range: 'bytes=0-32767', epoch: 'fixture/epoch+1', download: false }])
+
+      const download = page.waitForEvent('download')
+      await dialog.getByRole('link', { name: 'Download arguments' }).click()
+      assert.equal((await download).suggestedFilename(), 'args.txt')
+      assert.equal(reads.at(-1).range, undefined)
+      assert.equal(reads.at(-1).download, true)
+
+      fields.holdResult = true
+      const resultRequest = once(fields.events, 'result', { signal: AbortSignal.timeout(10_000) })
+      await dialog.getByRole('button', { name: 'Result', exact: true }).click()
+      await resultRequest
+      assert.equal(reads.at(-1).record, 2)
+      assert.equal(reads.at(-1).range, 'bytes=0-5')
+      const cancelled = page.waitForEvent('requestfailed', { predicate: request => request.url().includes('/messages/2/result?') })
+      await page.evaluate(() => {
+        runtimeTest.epoch = 'fixture/epoch+2'
+        runtimeTest.runtime.handleWsEvent({ type: 'discussion.rolled_back', data: { discussionId: 'live' } })
+      })
+      await cancelled
+      await dialog.waitFor({ state: 'hidden' })
+      await page.waitForFunction(() => runtimeTest.runtime.activeToolDetailView?.epoch === 'fixture/epoch+2')
+      fields.holdResult = false
+      await marker.first().click()
+      await preview.waitFor()
+      assert.equal(reads.at(-1).epoch, 'fixture/epoch+2')
+      await page.keyboard.press('Escape')
+      const paths = await page.evaluate(() => runtimeTest.historyPaths)
+      assert.ok(paths.length >= 4 && paths.every(path => path.includes('/history-page/compact?')))
+      results.push({ scenario: 'compact-205-write-pairs', width, pageRequests: paths.length, fieldRequests: reads.length, passed: true })
+    }
+    assert.deepEqual(errors, [])
+  } catch (error) {
+    console.error({ errors, history: await page.evaluate(() => ({ paths: runtimeTest.historyPaths,
+      failure: runtimeTest.runtime.historyLoadFailure, blocks: runtimeTest.runtime.activeMessages.length })),
+    visible: (await page.locator('body').innerText()).slice(-800), reads })
+    throw error
+  } finally { await context.close() }
+}
+
 async function main() {
   const scratch = process.env.REDLEAF_SCRATCH_DIR
   if (!scratch) throw new Error('REDLEAF_SCRATCH_DIR required')
   const nova = path.resolve(__dirname, '../..')
   const { createServer } = await import(pathToFileURL(require.resolve('vite', { paths: [nova] })))
-  const server = await createServer({ configFile: false, root: __dirname, cacheDir: path.join(scratch, 'runtime-vite-cache'),
+  const tailwind = (await import(pathToFileURL(require.resolve('@tailwindcss/vite', { paths: [nova] })))).default
+  const fields = fieldFixture()
+  const server = await createServer({ configFile: false, root: __dirname, plugins: [tailwind(), fields.plugin], cacheDir: path.join(scratch, 'runtime-vite-cache'),
     resolve: { alias: { react: path.join(nova, 'node_modules/react'), 'react-dom': path.join(nova, 'node_modules/react-dom') } },
     server: { host: '127.0.0.1', port: 0, fs: { allow: [path.resolve(nova, '..'), shared, scratch] } } })
   let browser; const results = []
   try {
     await server.listen(); browser = await chromium.launch({ headless: true })
-    for (const legacy of [false, true]) {
+    await verifyCompact(browser, server.resolvedUrls.local[0], fields.state, results)
+    for (const legacy of process.argv.includes('--compact') ? [] : [false, true]) {
       const page = await browser.newPage(); const errors = [], consoleErrors = []
       page.on('pageerror', e => errors.push(e.message))
       page.on('console', e => { if (e.type() === 'error') consoleErrors.push(e.text()) })

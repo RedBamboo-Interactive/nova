@@ -39,17 +39,51 @@ public sealed class ConversationUnread(
             return await store.ReconcileConversationAsync(discussion.EntityId, null, ct)
                 ?? discussion;
 
-        var snapshot = await redCompute.GetSessionAsync(discussion.SessionId, ct);
-        if (snapshot is null || snapshot.Status != "Idle")
+        SessionTranscriptPageResult compact;
+        try
+        {
+            compact = await redCompute.GetTranscriptPageAsync(discussion.SessionId, 500, ct: ct, compact: true);
+        }
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+            return discussion;
+        }
+        if (compact.Value is { Session.Status: "Idle", Page.Projection: RedComputeClient.CompactProjection, Page.BoundaryComplete: true } page)
+            return await ReconcileSettledPageAsync(discussion, page, ct);
+
+        // Only route absence identifies a legacy service. A compact failure leaves
+        // the current revision for a later settlement or successful page to update.
+        if (compact.StatusCode is not (404 or 405) || RedComputeClient.ReadErrorCode(compact.Content) is not null)
             return discussion;
 
+        var snapshot = await redCompute.GetSessionAsync(discussion.SessionId, ct);
+        return snapshot?.Status == "Idle"
+            ? await ReconcileSnapshotAsync(discussion, snapshot, complete: true, ct)
+            : discussion;
+    }
+
+    internal Task<DiscussionRead> ReconcileSettledPageAsync(
+        DiscussionRead discussion, SessionTranscriptPage page, CancellationToken ct)
+    {
+        if (discussion.Type == HeartbeatService.DiscussionType)
+            return Task.FromResult(discussion);
+
+        return ReconcileSnapshotAsync(discussion,
+            new(page.Session.Status, page.Session.StopReason, page.Session.Title, page.Messages),
+            complete: page.Page.Direction == "newest" && !page.Page.HasEarlier, ct);
+    }
+
+    private async Task<DiscussionRead> ReconcileSnapshotAsync(
+        DiscussionRead discussion, SessionSnapshot snapshot, bool complete, CancellationToken ct)
+    {
         // The same settled snapshot tells an open Natural Voice session what Nova said on
         // her own. Delivery never delays or fails this reconciliation.
         if (voiceForwarder is not null)
-            _ = voiceForwarder.OnSettledAsync(discussion.Id, discussion.SessionId, snapshot, CancellationToken.None);
+            _ = voiceForwarder.OnSettledAsync(discussion.Id, discussion.SessionId!, snapshot, CancellationToken.None);
 
         var records = await discussions.GetMessagesAsync(discussion.EntityId, ct: ct);
         var latestUid = FindLatestAssistantUid(snapshot.Messages, DirectMessageUids(records));
+        if (latestUid is null && !complete) return discussion;
         return await store.ReconcileConversationAsync(discussion.EntityId, latestUid, ct)
             ?? discussion;
     }

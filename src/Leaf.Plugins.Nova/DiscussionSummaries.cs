@@ -871,7 +871,7 @@ public sealed class DiscussionSummaries(
 
     private async Task<SettledTurn?> ReadTurnAsync(DiscussionRead d, ComputeProvenance provenance, CancellationToken ct)
     {
-        using var result = await compute.GetSessionRawAsync(d.SessionId!, ct, tail: 1, provenance: provenance);
+        using var result = await compute.GetSessionRawAsync(d.SessionId!, ct, tail: 0, provenance: provenance);
         return ParseTurn(result?.RootElement, d);
     }
 

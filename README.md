@@ -23,6 +23,21 @@ plugin tree is involved. `rebuild.ps1` builds registered plugin backends and fro
 packages before staging the suite. To build Nova standalone, pass
 `-p:LeafSdkProject=<path-to-Leaf.Sdk.csproj>`.
 
+## Compact discussion history rollout
+
+Stage the compact RedLeaf and Compute readers together with Nova's compact
+history and field proxies. The Nova browser opts into `compact-v1` when the
+Nova and Compute catalogs both advertise their compact page, arguments, and
+result GET routes. It keeps the chosen profile through pagination and retries.
+A stale cursor reloads the newest page in that profile. A missing route after
+selection surfaces a compatibility error. Size and service failures retain
+their own status. Explicit Markdown export and Share use the full authorized
+transcript contract.
+
+Coordinate compact live publication with the Chat, Nova, and Code bundle
+rollout. Verify the Compute artifact scan and the shell's authenticated
+discovery on the staged revision set before activation.
+
 ## Optional project grouping
 
 The discussion-list ellipsis offers **Group by project**, off by default and saved

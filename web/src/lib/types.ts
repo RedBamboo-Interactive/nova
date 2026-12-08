@@ -176,7 +176,7 @@ export interface DiscussionHistorySession extends RecoverySession {
 }
 
 /** The canonical transcript page metadata; Nova's outer cursors cover transcript + overlays. */
-export type DiscussionHistoryPageMetadata = import("@redbamboo/chat").TranscriptPageMetadata
+export type DiscussionHistoryPageMetadata = import("@redbamboo/chat").TranscriptPageMetadata & { projection?: string }
 
 /** Additive V2 history contract. The outer cursors cover transcript + overlays. */
 export interface DiscussionHistoryPageResponse {
@@ -203,7 +203,11 @@ export interface ClaudeStreamEvent {
   toolInput?: unknown
   toolResult?: string | null
   payloadRef?: import("@redbamboo/chat").TranscriptPayloadRef | null
+  toolInputRef?: import("@redbamboo/chat").ToolFieldRef | null
+  toolResultRef?: import("@redbamboo/chat").ToolFieldRef | null
+  toolActivity?: import("@redbamboo/chat").ToolActivity | null
   messageId?: string | null
+  toolUseId?: string | null
   messageUid?: string | null
   phase?: import("@redbamboo/chat").MessagePhase | null
   /**

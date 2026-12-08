@@ -2021,7 +2021,7 @@ public sealed partial class ExternalAgentConversationProviderTests
         {
             var path = request.RequestUri?.OriginalString ?? "";
             Paths.Add(path);
-            if (path.Contains("?tail=1", StringComparison.Ordinal))
+            if (path.Contains("?tail=0", StringComparison.Ordinal))
                 return Task.FromResult(Response(
                     """{"session":{"status":"Idle"},"messages":[],"inputQueue":{"depth":0}}"""));
 

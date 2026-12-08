@@ -24,6 +24,8 @@ import { applySendRefusedAsStopped, stopReasonOf, applySessionStatus, applySettl
 import { resolveRotatedDiscussionSelection } from "../lib/discussion-rotation"
 import { applyConversationMessageArrival, applyDiscussionMessageArrival } from "../lib/discussion-unread"
 import { HistoryLifecycleTombstones, historyRevalidationDirection, invalidateHistoryGeneration, isCurrentHistoryGeneration, shouldAccumulatePushedHistoryOverlay, shouldCatchUpHistory } from "../lib/discussion-history-page"
+import { COMPACT_HISTORY, createDiscussionHistoryReader } from "../lib/discussion-history-reader"
+import { projectToolActivity } from "../lib/discussion-tool-activity"
 import {
   clearHistoryLoadFailure,
   describeHistoryLoadFailure,
@@ -99,6 +101,13 @@ const SETTLED_TRANSCRIPT_RELOAD_DELAY_MS = 750
 const ARCHIVE_UNDO_WINDOW_MS = 5_000
 
 type HistoryMode = "v2" | "legacy"
+
+function omitToolDetailView<T>(views: Record<string, T>, id: string) {
+  if (!views[id]) return views
+  const next = { ...views }
+  delete next[id]
+  return next
+}
 
 /** Nova's envelope around the canonical transcript page, whose shape the shared contract checks. */
 function isHistoryPageResponse(value: unknown): value is DiscussionHistoryPageResponse {
@@ -332,6 +341,8 @@ export function useDiscussions(eventResolver?: EventResolver) {
   const loadingEarlierRef = useRef(new Set<string>())
   const [hasEarlierMessages, setHasEarlierMessages] = useState<Record<string, boolean>>({})
   const [historyLoadFailures, setHistoryLoadFailures] = useState<DiscussionHistoryFailureState>({})
+  const [toolDetailViews, setToolDetailViews] = useState<Record<string, { sessionId: string; epoch: string }>>({})
+  const historyReader = useMemo(() => createDiscussionHistoryReader(path => api.get(path), isHistoryPageResponse), [])
   const loadedRef = useRef<Set<string>>(new Set())
   // Exists only for old servers that do not expose history-page. V2 never
   // derives pagination state from an accumulating tail count.
@@ -746,6 +757,7 @@ export function useDiscussions(eventResolver?: EventResolver) {
     if (forgetCapability) historyModesRef.current.delete(id)
     setHasEarlierMessages((prev) => ({ ...prev, [id]: false }))
     setHistoryLoadFailures((prev) => clearHistoryLoadFailure(prev, id))
+    setToolDetailViews(prev => omitToolDetailView(prev, id))
   }, [])
 
   const retireHistoryPaging = useCallback((id: string) => {
@@ -764,6 +776,7 @@ export function useDiscussions(eventResolver?: EventResolver) {
     delete legacyHistoryTailRef.current[id]
     loadedRef.current.delete(id)
     setHistoryLoadFailures((prev) => clearHistoryLoadFailure(prev, id))
+    setToolDetailViews(prev => omitToolDetailView(prev, id))
   }, [recordRecovery])
 
   const commitHistoryPage = useCallback((
@@ -846,6 +859,13 @@ export function useDiscussions(eventResolver?: EventResolver) {
     )
     historyMessageContextsRef.current.set(id, messageContexts)
     historySessionIdsRef.current.set(id, responseSessionId)
+    const detailEpoch = data.page.projection === COMPACT_HISTORY ? result.epoch : null
+    setToolDetailViews(prev => {
+      if (!responseSessionId || !detailEpoch) return omitToolDetailView(prev, id)
+      const current = prev[id]
+      return current?.sessionId === responseSessionId && current.epoch === detailEpoch
+        ? prev : { ...prev, [id]: { sessionId: responseSessionId, epoch: detailEpoch } }
+    })
     historyHardResetRef.current.delete(id)
     historyModesRef.current.set(id, "v2")
     setHasEarlierMessages((prev) =>
@@ -968,17 +988,17 @@ export function useDiscussions(eventResolver?: EventResolver) {
         id,
         "initial",
         failure,
-        durableWindowLoaded,
+        durableWindowLoaded && failure.code !== "history_compact_unavailable",
       ))
     }
     try {
       if (historyModesRef.current.get(id) !== "legacy") {
         const pager = durableTranscriptPager(id)
         pager.startNewestPage(generation)
+        let profile: Awaited<ReturnType<typeof historyReader.profile>> | undefined
         try {
-          const data = await api.get<unknown>(
-            `/api/apps/nova/discussions/${encodeURIComponent(id)}/history-page?limit=${HISTORY_PAGE_LIMIT}`,
-          )
+          profile = await historyReader.profile()
+          const data = await historyReader.read(profile, id, HISTORY_PAGE_LIMIT, "newest")
           if (!isHistoryPageResponse(data)) {
             // A 200 response without the V2 envelope is a capability mismatch,
             // not a partially valid page. Fall back as one complete legacy path.
@@ -998,7 +1018,7 @@ export function useDiscussions(eventResolver?: EventResolver) {
             return
           }
         } catch (error) {
-          if (error instanceof ApiError && error.status === 404) {
+          if (profile === "standard" && error instanceof ApiError && error.status === 404) {
             historyModesRef.current.set(id, "legacy")
             historyOverlaysRef.current.delete(id)
             historyMessageContextsRef.current.delete(id)
@@ -1144,7 +1164,7 @@ export function useDiscussions(eventResolver?: EventResolver) {
     } finally {
       if (isCurrentLoad()) setLoadingDiscussionId((cur) => cur === id ? null : cur)
     }
-  }, [commitHistoryPage, durableTranscriptPager, eventResolver, transcriptAccumulator, hydratePendingQuestions, readPendingQuestions])
+  }, [commitHistoryPage, durableTranscriptPager, eventResolver, historyReader, transcriptAccumulator, hydratePendingQuestions, readPendingQuestions])
 
   const loadMessages = useCallback((
     id: string,
@@ -1185,9 +1205,7 @@ export function useDiscussions(eventResolver?: EventResolver) {
         if (!expectedCursor) return
         transcriptAccumulator(id).startSnapshot(requestId)
         try {
-          const data = await api.get<unknown>(
-            `/api/apps/nova/discussions/${encodeURIComponent(id)}/history-page?limit=${HISTORY_PAGE_LIMIT}&after=${encodeURIComponent(expectedCursor)}`,
-          )
+          const data = await historyReader.read(await historyReader.profile(), id, HISTORY_PAGE_LIMIT, "after", expectedCursor)
           if (!isHistoryPageResponse(data)) {
             loadedRef.current.delete(id)
             return
@@ -1225,12 +1243,16 @@ export function useDiscussions(eventResolver?: EventResolver) {
             resetHistoryPaging(id)
             // Queue a fresh newest page behind this stale anchored request.
             void loadMessages(id, INITIAL_HISTORY_TAIL, true, sessionIdOverride)
+          } else if (historyLifecycleRef.current.canRun(id) && isCurrentHistoryGeneration(loadGenerationRef.current, id, requestId)) {
+            const failure = describeHistoryLoadFailure(error)
+            if (failure.code === "history_compact_unavailable")
+              setHistoryLoadFailures(prev => recordHistoryLoadFailure(prev, id, "initial", failure))
           }
           return
         }
       }
     }, true)
-  }, [commitHistoryPage, loadMessages, readPendingQuestions, resetHistoryPaging, transcriptAccumulator])
+  }, [commitHistoryPage, historyReader, loadMessages, readPendingQuestions, resetHistoryPaging, transcriptAccumulator])
 
   const loadEarlierMessages = useCallback(async (id: string) => {
     if (!historyLifecycleRef.current.canRun(id)) return
@@ -1249,9 +1271,7 @@ export function useDiscussions(eventResolver?: EventResolver) {
           if (!expectedCursor || !pager.current().hasEarlier) return
           transcriptAccumulator(id).startSnapshot(requestId)
           try {
-            const data = await api.get<unknown>(
-              `/api/apps/nova/discussions/${encodeURIComponent(id)}/history-page?limit=${HISTORY_PAGE_LIMIT}&before=${encodeURIComponent(expectedCursor)}`,
-            )
+            const data = await historyReader.read(await historyReader.profile(), id, HISTORY_PAGE_LIMIT, "before", expectedCursor)
             if (!isHistoryPageResponse(data)) return
             if (historySessionIdsRef.current.has(id)
               && historySessionIdsRef.current.get(id) !== historyResponseSessionId(data)) {
@@ -1299,7 +1319,7 @@ export function useDiscussions(eventResolver?: EventResolver) {
       loadingEarlierRef.current.delete(id)
       setLoadingEarlierDiscussionId((current) => current === id ? null : current)
     }
-  }, [commitHistoryPage, durableTranscriptPager, hasEarlierMessages, loadMessages, resetHistoryPaging, transcriptAccumulator])
+  }, [commitHistoryPage, durableTranscriptPager, hasEarlierMessages, historyReader, loadMessages, resetHistoryPaging, transcriptAccumulator])
 
   const reloadActiveMessages = useCallback((force?: boolean) => {
     const id = activeIdRef.current
@@ -1335,8 +1355,8 @@ export function useDiscussions(eventResolver?: EventResolver) {
     setActiveDiscussionId(id)
     if (!known) {
       setResolvingDiscussionId(id)
-      void api.get<{ discussion: DiscussionInfo; messages: DiscussionMessage[] }>(
-        `/api/apps/nova/discussions/${encodeURIComponent(id)}?tail=1`,
+      void api.get<{ discussion: DiscussionInfo }>(
+        `/api/apps/nova/discussions/${encodeURIComponent(id)}?tail=0`,
       ).then(data => {
         historyLifecycleRef.current.revive(id)
         if (isClosed(data.discussion.status)) upsertArchivedDiscussion(data.discussion)
@@ -1420,7 +1440,7 @@ export function useDiscussions(eventResolver?: EventResolver) {
    */
   const resumeForSend = useCallback(async (disc: DiscussionInfo) => {
     const live = await api.get<{ session?: { status?: string; stopReason?: string | null } }>(
-      `/ai-session/sessions/${disc.sessionId}?tail=1`,
+      `/ai-session/sessions/${disc.sessionId}?tail=0`,
     ).catch(() => null)
     if (live?.session && !sendNeedsExplicitResume(live.session.status, live.session.stopReason)) return
     const result = await api.post<{ sessionId: string | null; status: DiscussionInfo["status"] }>(
@@ -2189,7 +2209,9 @@ export function useDiscussions(eventResolver?: EventResolver) {
           : evt.toolInput ? JSON.stringify(evt.toolInput) : null,
         toolResult: evt.toolResult ?? null,
         payloadRef: evt.payloadRef ?? null,
+        ...projectToolActivity(evt),
         messageId: evt.messageId ?? null,
+        toolUseId: evt.toolUseId ?? null,
         isPartial: evt.isPartial,
         messageUid: evt.messageUid ?? null,
         phase: evt.phase ?? null,
@@ -2439,6 +2461,7 @@ export function useDiscussions(eventResolver?: EventResolver) {
     activeDiscussion,
     activeDiscussionId,
     activeMessages,
+    activeToolDetailView: activeDiscussionId ? toolDetailViews[activeDiscussionId] : undefined,
     isStreaming,
     supportsSteering,
     supportsRollback,

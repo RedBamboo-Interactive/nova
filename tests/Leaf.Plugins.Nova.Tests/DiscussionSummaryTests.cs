@@ -1068,7 +1068,7 @@ public sealed partial class DiscussionSummaryTests
             Assert.Equal(owner, provenance.OnBehalfOf.Id);
             Assert.Equal("startup", provenance.Origin.Entrypoint.Kind);
             var path = request.RequestUri!.OriginalString;
-            if (path.EndsWith("?tail=1", StringComparison.Ordinal))
+            if (path.EndsWith("?tail=0", StringComparison.Ordinal))
                 return Json(new
                 {
                     session = new

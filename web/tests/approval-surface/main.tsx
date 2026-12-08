@@ -25,6 +25,7 @@ const test = {
 }
 Object.assign(api, {
   get: async (path: string) => {
+    if (path === "/openapi.json") return { paths: {} }
     if (path.includes("delegations")) return {}
     if (path === "/api/apps/nova/discussions") return [{ ...discussion }]
     if (path.includes("/ai-session/sessions?")) return [{ id: "session-live", status: test.status }]
