@@ -121,6 +121,30 @@ public sealed class VoiceBackendForwarderTests
         Assert.Equal("assistant:a2", Assert.Single(sent).UpdateId);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task History_delta_restores_the_voice_prompt_before_forwarding(bool cancelled)
+    {
+        var (forwarder, sent) = Open(Snapshot("Idle"));
+        const string prompt = "voice:vs_fixture:deleg_1:user";
+        var user = User(27673, prompt, "Is it working?");
+        var answer = Assistant(27706, "answer", "I heard you.", "final_answer");
+        forwarder.DelegationStarted(Voice, [prompt]);
+        if (cancelled)
+            forwarder.DelegationFinished(Voice, [prompt], [], cancelled: true);
+
+        await forwarder.OnSettledAsync(Discussion, AiSession, Snapshot("Idle", answer),
+            refreshPromptContext: _ => Task.FromResult<SessionSnapshot?>(Snapshot("Idle", user, answer)));
+        Assert.Empty(sent);
+
+        if (!cancelled) forwarder.DelegationFinished(Voice, [prompt], ["answer"]);
+        var later = Assistant(27709, "independent", "The render is ready.");
+        await forwarder.OnSettledAsync(Discussion, AiSession, Snapshot("Idle", later),
+            refreshPromptContext: _ => Task.FromResult<SessionSnapshot?>(Snapshot("Idle", user, answer, later)));
+        Assert.Equal("assistant:independent", Assert.Single(sent).UpdateId);
+    }
+
     [Fact]
     public async Task Cancelled_delegation_suppresses_its_late_answer_but_keeps_the_next_watcher_update()
     {

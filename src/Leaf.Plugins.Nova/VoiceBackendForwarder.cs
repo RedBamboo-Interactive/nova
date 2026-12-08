@@ -108,11 +108,29 @@ public sealed class VoiceBackendForwarder(ILogger<VoiceBackendForwarder>? logger
 
     /// <summary>Called with RedCompute's settled (Idle) snapshot of a discussion's AI session.</summary>
     public async Task OnSettledAsync(string discussionId, string? aiSessionId,
-        SessionSnapshot snapshot, CancellationToken ct = default)
+        SessionSnapshot snapshot, CancellationToken ct = default,
+        Func<CancellationToken, Task<SessionSnapshot?>>? refreshPromptContext = null)
     {
         if (snapshot.Status != "Idle" || aiSessionId is null) return;
-        foreach (var tracked in _sessions.Values.Where(item =>
-                     item.DiscussionId == discussionId && item.AiSessionId == aiSessionId))
+        var trackedSessions = _sessions.Values.Where(item =>
+            item.DiscussionId == discussionId && item.AiSessionId == aiSessionId).ToArray();
+        if (trackedSessions.Length == 0) return;
+        if (refreshPromptContext is not null)
+        {
+            SessionSnapshot? contextual;
+            try
+            {
+                contextual = await refreshPromptContext(ct);
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                logger?.LogDebug(ex, "Could not resolve Natural Voice prompt context for {DiscussionId}", discussionId);
+                return;
+            }
+            if (contextual?.Status != "Idle") return;
+            snapshot = contextual;
+        }
+        foreach (var tracked in trackedSessions)
         {
             List<BackendFinal> finals;
             lock (tracked.Lock)

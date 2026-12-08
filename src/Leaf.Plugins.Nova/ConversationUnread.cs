@@ -70,22 +70,35 @@ public sealed class ConversationUnread(
 
         return ReconcileSnapshotAsync(discussion,
             new(page.Session.Status, page.Session.StopReason, page.Session.Title, page.Messages),
-            complete: page.Page.Direction == "newest" && !page.Page.HasEarlier, ct);
+            complete: page.Page.Direction == "newest" && !page.Page.HasEarlier, ct,
+            refreshVoiceContext: page.Page.Direction == "after");
     }
 
     private async Task<DiscussionRead> ReconcileSnapshotAsync(
-        DiscussionRead discussion, SessionSnapshot snapshot, bool complete, CancellationToken ct)
+        DiscussionRead discussion, SessionSnapshot snapshot, bool complete, CancellationToken ct,
+        bool refreshVoiceContext = false)
     {
         // The same settled snapshot tells an open Natural Voice session what Nova said on
         // her own. Delivery never delays or fails this reconciliation.
         if (voiceForwarder is not null)
-            _ = voiceForwarder.OnSettledAsync(discussion.Id, discussion.SessionId!, snapshot, CancellationToken.None);
+            _ = voiceForwarder.OnSettledAsync(discussion.Id, discussion.SessionId!, snapshot, CancellationToken.None,
+                refreshVoiceContext ? token => ReadVoiceContextAsync(discussion.SessionId!, token) : null);
 
         var records = await discussions.GetMessagesAsync(discussion.EntityId, ct: ct);
         var latestUid = FindLatestAssistantUid(snapshot.Messages, DirectMessageUids(records));
         if (latestUid is null && !complete) return discussion;
         return await store.ReconcileConversationAsync(discussion.EntityId, latestUid, ct)
             ?? discussion;
+    }
+
+    private async Task<SessionSnapshot?> ReadVoiceContextAsync(string sessionId, CancellationToken ct)
+    {
+        // A cursor page can start at the assistant and omit the voice prompt
+        // that owns its speech. Read the latest transcript with prompt context.
+        var result = await redCompute.GetTranscriptPageAsync(sessionId, 500, ct: ct, compact: true);
+        return result.Value is { Session.Status: "Idle", Page.Projection: RedComputeClient.CompactProjection, Page.BoundaryComplete: true } page
+            ? new(page.Session.Status, page.Session.StopReason, page.Session.Title, page.Messages)
+            : null;
     }
 
     internal static HashSet<string> DirectMessageUids(IEnumerable<DiscussionMessage> records)
