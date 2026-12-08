@@ -18,14 +18,14 @@ test("voice mode has a docked pane and an immersive modal backed by the active A
   assert.match(panelSource, /nova-voice-stage__portrait/)
   assert.match(panelSource, /data-visual-state=\{visualState\}/)
   assert.match(panelSource, /if \(event\.key === "Escape"\)/)
-  assert.match(panelSource, /panelRef\.current\?\.contains\(event\.target as Node\)/)
+  assert.match(panelSource, /const target = event\.target as Node\s+if \(!panelRef\.current\?\.contains\(target\) \|\| settingsPortal\?\.contains\(target\)\) return\s+if \(event\.key === "Escape"\)/)
   assert.match(panelSource, /returnFocusRef\.current/)
   assert.match(panelSource, /returnTarget\?\.focus/)
   assert.doesNotMatch(panelSource, /GPT-Live · Nova memory and tools/)
 })
 
 test("voice controls and surfaces use the Leaf design language", () => {
-  assert.match(panelSource, /import \{ Button \} from "@redbamboo\/ui"/)
+  assert.match(panelSource, /import\s*\{[^}]*\bButton\b[^}]*\}\s*from "@redbamboo\/ui"/)
   assert.match(panelSource, /<Button[\s\S]*variant="outline"/)
   assert.match(panelSource, /canStart \? "default" : "destructive"/)
   assert.match(panelSource, /aria-label=\{canStart \? "Start voice call" : "End voice session"\}/)

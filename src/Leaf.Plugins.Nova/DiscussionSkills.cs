@@ -268,7 +268,7 @@ public static class DiscussionSkills
                 DeleteIfPresent(staging);
                 DeleteIfPresent(previous);
                 await WriteCopyAsync(skill, staging, revision, readAsset, ct);
-                Swap(folder, staging, previous);
+                await SwapAsync(folder, staging, previous, ct);
                 return new SkillCopy(skillFile, SkillCopyStatus.Current);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -336,27 +336,48 @@ public static class DiscussionSkills
     /// Puts the complete <paramref name="staging"/> copy at <paramref name="folder"/>. If the second
     /// rename fails, the current copy is moved back before the failure is reported.
     /// </summary>
-    private static void Swap(string folder, string staging, string previous)
+    private static async Task SwapAsync(string folder, string staging, string previous, CancellationToken ct)
     {
         if (!Directory.Exists(folder))
         {
-            Directory.Move(staging, folder);
+            await MoveDirectoryAsync(staging, folder, ct);
             return;
         }
-        Directory.Move(folder, previous);
+        await MoveDirectoryAsync(folder, previous, ct);
         try
         {
-            Directory.Move(staging, folder);
+            await MoveDirectoryAsync(staging, folder, ct);
         }
         catch
         {
-            try { Directory.Move(previous, folder); }
+            try { await MoveDirectoryAsync(previous, folder, CancellationToken.None); }
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
             throw;
         }
         // The new copy is in place; a previous folder that cannot go now goes on the next call.
         TryDelete(previous);
+    }
+
+    private static async Task MoveDirectoryAsync(string source, string destination, CancellationToken ct)
+    {
+        for (var delayMs = 20; ; delayMs *= 2)
+        {
+            ct.ThrowIfCancellationRequested();
+            try
+            {
+                Directory.Move(source, destination);
+                return;
+            }
+            catch (Exception ex) when (OperatingSystem.IsWindows() && delayMs <= 160
+                && ex.HResult is unchecked((int)0x80070005) // Access denied
+                    or unchecked((int)0x80070020) // Sharing violation
+                    or unchecked((int)0x80070021)) // Lock violation
+            {
+                // An open handle can deny a directory rename briefly even after our streams close.
+                await Task.Delay(delayMs, ct);
+            }
+        }
     }
 
     private static void DeleteIfPresent(string folder)
