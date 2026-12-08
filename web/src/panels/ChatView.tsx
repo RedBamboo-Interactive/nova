@@ -188,11 +188,13 @@ function DiscussionShortcuts({
 function ChatHeaderAction({
   icon,
   label,
+  iconOnly,
   buttonRef,
   ...props
 }: {
   icon: string
   label: string
+  iconOnly?: boolean
   buttonRef?: Ref<HTMLButtonElement>
 } & ButtonHTMLAttributes<HTMLButtonElement>) {
   return (
@@ -205,7 +207,7 @@ function ChatHeaderAction({
       className="inline-flex h-7 shrink-0 items-center justify-center gap-1.5 rounded-md px-2 text-xs font-medium text-text-muted transition-colors hover:bg-overlay-10 hover:text-contrast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-a50 disabled:pointer-events-none disabled:opacity-50"
     >
       <i aria-hidden="true" className={`${icon} text-sm`} />
-      <span>{label}</span>
+      {!iconOnly && <span>{label}</span>}
     </button>
   )
 }
@@ -578,7 +580,8 @@ export function ChatView({
   const shareSource = useMemo(() => shareEntityId ? discussionShareSource(api, shareEntityId) : null, [shareEntityId])
   const share = useShare(shareSource)
   const [shareDialogOpen, setShareDialogOpen] = useState(false)
-  const [sessionInfoOpen, setSessionInfoOpen] = useState(false)
+  const [sessionInfoTab, setSessionInfoTab] = useState<"overview" | "workspace" | null>(null)
+  const sessionInfoOpen = sessionInfoTab !== null
   const discussionCost = useDiscussionCost(activeDiscussion?.id, activeDiscussion?.sessionId, sessionInfoOpen)
   const [titleEditing, setTitleEditing] = useState(false)
   const [attachSkillOpen, setAttachSkillOpen] = useState(false)
@@ -615,7 +618,7 @@ export function ChatView({
   const [monitorSourcesError, setMonitorSourcesError] = useState<string | null>(null)
 
   useEffect(() => {
-    setSessionInfoOpen(false)
+    setSessionInfoTab(null)
     setTitleEditing(false)
   }, [activeDiscussionId])
 
@@ -1176,9 +1179,9 @@ export function ChatView({
     setMobileTab(1)
     voiceSession.open()
   }, [voiceSession])
-  const openSessionInfo = useCallback(() => {
+  const openSessionInfo = useCallback((tab: "overview" | "workspace" = "overview") => {
     void refreshDelegationActivity(true)
-    setSessionInfoOpen(true)
+    setSessionInfoTab(tab)
   }, [refreshDelegationActivity])
 
   // Read RedLeaf's policy each time Info opens, so Full turned on in Settings shows next time.
@@ -1265,7 +1268,8 @@ export function ChatView({
     usageCost: activeDiscussion && <DiscussionCostPanel usage={discussionCost} />,
     overviewUsageCost: <DelegatedCostSummary usage={discussionCost} />,
     open: sessionInfoOpen,
-    onOpenChange: setSessionInfoOpen,
+    initialTab: sessionInfoTab ?? undefined,
+    onOpenChange: (open: boolean) => setSessionInfoTab(open ? "overview" : null),
     inferenceSettingsClient: accessChangeable ? inferenceSettingsClient : undefined,
     nodeSettingsClient: accessChangeable ? nodeSettingsClient : undefined,
     subscribeInferenceSettings: queueTransport?.subscribe,
@@ -1304,7 +1308,7 @@ export function ChatView({
         {!!activeDiscussion.worktrees?.length && (
           <div>
             <h3 className="mb-2 text-xs font-medium text-text-muted">Worktrees</h3>
-            <WorktreeChips worktrees={activeDiscussion.worktrees} bare />
+            <WorktreeChips worktrees={activeDiscussion.worktrees} />
           </div>
         )}
         <DelegationsInfo activity={activeDelegations} />
@@ -1474,6 +1478,17 @@ export function ChatView({
         )
       }
     >
+      {!!activeDiscussion.worktrees?.length && (
+        <ChatHeaderAction
+          icon="ph-bold ph-git-branch"
+          label="Open discussion worktrees"
+          title="Worktrees"
+          iconOnly
+          aria-haspopup="dialog"
+          aria-expanded={sessionInfoTab === "workspace"}
+          onClick={() => openSessionInfo("workspace")}
+        />
+      )}
       {!floating && (
         <>
           {/* The controlled modal portals outside this hidden legacy trigger. */}
@@ -1520,7 +1535,6 @@ export function ChatView({
         <SessionInfoButton {...sessionInfoProps} {...sessionBehaviourProps} />
       )}
     </PanelHeader>
-      <WorktreeChips worktrees={activeDiscussion.worktrees} />
       <SkillChips
         discussionId={activeDiscussion.id}
         skills={activeDiscussion.skills}
