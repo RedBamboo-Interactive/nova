@@ -9,8 +9,8 @@ test("the chat stays in the tree under the Journal, hidden and never unmounted",
 
   // One constant wrapper holds the chat on every route, so opening the Journal can't remount it.
   assert.match(detail, /journalOpen \? " invisible" : ""\}`\}\s*>\s*\{chatArea\}\s*<div ref=\{transcriptFadeRef\} inert aria-hidden="true"[^>]*\/>\s*<\/div>/)
-  // The Journal is added beside it, never in its place.
-  assert.match(detail, /\{journalOpen && \(\s*<div data-slot="journal-surface"/)
+  // The Journal overlays the mounted chat and opts into the Cozy reading frame.
+  assert.match(detail, /\{journalOpen && \(\s*<div data-slot="journal-surface" data-cozy-reading-panel="" className="absolute inset-0\b/)
   assert.doesNotMatch(detail, /journalOpen \? [^"]*<JournalView/)
   assert.doesNotMatch(detail, /journalOpen \? null/)
   assert.doesNotMatch(detail, /key=\{/)

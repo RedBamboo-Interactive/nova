@@ -2445,7 +2445,7 @@ export function ChatView({
           </div>
           {voicePane}
           {journalOpen && (
-            <div data-slot="journal-surface" className="absolute inset-0 z-20 flex min-h-0 flex-col">
+            <div data-slot="journal-surface" data-cozy-reading-panel="" className="absolute inset-0 z-20 flex min-h-0 flex-col">
               <PanelHeader
                 leading={liveHeartbeatTabs
                   ? <div className="flex flex-1 min-w-0 self-stretch">{liveHeartbeatTabs}</div>
