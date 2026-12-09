@@ -11,6 +11,22 @@ namespace Leaf.Plugins.Nova.Tests;
 public sealed partial class EventDeliveryQueueTests
 {
     [Theory]
+    [InlineData("voice-pipeline", false, true)]
+    [InlineData("voice-pipeline", true, true)]
+    [InlineData("openai-live", false, false)]
+    public async Task Voice_admission_offers_exact_results_for_local_or_compute_selected_provider(
+        string provider, bool useComputeDefault, bool offersExactResults)
+    {
+        using var fixture = new VoiceFixture(provider: provider);
+        await fixture.StartAsync(useComputeDefault);
+
+        var request = fixture.AdmissionRequest;
+        Assert.Equal(useComputeDefault ? null : provider, request.GetProperty("provider").GetString());
+        Assert.Equal(offersExactResults, request.TryGetProperty("acceptsExactTurnResults", out var capability));
+        if (offersExactResults) Assert.Equal(JsonValueKind.True, capability.ValueKind);
+    }
+
+    [Theory]
     [InlineData("voice-pipeline", null, true)]
     [InlineData("voice-pipeline", false, false)]
     [InlineData("openai-live", true, false)]
@@ -250,10 +266,12 @@ public sealed partial class EventDeliveryQueueTests
                 World.Injector, forwarder, World.Store, World.Events, NullLogger<VoiceSessionService>.Instance);
         }
 
-        public async Task StartAsync()
+        public JsonElement AdmissionRequest { get; private set; }
+
+        public async Task StartAsync(bool useComputeDefault = false)
         {
             var result = await voice.StartAsync(World.Discussion(), "fake offer", CancellationToken.None, null,
-                new(provider, null, "fixture"));
+                useComputeDefault ? new(null, null, null) : new(provider, null, "fixture"));
             Assert.Equal(200, result.StatusCode);
         }
 
@@ -296,6 +314,7 @@ public sealed partial class EventDeliveryQueueTests
             var body = request.Content is null ? default : await request.Content.ReadFromJsonAsync<JsonElement>(ct);
             if (path == "/voice-session/sessions")
             {
+                AdmissionRequest = body;
                 var admission = new Dictionary<string, object>
                 {
                     ["id"] = $"vs_{++call}", ["provider"] = provider,

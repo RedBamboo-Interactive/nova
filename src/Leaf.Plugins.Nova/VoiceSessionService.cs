@@ -146,19 +146,23 @@ public sealed class VoiceSessionService(
             // snapshot canonical history, otherwise phone-sleep reconnect can rewind.
             var historySnapshot = await redCompute.GetSessionAsync(sessionId, ct, tail: 100);
             var history = BuildInitialHistory(historySnapshot);
-            var result = await redCompute.CreateVoiceSessionAsync(new
+            var admission = new Dictionary<string, object?>
             {
-                offerSdp,
-                provider,
-                voice,
-                speechProvider = selection.SpeechProvider,
-                listeningLanguage = provider == "voice-pipeline" ? preferences.ListeningLanguage : null,
-                replyLanguage = preferences.Language,
-                instructions,
-                discussionId = discussion.Id,
-                aiSessionId = sessionId,
-                history,
-            }, provenance, ct);
+                ["offerSdp"] = offerSdp,
+                ["provider"] = provider,
+                ["voice"] = voice,
+                ["speechProvider"] = selection.SpeechProvider,
+                ["listeningLanguage"] = provider == "voice-pipeline" ? preferences.ListeningLanguage : null,
+                ["replyLanguage"] = preferences.Language,
+                ["instructions"] = instructions,
+                ["discussionId"] = discussion.Id,
+                ["aiSessionId"] = sessionId,
+                ["history"] = history,
+            };
+            // When Compute chooses the default provider, it decides whether that provider can negotiate exact results.
+            var acceptsExactTurnResults = provider is null or "voice-pipeline";
+            if (acceptsExactTurnResults) admission["acceptsExactTurnResults"] = true;
+            var result = await redCompute.CreateVoiceSessionAsync(admission, provenance, ct);
             if (result.StatusCode is >= 200 and < 300)
             {
                 try
@@ -175,7 +179,7 @@ public sealed class VoiceSessionService(
                             Provider = String(document.RootElement, "provider") ?? provider ?? "voice-session",
                             SupportsDelegationCancellation = document.RootElement.TryGetProperty(
                                 "supportsDelegationCancellation", out var cancellation) && cancellation.ValueKind == JsonValueKind.True,
-                            SupportsExactTurnResults = document.RootElement.TryGetProperty(
+                            SupportsExactTurnResults = acceptsExactTurnResults && document.RootElement.TryGetProperty(
                                 "supportsExactTurnResults", out var exactResults) && exactResults.ValueKind == JsonValueKind.True,
                             Model = String(document.RootElement, "model") ?? "unknown",
                             Voice = String(document.RootElement, "voice") ?? voice ?? "default",
