@@ -153,6 +153,12 @@ public static class DiscussionAccessPolicy
     internal static bool CanAttendSession(ClaimsPrincipal principal)
         => IsPersonAtBrowser(principal) && IsHumanInitiated(principal);
 
+    internal static bool IsPersonAtNovaBrowser(ClaimsPrincipal principal, string discussionId)
+        => IsPersonAtBrowser(principal)
+            && TryReadExecution(principal, out var execution) && execution is not null
+            && execution.AppId == NovaAppId && execution.HasNovaBrowserContext
+            && (execution.DiscussionId is null || execution.DiscussionId == discussionId);
+
     /// <summary>
     /// Who a signed execution says is acting (an Agent, an automation, an app at a browser), or
     /// null for a request without a verified execution identity. The id is the actor's entity id

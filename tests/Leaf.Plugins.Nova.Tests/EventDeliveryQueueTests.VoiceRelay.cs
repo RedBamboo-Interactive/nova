@@ -1,0 +1,155 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Security.Claims;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Leaf.Plugins.Nova.Endpoints;
+using Leaf.Sdk.Services;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+
+namespace Leaf.Plugins.Nova.Tests;
+
+public sealed partial class EventDeliveryQueueTests
+{
+    [Fact]
+    public async Task Voice_relay_http_preflight_and_ticket_validation_preserve_the_current_call()
+    {
+        using var fixture = new VoiceFixture();
+        fixture.World.Entity.Data["owner_id"] = "relay-owner";
+        await fixture.StartAsync();
+        await using var app = BuildVoiceRoutes(fixture);
+        var original = fixture.World.Gateway.HandleRequest!;
+        ComputeProvenance? preflightIdentity = null;
+        ComputeProvenance? admissionIdentity = null;
+        var relayExpiry = DateTimeOffset.UtcNow.AddMinutes(-1);
+        fixture.World.Gateway.HandleRequest = async (request, provenance, ct) =>
+        {
+            switch (request.RequestUri!.OriginalString)
+            {
+                case "/voice-session/options":
+                    return new(HttpStatusCode.OK) { Content = JsonContent.Create(new { defaultProvider = "voice-pipeline" }) };
+                case "/voice-session/relay-credentials":
+                    preflightIdentity = provenance;
+                    Assert.Equal(fixture.World.Discussion().Id,
+                        (await request.Content!.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("discussionId").GetString());
+                    return new(HttpStatusCode.OK) { Content = JsonContent.Create(new
+                    {
+                        relayTicket = "compute-ticket",
+                        expiresAt = relayExpiry,
+                        iceServers = new[] { new { urls = new[] { "turn:fixture.invalid" }, username = "fixture", credential = "mock" } },
+                    }) };
+                case "/voice-session/sessions":
+                    admissionIdentity = provenance;
+                    break;
+            }
+            return await original(request, provenance, ct);
+        };
+
+        var discussionId = fixture.World.Discussion().Id;
+        var denied = await VoiceRequestAsync(app, discussionId, "voice-relay-credentials", "someone-else", new { });
+        Assert.Equal(403, denied.Status);
+        var unauthorized = await VoiceRequestAsync(app, discussionId, "voice-relay-credentials", "local-user", new { });
+        Assert.Equal(403, unauthorized.Status);
+        fixture.World.Entity.Data["confidential"] = true;
+        Assert.Equal(404, (await VoiceRequestAsync(app, discussionId, "voice-relay-credentials", "someone-else", new { })).Status);
+        fixture.World.Entity.Data["status"] = "archived";
+        Assert.Equal(409, (await VoiceRequestAsync(app, discussionId, "voice-relay-credentials", "relay-owner", new { })).Status);
+        fixture.World.Entity.Data["status"] = "idle";
+        fixture.World.Entity.Data["owner_plugin"] = Guid.NewGuid().ToString();
+        Assert.Equal(409, (await VoiceRequestAsync(app, discussionId, "voice-relay-credentials", "relay-owner", new { })).Status);
+        fixture.World.Entity.Data.Remove("owner_plugin");
+        Assert.Null(preflightIdentity);
+
+        Assert.Equal(502, (await VoiceRequestAsync(app, discussionId, "voice-relay-credentials", "relay-owner", new { })).Status);
+        relayExpiry = DateTimeOffset.UtcNow.AddMinutes(1);
+        var issued = await VoiceRequestAsync(app, discussionId, "voice-relay-credentials", "relay-owner", new { });
+        Assert.Equal(200, issued.Status);
+        Assert.Contains("no-store", issued.Cache);
+        var ticket = JsonDocument.Parse(issued.Body).RootElement.GetProperty("relayTicket").GetString();
+        Assert.NotEqual("compute-ticket", ticket);
+        Assert.Equal("relay-owner", preflightIdentity!.OnBehalfOf.Id);
+        Assert.Equal(fixture.World.Store.AgentId.ToString(), preflightIdentity.Actor.EntityId);
+        Assert.Contains(preflightIdentity.Context, item => item.Kind == "discussion" && item.Id == discussionId);
+        Assert.Equal(422, (await VoiceRequestAsync(app, discussionId, "voice-sessions", "relay-owner",
+            new { offerSdp = "fixture", relayTicket = Guid.NewGuid().ToString("N") })).Status);
+        Assert.Equal(422, (await VoiceRequestAsync(app, discussionId, "voice-sessions", "relay-owner",
+            new { offerSdp = "fixture", relayTicket = ticket, selection = new { provider = "openai-live" } })).Status);
+        fixture.World.Store.CreateDiscussion("Other discussion", fixture.World.Store.AgentId.ToString(), new JsonObject
+        {
+            ["discussion_id"] = "other123", ["app"] = "nova", ["type"] = "chat", ["owner_id"] = "relay-owner",
+        });
+        Assert.Equal(422, (await VoiceRequestAsync(app, "other123", "voice-sessions", "relay-owner",
+            new { offerSdp = "fixture", relayTicket = ticket })).Status);
+        Assert.DoesNotContain(fixture.World.Gateway.Paths, path => path.EndsWith("/close"));
+        Assert.Null(admissionIdentity);
+
+        var admitted = await VoiceRequestAsync(app, discussionId, "voice-sessions", "relay-owner",
+            new { offerSdp = "fixture", relayTicket = ticket });
+        Assert.Equal(200, admitted.Status);
+        Assert.Equal("compute-ticket", fixture.AdmissionRequest.GetProperty("relayTicket").GetString());
+        Assert.Equal(preflightIdentity.Actor, admissionIdentity!.Actor);
+        Assert.Equal(preflightIdentity.OnBehalfOf, admissionIdentity.OnBehalfOf);
+        Assert.Contains(admissionIdentity.Context, item => item.Kind == "discussion" && item.Id == discussionId);
+        Assert.Equal(422, (await VoiceRequestAsync(app, discussionId, "voice-sessions", "relay-owner",
+            new { offerSdp = "fixture", relayTicket = ticket })).Status);
+        Assert.Single(fixture.World.Gateway.Paths, path => path.EndsWith("/close"));
+    }
+
+    [Theory]
+    [InlineData("openai-live", 200)]
+    [InlineData("voice-pipeline", 503)]
+    public async Task Voice_relay_http_works_with_older_compute(string provider, int expected)
+    {
+        using var fixture = new VoiceFixture(provider: provider);
+        fixture.World.Entity.Data["owner_id"] = "relay-owner";
+        await using var app = BuildVoiceRoutes(fixture);
+        fixture.World.Gateway.HandleRequest = (_, _, _) => Task.FromResult<HttpResponseMessage?>(
+            new(HttpStatusCode.NotFound) { Content = new StringContent("upstream private detail") });
+        var result = await VoiceRequestAsync(app, fixture.World.Discussion().Id, "voice-relay-credentials", "relay-owner",
+            new { selection = new { provider, voice = "fixture" } });
+        Assert.Equal(expected, result.Status);
+        Assert.Contains("no-store", result.Cache);
+        Assert.DoesNotContain("upstream private detail", result.Body);
+        Assert.DoesNotContain("relayTicket", result.Body);
+        Assert.Equal(provider == "voice-pipeline" ? new[] { "/voice-session/relay-credentials" } : [],
+            fixture.World.Gateway.Paths.ToArray());
+    }
+
+    private static WebApplication BuildVoiceRoutes(VoiceFixture fixture)
+    {
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.Services.AddSingleton(fixture.World.Discussions);
+        builder.Services.AddSingleton(fixture.Voice);
+        builder.Services.AddKeyedSingleton<IEntityStore>(NovaAppPlugin.PluginId, fixture.World.Store);
+        var app = builder.Build();
+        VoiceSessionEndpoints.Map(app.MapGroup("/api/apps/nova"));
+        return app;
+    }
+
+    private static async Task<(int Status, string Cache, string Body)> VoiceRequestAsync(
+        WebApplication app, string id, string operation, string subject, object body)
+    {
+        var endpoint = ((IEndpointRouteBuilder)app).DataSources.SelectMany(source => source.Endpoints)
+            .OfType<RouteEndpoint>().Single(route => route.RoutePattern.RawText == $"/api/apps/nova/discussions/{{id}}/{operation}");
+        using var scope = app.Services.CreateScope();
+        using var request = new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(body));
+        using var response = new MemoryStream();
+        var context = new DefaultHttpContext
+        {
+            RequestServices = scope.ServiceProvider,
+            User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", subject)], "fixture")),
+        };
+        context.Request.RouteValues["id"] = id;
+        context.Request.Method = "POST";
+        context.Request.ContentType = "application/json";
+        context.Request.Body = request;
+        context.Response.Body = response;
+        await endpoint.RequestDelegate!(context);
+        return (context.Response.StatusCode, context.Response.Headers.CacheControl.ToString(),
+            System.Text.Encoding.UTF8.GetString(response.ToArray()));
+    }
+}

@@ -205,7 +205,116 @@ async function verifyCallSettings(browser, url, viewport) {
   return { admissions, voiceUpdates, closeRequests }
 }
 
+async function verifyRelay(browser, localUrl, remoteUrl) {
+  const page = await browser.newPage()
+  const errors = []
+  page.on("pageerror", error => errors.push(error.message))
+  const operations = []
+  const admitted = []
+  let requests = 0
+  let releasePreflight
+  await page.route("**/api/auth/execution-token", route => route.fulfill({
+    json: { accessToken: "fixture-only", expiresAt: new Date(Date.now() + 300_000).toISOString() },
+  }))
+  await page.route("**/api/apps/nova/discussions/relay-fixture/**", async route => {
+    const operation = new URL(route.request().url()).pathname.split("/relay-fixture/")[1]
+    operations.push(operation)
+    if (operation === "voice-relay-credentials") {
+      const attempt = ++requests
+      if (attempt === 1) await new Promise(resolve => { releasePreflight = resolve })
+      await route.fulfill({ json: {
+        relayTicket: `test-ticket-${attempt}`,
+        iceServers: [{ urls: ["turn:fixture.invalid"], username: "fixture", credential: "fake" }],
+        expiresAt: new Date(Date.now() + 30_000).toISOString(),
+      } })
+      return
+    }
+    if (operation === "voice-sessions") {
+      const body = route.request().postDataJSON()
+      admitted.push(body)
+      await route.fulfill({ json: { id: `call-${admitted.length}`, provider: body.selection.provider, answerSdp: "fixture" } })
+      return
+    }
+    await route.fulfill({ json: { closed: true } })
+  })
+  await page.addInitScript(() => {
+    localStorage.setItem("leaf:installation-id", "relay-fixture-device")
+    globalThis.relayConfigs = []
+    Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: {
+      async getUserMedia() {
+        const track = { enabled: true, stop() {} }
+        return { getTracks: () => [track], getAudioTracks: () => [track] }
+      },
+    } })
+    globalThis.RTCPeerConnection = class extends EventTarget {
+      iceGatheringState = "complete"
+      constructor(config) { super(); globalThis.relayConfigs.push(config ?? null) }
+      addTrack() {}
+      createDataChannel() { return { close() {} } }
+      async createOffer() {
+        const type = globalThis.relayConfigs.length === 1 ? "host" : "relay"
+        return { sdp: `a=candidate:1 1 udp 100 192.0.2.1 12345 typ ${type}\r\n` }
+      }
+      async setLocalDescription(offer) { this.localDescription = offer }
+      async setRemoteDescription() { this.connectionState = "connected"; this.onconnectionstatechange?.() }
+      close() {}
+    }
+  })
+  const click = name => page.getByRole("button", { name, exact: true }).click()
+  const state = (id, value) => page.waitForFunction(([id, value]) =>
+    document.querySelector(`[data-testid="${id}"]`)?.textContent === value, [id, value])
+  try {
+    await page.goto(`${remoteUrl}?relay`)
+    await click("Open call")
+    const preflight = page.waitForRequest("**/voice-relay-credentials")
+    await click("Local Voice")
+    await preflight
+    await click("End call")
+    await state("phase", "closed")
+    releasePreflight()
+    assert.deepEqual(await page.evaluate(() => globalThis.relayConfigs), [])
+    assert.equal(admitted.length, 0)
+
+    await click("Open call")
+    await click("Local Voice")
+    await state("error", "Remote Local Voice could not gather a TURN relay candidate.")
+    assert.equal(admitted.length, 0)
+    await click("Local Voice")
+    await state("session", "call-1")
+    await state("phase", "connected")
+    await click("Reconnect call")
+    await state("session", "call-2")
+    assert.deepEqual(admitted.map(call => call.relayTicket), ["test-ticket-3", "test-ticket-4"])
+    assert.deepEqual(await page.evaluate(() => globalThis.relayConfigs.map(value => value.iceTransportPolicy)),
+      ["relay", "relay", "relay"])
+    assert.deepEqual(operations, [
+      "voice-relay-credentials", "voice-relay-credentials", "voice-relay-credentials",
+      "voice-sessions", "voice-relay-credentials", "voice-sessions",
+    ])
+    await click("End call")
+    await state("phase", "closed")
+    await click("Open call")
+    await click("GPT-Live")
+    await state("session", "call-3")
+    assert.equal(admitted[2].relayTicket, undefined)
+    assert.equal(await page.evaluate(() => globalThis.relayConfigs.at(-1)), null)
+    await click("End call")
+    await state("phase", "closed")
+    await page.goto(`${localUrl}?relay`)
+    await click("Open call")
+    await click("Local Voice")
+    await state("session", "call-4")
+    assert.equal(admitted[3].relayTicket, undefined)
+    assert.equal(requests, 4)
+    assert.deepEqual(await page.evaluate(() => globalThis.relayConfigs), [null])
+    assert.deepEqual(errors, [])
+  } finally {
+    await page.close()
+  }
+}
+
 async function main() {
+  const relayOnly = process.argv.includes("--relay")
   const scratch = process.env.REDLEAF_SCRATCH_DIR
   if (!scratch) throw new Error("REDLEAF_SCRATCH_DIR required")
   const { createServer } = await import(pathToFileURL(require.resolve("vite", { paths: [nova] })))
@@ -227,6 +336,7 @@ async function main() {
     server: {
       host: "127.0.0.1",
       port: 0,
+      ...(relayOnly ? { allowedHosts: ["voice.test"], hmr: false } : {}),
       fs: { allow: [path.resolve(nova, ".."), shared, output] },
     },
   })
@@ -235,7 +345,17 @@ async function main() {
   try {
     await server.listen()
     const { REDLEAF_EXECUTION_TOKEN: unused, ...browserEnv } = process.env
-    browser = await chromium.launch({ headless: true, ...(process.env.VOICE_FIELD_PREVIEWS ? { channel: "msedge" } : {}), env: browserEnv })
+    const localUrl = server.resolvedUrls.local[0]
+    const remoteUrl = new URL(localUrl)
+    remoteUrl.hostname = "voice.test"
+    const args = relayOnly ? ["--no-proxy-server", "--host-resolver-rules=MAP voice.test 127.0.0.1",
+      `--unsafely-treat-insecure-origin-as-secure=${remoteUrl.origin}`] : []
+    browser = await chromium.launch({ headless: true, args, ...(process.env.VOICE_FIELD_PREVIEWS ? { channel: "msedge" } : {}), env: browserEnv })
+    if (relayOnly) {
+      await verifyRelay(browser, localUrl, remoteUrl.href)
+      console.log("Voice relay runtime passed")
+      return
+    }
     for (const fixture of [
       { label: "desktop", viewport: { width: 1440, height: 1000 } },
       { label: "mobile", viewport: { width: 390, height: 844 } },

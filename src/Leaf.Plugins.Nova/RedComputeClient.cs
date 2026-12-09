@@ -468,6 +468,11 @@ public sealed class RedComputeClient(IComputeGateway gateway)
     public Task<ProxyResult> GetVoiceCallOptionsAsync(CancellationToken ct)
         => SendProxyAsync(HttpMethod.Get, "/voice-session/options", null, null, ct);
 
+    internal Task<ProxyResult> GetVoiceRelayCredentialsAsync(string discussionId,
+        ComputeProvenance provenance, CancellationToken ct)
+        => SendProxyAsync(HttpMethod.Post, "/voice-session/relay-credentials",
+            new { discussionId, provider = "voice-pipeline" }, provenance, ct);
+
     public Task<ProxyResult> SetNextVoiceAsync(string voiceSessionId, string voice, ComputeProvenance provenance, CancellationToken ct)
         => SendProxyAsync(HttpMethod.Post, $"/voice-session/sessions/{Uri.EscapeDataString(voiceSessionId)}/voice",
             new { voice }, provenance, ct);

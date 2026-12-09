@@ -1,12 +1,13 @@
 import { voiceChange } from "../lib/voice-call-options"
 import { useCallback, useEffect, useRef, useState } from "react"
-import { api } from "../lib/api"
+import { api, ApiError } from "../lib/api"
 import { getSettings } from "../lib/settings-store"
 import { acquireVoiceInput, applyVoiceOutputDevice } from "../lib/voice-audio-devices"
 import { shouldCloseVoiceWhenHidden } from "../lib/voice-session-lifecycle"
 import { openVoiceTranscript, recordVoiceEvent } from "./voice-session-events"
 import { useScreenWakeLock } from "./use-screen-wake-lock"
 import type { VoiceCallSelection } from "../lib/voice-call-options"
+import { hasRelayCandidate, isRemoteVoiceOrigin, voiceRelayConfig, type VoiceRelayPreflight } from "../lib/voice-relay"
 
 export type VoiceSessionPhase = "idle" | "ready" | "starting" | "connected" | "degraded" | "closing" | "closed" | "error"
 
@@ -21,23 +22,31 @@ interface VoiceSessionAdmission {
   answerSdp: string
 }
 
-function waitForIceGathering(pc: RTCPeerConnection): Promise<void> {
+function waitForIceGathering(pc: RTCPeerConnection, signal: AbortSignal, relay: boolean): Promise<void> {
+  if (signal.aborted) return Promise.reject(signal.reason)
   if (pc.iceGatheringState === "complete") return Promise.resolve()
   return new Promise((resolve, reject) => {
     const timeout = window.setTimeout(() => {
       cleanup()
-      reject(new Error("Voice connection timed out while gathering network candidates"))
+      reject(new Error(relay ? "Remote Local Voice could not gather a TURN relay candidate."
+        : "Voice connection timed out while gathering network candidates"))
     }, 10_000)
     const onChange = () => {
       if (pc.iceGatheringState !== "complete") return
       cleanup()
       resolve()
     }
+    const onAbort = () => {
+      cleanup()
+      reject(signal.reason)
+    }
     const cleanup = () => {
       window.clearTimeout(timeout)
       pc.removeEventListener("icegatheringstatechange", onChange)
+      signal.removeEventListener("abort", onAbort)
     }
     pc.addEventListener("icegatheringstatechange", onChange)
+    signal.addEventListener("abort", onAbort, { once: true })
   })
 }
 
@@ -59,6 +68,7 @@ export function useVoiceSession(discussionId: string | null) {
   const closeTimerRef = useRef<number | null>(null)
   const startAttemptRef = useRef(0)
   const startingRef = useRef<number | null>(null)
+  const gatheringRef = useRef<AbortController | null>(null)
   const keepScreenAwake = phase === "starting" || phase === "connected" || phase === "degraded"
   useScreenWakeLock(keepScreenAwake)
 
@@ -117,6 +127,7 @@ export function useVoiceSession(discussionId: string | null) {
     const currentDiscussion = discussionRef.current
     const currentSession = sessionRef.current
     startingRef.current = null
+    gatheringRef.current?.abort()
     setPhase("closing")
     releaseMedia()
     finishCloseAfterTransition()
@@ -137,21 +148,32 @@ export function useVoiceSession(discussionId: string | null) {
     setPhase("starting")
     const attempt = ++startAttemptRef.current
     startingRef.current = attempt
+    const gathering = new AbortController()
+    gatheringRef.current = gathering
     const previousSession = sessionRef.current
     let replacementSession: string | null = null
-    const base = `/api/apps/nova/discussions/${encodeURIComponent(discussionId)}/voice-sessions`
+    const discussionPath = `/api/apps/nova/discussions/${encodeURIComponent(discussionId)}`
+    const base = `${discussionPath}/voice-sessions`
     const retainedStream = reconnect ? streamRef.current : null
-    if (reconnect) {
-      streamRef.current = null
-      releaseMedia()
-      streamRef.current = retainedStream
-      setStartedAt(null)
-      setDelegating(false)
-    }
+    let pendingPeer: RTCPeerConnection | null = null
+    let pendingStream: MediaStream | null = null
+    let switchedTransport = false
     discussionRef.current = discussionId
     setError(null)
-    setTranscript(current => openVoiceTranscript(attempt, reconnect ? current : undefined))
     try {
+      let relay: VoiceRelayPreflight | undefined
+      let config: RTCConfiguration | undefined
+      if (isRemoteVoiceOrigin(window.location.hostname) && (!selection?.provider || selection.provider === "voice-pipeline")) {
+        try {
+          relay = await api.post<VoiceRelayPreflight>(`${discussionPath}/voice-relay-credentials`, { selection }, gathering.signal)
+          config = voiceRelayConfig(relay)
+        } catch (caught) {
+          if (caught instanceof ApiError && caught.status === 404)
+            throw new Error("Remote Local Voice relay is unavailable for this discussion or Nova server version.")
+          throw caught
+        }
+      }
+      if (attempt !== startAttemptRef.current) return
       const voiceSettings = getSettings()
       if (!retainedStream && !navigator.mediaDevices?.getUserMedia)
         throw new Error("This browser does not expose microphone access")
@@ -165,11 +187,35 @@ export function useVoiceSession(discussionId: string | null) {
         return
       }
       if (input.notice) setError(input.notice)
-      streamRef.current = stream
+      if (!retainedStream) pendingStream = stream
       stream.getAudioTracks().forEach(track => { track.enabled = !muted })
-      const pc = new RTCPeerConnection()
-      peerRef.current = pc
+      const pc = new RTCPeerConnection(config)
+      pendingPeer = pc
       stream.getAudioTracks().forEach(track => pc.addTrack(track, stream))
+      const channel = pc.createDataChannel("oai-events")
+      const offer = await pc.createOffer()
+      if (attempt !== startAttemptRef.current) return
+      await pc.setLocalDescription(offer)
+      await waitForIceGathering(pc, gathering.signal, !!config)
+      const offerSdp = pc.localDescription?.sdp
+      if (config && (!offerSdp || !hasRelayCandidate(offerSdp)))
+        throw new Error("Remote Local Voice could not gather a TURN relay candidate.")
+      if (!offerSdp) throw new Error("The browser did not produce a voice connection offer")
+      if (attempt !== startAttemptRef.current) return
+      if (config) voiceRelayConfig(relay!)
+
+      if (reconnect) {
+        streamRef.current = null
+        releaseMedia()
+        setStartedAt(null)
+        setDelegating(false)
+      }
+      switchedTransport = true
+      streamRef.current = stream
+      pendingStream = null
+      peerRef.current = pc
+      pendingPeer = null
+      setTranscript(current => openVoiceTranscript(attempt, reconnect ? current : undefined))
 
       const audio = new Audio()
       audio.autoplay = true
@@ -195,7 +241,6 @@ export function useVoiceSession(discussionId: string | null) {
         }
       }
 
-      const channel = pc.createDataChannel("oai-events")
       channelRef.current = channel
       channel.onmessage = message => {
         if (channelRef.current !== channel) return
@@ -212,6 +257,7 @@ export function useVoiceSession(discussionId: string | null) {
           } else if (event.type === "session.closed") {
             ++startAttemptRef.current
             startingRef.current = null
+            gatheringRef.current?.abort()
             setPhase("closing")
             releaseMedia()
             finishCloseAfterTransition()
@@ -221,13 +267,7 @@ export function useVoiceSession(discussionId: string | null) {
         } catch { /* ignore unknown provider events */ }
       }
 
-      const offer = await pc.createOffer()
-      await pc.setLocalDescription(offer)
-      await waitForIceGathering(pc)
-      const offerSdp = pc.localDescription?.sdp
-      if (!offerSdp) throw new Error("The browser did not produce a voice connection offer")
-      if (attempt !== startAttemptRef.current) return
-      const admission = await api.post<VoiceSessionAdmission>(base, { offerSdp, selection })
+      const admission = await api.post<VoiceSessionAdmission>(base, { offerSdp, selection, relayTicket: relay?.relayTicket })
       replacementSession = admission.id
       if (attempt !== startAttemptRef.current) {
         await api.post(`${base}/${encodeURIComponent(admission.id)}/close`).catch(() => undefined)
@@ -240,15 +280,22 @@ export function useVoiceSession(discussionId: string | null) {
       await pc.setRemoteDescription({ type: "answer", sdp: admission.answerSdp })
     } catch (caught) {
       if (attempt !== startAttemptRef.current) return
+      setError(caught instanceof Error ? caught.message : "Voice session could not start")
+      if (reconnect && !switchedTransport) {
+        setPhase(peerRef.current?.connectionState === "connected" ? "connected" : "degraded")
+        return
+      }
       releaseMedia()
       sessionRef.current = null
       setSessionId(null)
       setActiveSelection(null)
       setPhase("error")
-      setError(caught instanceof Error ? caught.message : "Voice session could not start")
       const abandoned = replacementSession ?? previousSession
       if (abandoned) void api.post(`${base}/${encodeURIComponent(abandoned)}/close`).catch(() => undefined)
     } finally {
+      pendingPeer?.close()
+      pendingStream?.getTracks().forEach(track => track.stop())
+      if (gatheringRef.current === gathering) gatheringRef.current = null
       if (startingRef.current === attempt) startingRef.current = null
     }
   }, [discussionId, finishCloseAfterTransition, muted, phase, releaseMedia])
@@ -290,12 +337,13 @@ export function useVoiceSession(discussionId: string | null) {
   }, [stop])
   useEffect(() => () => {
     startAttemptRef.current++
+    gatheringRef.current?.abort()
     if (closeTimerRef.current !== null) window.clearTimeout(closeTimerRef.current)
     const currentDiscussion = discussionRef.current
     const currentSession = sessionRef.current
     releaseMedia()
     if (currentDiscussion && currentSession) {
-      void api.post(`/api/apps/nova/discussions/${encodeURIComponent(currentDiscussion)}/voice-sessions/${encodeURIComponent(currentSession)}/close`)
+      void api.post(`/api/apps/nova/discussions/${encodeURIComponent(currentDiscussion)}/voice-sessions/${encodeURIComponent(currentSession)}/close`).catch(() => undefined)
     }
   }, [releaseMedia])
 

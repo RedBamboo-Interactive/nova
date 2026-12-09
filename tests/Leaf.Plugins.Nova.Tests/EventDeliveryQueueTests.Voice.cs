@@ -267,6 +267,7 @@ public sealed partial class EventDeliveryQueueTests
         }
 
         public JsonElement AdmissionRequest { get; private set; }
+        public VoiceSessionService Voice => voice;
 
         public async Task StartAsync(bool useComputeDefault = false)
         {

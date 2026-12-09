@@ -102,6 +102,20 @@ function CallSettingsFixture() {
   )
 }
 
+function RelayFixture() {
+  const voice = useVoiceSession("relay-fixture")
+  return <main>
+    <button onClick={voice.open}>Open call</button>
+    <button onClick={() => void voice.start({ provider: "voice-pipeline" })}>Local Voice</button>
+    <button onClick={() => void voice.start({ provider: "openai-live" })}>GPT-Live</button>
+    <button onClick={() => void voice.start({ provider: "voice-pipeline" }, true)}>Reconnect call</button>
+    <button onClick={() => void voice.stop()}>End call</button>
+    <output data-testid="phase">{voice.phase}</output>
+    <output data-testid="error">{voice.error}</output>
+    <output data-testid="session">{voice.sessionId}</output>
+  </main>
+}
+
 const query = new URLSearchParams(window.location.search)
 createRoot(document.getElementById("root")!).render(query.has("settings") ? <CallSettingsFixture />
-  : query.has("lifecycle") ? <LifecycleFixture /> : <Fixture />)
+  : query.has("relay") ? <RelayFixture /> : query.has("lifecycle") ? <LifecycleFixture /> : <Fixture />)

@@ -8,7 +8,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Leaf.Plugins.Nova;
 
-public sealed class VoiceSessionService(
+public sealed partial class VoiceSessionService(
     DiscussionStore store,
     MessagePipeline pipeline,
     RedComputeClient redCompute,
@@ -78,12 +78,15 @@ public sealed class VoiceSessionService(
         string offerSdp, CancellationToken ct, string? cause = null)
         => StartAsync(discussion, offerSdp, ct, cause, new(null, null, null));
 
-    internal async Task<RedComputeClient.ProxyResult> StartAsync(DiscussionRead discussion,
-        string offerSdp, CancellationToken ct, string? cause, VoiceCallSelection selection)
+    private sealed record CallSettings(AgentInfo Agent, VoicePreferences Preferences,
+        string? Provider, string? SpeechProvider, string? Voice);
+
+    private async Task<(CallSettings? Settings, RedComputeClient.ProxyResult? Error)> ResolveCallAsync(
+        DiscussionRead discussion, VoiceCallSelection selection, CancellationToken ct)
     {
         var agent = discussion.AgentId is null ? null : await agents.GetAgentAsync(discussion.AgentId, ct);
         if (agent is null)
-            return Json(422, new { error = "missing_agent", message = "The discussion has no linked Agent" });
+            return (null, Json(422, new { error = "missing_agent", message = "The discussion has no linked Agent" }));
 
         var defaults = await VoicePreferences.ReadAgentAsync(entities, agent.Id, ct);
         var preferences = (discussion.VoicePreferences ?? VoicePreferences.Empty).Over(defaults);
@@ -101,17 +104,43 @@ public sealed class VoiceSessionService(
         }
         catch (InvalidOperationException ex)
         {
-            return Json(422, new { error = "invalid_voice_configuration", message = ex.Message });
+            return (null, Json(422, new { error = "invalid_voice_configuration", message = ex.Message }));
         }
 
         var provider = selection.Provider ?? voiceBinding?.ProviderSlug;
         var voice = selection.Voice ?? voiceBinding?.ProviderVoiceId;
         if (selection.SpeechProvider is not null && voice is null)
-            return Json(422, new { error = "missing_voice", message = "Select a voice for this speech provider" });
+            return (null, Json(422, new { error = "missing_voice", message = "Select a voice for this speech provider" }));
 
+        return (new(agent, preferences, provider, selection.SpeechProvider, voice), null);
+    }
+
+    internal async Task<RedComputeClient.ProxyResult> StartAsync(DiscussionRead discussion,
+        string offerSdp, CancellationToken ct, string? cause, VoiceCallSelection selection,
+        string? relayTicket = null, string? subject = null)
+    {
         return await _discussionGate.RunAsync(discussion.Id, async () =>
         {
-            discussion = await store.GetAsync(discussion.Id, ct) ?? discussion;
+            var current = await store.GetAsync(discussion.Id, ct);
+            if (current is null || current.OwnerId != discussion.OwnerId || current.AgentId != discussion.AgentId
+                || current.Confidential != discussion.Confidential)
+                return Json(404, new { error = "not_found" });
+            discussion = current;
+            if (DiscussionMutationPolicy.RejectSend(discussion) || DiscussionApplicationOwner.IsForeign(discussion))
+                return Json(409, new { error = "discussion_read_only" });
+            var (settings, error) = await ResolveCallAsync(discussion, selection, ct);
+            if (settings is null) return error!;
+            var (agent, preferences, provider, speechProvider, voice) = settings;
+
+            string? computeTicket = null;
+            if (relayTicket is not null)
+            {
+                provider ??= await GetDefaultCallProviderAsync(ct);
+                computeTicket = ConsumeRelayTicket(relayTicket, discussion, provider, subject);
+                if (computeTicket is null)
+                    return Json(422, new { error = "invalid_relay_ticket", message = "Request fresh relay credentials and try again." });
+            }
+            ct.ThrowIfCancellationRequested();
             foreach (var existing in _bindings.Values
                 .Where(binding => binding.DiscussionId == discussion.Id)
                 .OrderBy(binding => binding.VoiceSessionId, StringComparer.Ordinal)
@@ -151,7 +180,7 @@ public sealed class VoiceSessionService(
                 ["offerSdp"] = offerSdp,
                 ["provider"] = provider,
                 ["voice"] = voice,
-                ["speechProvider"] = selection.SpeechProvider,
+                ["speechProvider"] = speechProvider,
                 ["listeningLanguage"] = provider == "voice-pipeline" ? preferences.ListeningLanguage : null,
                 ["replyLanguage"] = preferences.Language,
                 ["instructions"] = instructions,
@@ -162,7 +191,10 @@ public sealed class VoiceSessionService(
             // When Compute chooses the default provider, it decides whether that provider can negotiate exact results.
             var acceptsExactTurnResults = provider is null or "voice-pipeline";
             if (acceptsExactTurnResults) admission["acceptsExactTurnResults"] = true;
+            if (computeTicket is not null) admission["relayTicket"] = computeTicket;
             var result = await redCompute.CreateVoiceSessionAsync(admission, provenance, ct);
+            if (computeTicket is not null && result.StatusCode is < 200 or >= 300)
+                return RelayFailure(result.StatusCode);
             if (result.StatusCode is >= 200 and < 300)
             {
                 try
