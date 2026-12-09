@@ -3,7 +3,7 @@ import { createHash } from "node:crypto"
 import { readFileSync as readFileRaw } from "node:fs"
 import { join, resolve } from "node:path"
 import test from "node:test"
-import { buildMetadata, canonical, checkDependencyCommits, hashFile, validateExactVersionOverride, validateInput } from "../scripts/release/metadata.mjs"
+import { buildMetadata, canonical, checkDependencyCommits, facts, hashFile, validateDescriptor, validateExactVersionOverride, validateInput } from "../scripts/release/metadata.mjs"
 
 const root = resolve(import.meta.dirname, "..")
 const readFileSync = (path, encoding) => {
@@ -145,6 +145,45 @@ test("metadata bytes are deterministic and channel-neutral", () => {
     "web/pnpm-lock.yaml",
   ])
   assert.deepEqual(metadata.buildInputs.map((item) => item.id).sort(), ["leaf-sdk", "redbamboo-chat", "redbamboo-ui", "redbamboo-utility", "redbamboo-workflow"])
+})
+
+test("release target overrides select Linux and preserve the Windows default", () => {
+  const input = validProducer()
+  const source = {}
+  const defaults = buildMetadata(input, manifest, source)
+  const windows = buildMetadata(input, manifest, source, { operatingSystem: "windows", architecture: "x64" })
+  const linux = buildMetadata(input, manifest, source, { operatingSystem: "linux" })
+  assert.deepEqual(defaults.targetPlatform, { operatingSystem: "windows", architecture: "x64" })
+  assert.equal(canonical(windows), canonical(defaults))
+  assert.deepEqual(linux.targetPlatform, { operatingSystem: "linux", architecture: "x64" })
+  assert.deepEqual({ ...linux, targetPlatform: windows.targetPlatform }, windows)
+  assert.deepEqual(input.targetPlatform, windows.targetPlatform)
+  assert.throws(() => buildMetadata(input, manifest, source, { operatingSystem: "macos" }), /--target-os/)
+  assert.throws(() => buildMetadata(input, manifest, source, { architecture: "arm64" }), /--target-arch/)
+})
+
+test("Linux validation rejects a Windows descriptor even when the package bytes match", () => {
+  const metadata = buildMetadata(validProducer(), manifest, { novaCommit: "b".repeat(40) }, { operatingSystem: "linux" })
+  const artifact = join(root, "plugin.json")
+  const locks = Object.fromEntries(metadata.dependencyLocks.map(({ id }) => [id, artifact]))
+  const descriptor = {
+    componentId: "nova",
+    componentKind: "extension",
+    version: manifest.version,
+    classification: "protected",
+    compatibility: metadata.compatibility,
+    targetPlatform: { operatingSystem: "linux", architecture: "x64" },
+    artifact: facts(artifact),
+    evidence: {
+      repository: metadata.repository,
+      build: metadata.build,
+      buildInputs: metadata.buildInputs,
+      dependencyLocks: metadata.dependencyLocks.map((lock) => ({ ...lock, ...facts(artifact) })),
+    },
+    sboms: [],
+  }
+  assert.doesNotThrow(() => validateDescriptor(descriptor, metadata, artifact, locks, manifest.version))
+  assert.throws(() => validateDescriptor({ ...descriptor, targetPlatform: producer.targetPlatform }, metadata, artifact, locks, manifest.version), /target platform/)
 })
 
 test("a committed dependency commit fails closed before release output", () => {

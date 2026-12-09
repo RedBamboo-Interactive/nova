@@ -118,7 +118,12 @@ export function checkDependencyCommits(supplied, checkouts) {
   ]) if (actual !== expected) fail(`The ${label} checkout is at ${actual}, but the builder supplied ${expected}.`)
 }
 
-export function buildMetadata(input, manifest, source) {
+export function buildMetadata(input, manifest, source, {
+  operatingSystem = input.targetPlatform.operatingSystem,
+  architecture = input.targetPlatform.architecture,
+} = {}) {
+  if (operatingSystem !== "windows" && operatingSystem !== "linux") fail("--target-os must be windows or linux.")
+  if (architecture !== "x64") fail("--target-arch must be x64 for Nova extensions.")
   const compatibility = { kernelApi: manifest.kernelApi }
   addOptional(compatibility, "computeApi", manifest.computeApi)
   addOptional(compatibility, "productVersion", manifest.productVersion)
@@ -127,7 +132,7 @@ export function buildMetadata(input, manifest, source) {
     metadataType: "redleaf-extension-release-metadata",
     classification: input.classification,
     compatibility,
-    targetPlatform: input.targetPlatform,
+    targetPlatform: { operatingSystem, architecture },
     buildId: `source-${source.novaCommit}`,
     builtAt: source.builtAt,
     repository: { id: input.component.id, repositoryUrl: source.novaUrl, commit: source.novaCommit },
@@ -152,6 +157,7 @@ export function buildMetadata(input, manifest, source) {
 export function validateDescriptor(descriptor, metadata, artifactPath, lockFiles, expectedVersion) {
   const artifact = facts(artifactPath)
   if (descriptor.componentId !== "nova" || descriptor.version !== expectedVersion || descriptor.classification !== "protected" || descriptor.componentKind !== "extension") fail("Descriptor Nova identity/classification is invalid.")
+  if (canonical(descriptor.targetPlatform) !== canonical(metadata.targetPlatform)) fail("Descriptor target platform does not match release metadata.")
   if (canonical(descriptor.compatibility) !== canonical(metadata.compatibility) || canonical(descriptor.evidence.buildInputs) !== canonical(metadata.buildInputs)) fail("Descriptor compatibility or build inputs drifted from metadata.")
   if (descriptor.evidence.repository.commit !== metadata.repository.commit || descriptor.evidence.build.backendProject !== "src/Leaf.Plugins.Nova/Leaf.Plugins.Nova.csproj" || descriptor.evidence.build.frontendDirectory !== "web") fail("Descriptor source or build layout is invalid.")
   if (descriptor.artifact.sha256 !== artifact.sha256 || descriptor.artifact.sizeBytes !== artifact.sizeBytes) fail("Descriptor artifact facts do not match actual bytes.")
@@ -207,6 +213,9 @@ function collect(get) {
     redleafCommit: supplied.redleaf,
     redbambooCommit: supplied.redbamboo,
     builtAt,
+  }, {
+    operatingSystem: get("target-os", true),
+    architecture: get("target-arch", true),
   })
   return {
     metadata,
