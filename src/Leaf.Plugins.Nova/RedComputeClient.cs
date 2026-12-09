@@ -40,6 +40,9 @@ public sealed class SessionMessage
     /// </summary>
     public string? MessageUid { get; set; }
 
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? TurnId { get; set; }
+
     /// <summary>
     /// Launching tool call of the background work (a subagent) this record belongs to.
     /// The chat client attaches such records to that call instead of the timeline.
@@ -1359,6 +1362,9 @@ public sealed class RedComputeClient(IComputeGateway gateway)
                 : null,
         MessageUid = el.TryGetProperty("messageUid", out var uid) && uid.ValueKind == JsonValueKind.String
             ? uid.GetString()
+            : null,
+        TurnId = el.TryGetProperty("turnId", out var turnId) && turnId.ValueKind == JsonValueKind.String
+            ? turnId.GetString()
             : null,
         AttachmentsJson = el.TryGetProperty("attachmentsJson", out var attachmentsJson)
             && attachmentsJson.ValueKind == JsonValueKind.String

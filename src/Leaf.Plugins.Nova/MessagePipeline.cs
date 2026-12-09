@@ -347,10 +347,12 @@ public sealed class MessagePipeline(
         string? delivery = null, string? idempotencyKey = null, string? displayContent = null,
         string? requestedMessageUid = null,
         CancellationToken ct = default, bool humanInitiated = true, string? cause = null,
-        string? callerSessionId = null, bool attendSession = false, bool dedicatedTurn = false)
+        string? callerSessionId = null, bool attendSession = false, bool dedicatedTurn = false,
+        string? requiredSessionId = null)
         => SendCoreAsync(discussion, userId, content, images, null, device, input,
             delivery, idempotencyKey, displayContent, persistUserMessage: true,
-            requestedMessageUid, ct, humanInitiated, cause, callerSessionId, attendSession, dedicatedTurn);
+            requestedMessageUid, ct, humanInitiated, cause, callerSessionId, attendSession, dedicatedTurn,
+            requiredSessionId);
 
     /// <summary>
     /// Starts a real discussion turn while keeping its bootstrap instruction out of
@@ -401,7 +403,8 @@ public sealed class MessagePipeline(
         ResolvedDevice device, string input, string? delivery, string? idempotencyKey,
         string? displayContent, bool persistUserMessage, string? requestedMessageUid,
         CancellationToken ct = default, bool humanInitiated = true, string? cause = null,
-        string? callerSessionId = null, bool attendSession = false, bool dedicatedTurn = false)
+        string? callerSessionId = null, bool attendSession = false, bool dedicatedTurn = false,
+        string? requiredSessionId = null)
     {
         // Endpoint checks provide the immediate 409, while this authoritative
         // re-read protects every internal caller that sends by explicit record.
@@ -414,6 +417,8 @@ public sealed class MessagePipeline(
         if (DiscussionApplicationOwner.IsForeign(current))
             return new(false, current.SessionId, DiscussionApplicationOwner.ErrorCode,
                 DiscussionApplicationOwner.Message(current));
+        if (requiredSessionId is not null && current.SessionId != requiredSessionId)
+            return new(false, current.SessionId, "session_changed", "The discussion's connected session changed.");
         discussion = current;
 
         discussion = await conversationUnread.EnsureBaselineAsync(discussion, ct);
@@ -689,6 +694,10 @@ public sealed class MessagePipeline(
                 return new(false, sessionId, attendance.ErrorCode ?? "attendance_failed",
                     attendance.ErrorMessage ?? "The session could not enable approvals. Please try sending again.");
         }
+
+        if (requiredSessionId is not null
+            && (await store.GetAsync(discussion.EntityId, ct))?.SessionId != requiredSessionId)
+            return new(false, sessionId, "session_changed", "The discussion's connected session changed.");
 
         await DiscussionOrchestration.RegisterPromptAsync(redCompute, entities, discussion, sessionId, requestedMessageUid,
             fromPerson: humanInitiated, logger, ct);

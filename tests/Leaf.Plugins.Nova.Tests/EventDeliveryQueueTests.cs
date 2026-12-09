@@ -712,6 +712,7 @@ public sealed partial class EventDeliveryQueueTests
 
         /// <summary>The queue item RedCompute answers an admission with, as raw JSON.</summary>
         public string? AdmissionItem { get; set; }
+        public Func<HttpRequestMessage, ComputeProvenance?, CancellationToken, Task<HttpResponseMessage?>>? HandleRequest { get; set; }
 
         public sealed record Admitted(string Session, string Text, string? MessageUid, string? Key,
             string? Content = null, string? Metadata = null, string? Delivery = null, bool? WaitForDelivery = null);
@@ -725,6 +726,8 @@ public sealed partial class EventDeliveryQueueTests
                 sessionContexts.Add((path, provenance?.Context.Where(c => c.Kind == "session")
                     .Select(c => c.Id ?? "").ToArray() ?? []));
             }
+            if (HandleRequest is { } handle && await handle(request, provenance, ct) is { } response)
+                return response;
             if (request.Method == HttpMethod.Post && path == "/ai-session/sessions")
             {
                 var number = Interlocked.Increment(ref SessionsRequested);

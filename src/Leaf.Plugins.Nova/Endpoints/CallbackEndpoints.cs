@@ -514,7 +514,21 @@ public static class CallbackEndpoints
 
     public static void Map(RouteGroupBuilder group)
     {
-        group.MapPost("/callbacks/session-complete", HandleSessionCompleteAsync)
+        group.MapPost("/callbacks/session-complete", async (HttpContext ctx, DiscussionStore store,
+            EventInjector injector, LiveEvents live, VoiceSessionService voice) =>
+        {
+            if (!ctx.Request.Query.TryGetValue("voiceSessionId", out var voiceSessionId))
+                return await HandleSessionCompleteAsync(ctx, store, injector, live);
+            if (!IsLoopback(ctx)) return Results.Forbid();
+            JsonElement body;
+            try { body = await ctx.Request.ReadFromJsonAsync<JsonElement>(ctx.RequestAborted); }
+            catch (JsonException) { return Results.BadRequest(new { error = "invalid_body" }); }
+            if (body.ValueKind != JsonValueKind.Object)
+                return Results.BadRequest(new { error = "invalid_body" });
+            voice.NotifyDelegationSettled(ctx.Request.Query["discussionId"].ToString(), voiceSessionId.ToString(),
+                ctx.Request.Query["voiceDelegationId"].ToString(), body);
+            return Results.Ok();
+        })
             .WithSummary("RedCompute webhook reporting that a delegated session finished a turn, injected into the discussion named by the discussionId query parameter. Loopback callers only and not meant for Agents; body needs sessionId.");
         group.MapPost("/callbacks/session-question", HandleSessionQuestionAsync)
             .WithSummary("RedCompute webhook reporting that a delegated session is blocked on a question, injected into the discussion named by the discussionId query parameter. Loopback callers only and not meant for Agents; body needs sessionId and requestId.");

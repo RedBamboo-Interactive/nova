@@ -43,6 +43,7 @@ public sealed class VoiceBackendForwarder(ILogger<VoiceBackendForwarder>? logger
         public required string VoiceSessionId { get; init; }
         public required string DiscussionId { get; init; }
         public required string AiSessionId { get; init; }
+        public bool ExactVoiceTurns { get; init; }
         public object Lock { get; } = new();
         // Transcript position at admission: the voice already received everything up to
         // here as initial history. Null until a baseline snapshot has been seen.
@@ -61,16 +62,23 @@ public sealed class VoiceBackendForwarder(ILogger<VoiceBackendForwarder>? logger
 
     /// <param name="initial">The snapshot the voice session's initial history came from.</param>
     public void Open(string voiceSessionId, string discussionId, string aiSessionId,
-        SessionSnapshot? initial)
+        SessionSnapshot? initial, bool exactVoiceTurns = false)
     {
         var tracked = new Tracked
         {
             VoiceSessionId = voiceSessionId,
             DiscussionId = discussionId,
             AiSessionId = aiSessionId,
+            ExactVoiceTurns = exactVoiceTurns,
             Watermark = initial is null ? null : BaselineWatermark(initial),
         };
         _sessions[voiceSessionId] = tracked;
+    }
+
+    internal void ClaimDelegationAnswers(string voiceSessionId, IEnumerable<string> assistantUids)
+    {
+        if (_sessions.TryGetValue(voiceSessionId, out var tracked))
+            lock (tracked.Lock) tracked.Delivered.UnionWith(assistantUids);
     }
 
     public void Close(string voiceSessionId)
@@ -144,7 +152,7 @@ public sealed class VoiceBackendForwarder(ILogger<VoiceBackendForwarder>? logger
                 }
                 finals = SelectBackendFinals(snapshot, tracked.Watermark.Value,
                     tracked.Delivered, tracked.PendingDelegationPrompts.Keys.ToHashSet(StringComparer.Ordinal),
-                    tracked.CancelledDelegationPrompts);
+                    tracked.CancelledDelegationPrompts, tracked.ExactVoiceTurns);
                 foreach (var final in finals) tracked.Delivered.Add(final.MessageUid);
             }
             for (var index = 0; index < finals.Count; index++)
@@ -196,7 +204,7 @@ public sealed class VoiceBackendForwarder(ILogger<VoiceBackendForwarder>? logger
     /// </summary>
     internal static List<BackendFinal> SelectBackendFinals(SessionSnapshot snapshot, long watermark,
         HashSet<string> delivered, IReadOnlySet<string> pendingDelegationPrompts,
-        HashSet<string>? cancelledDelegationPrompts = null)
+        HashSet<string>? cancelledDelegationPrompts = null, bool exactVoiceTurns = false)
     {
         var groups = new List<(string Key, string? Prompt, long First, List<SessionMessage> Records)>();
         var index = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -222,10 +230,21 @@ public sealed class VoiceBackendForwarder(ILogger<VoiceBackendForwarder>? logger
         foreach (var group in groups)
         {
             if (group.First <= watermark || delivered.Contains(group.Key)
-                || group.Key.StartsWith("voice:", StringComparison.Ordinal)
-                || group.Prompt is not null && pendingDelegationPrompts.Contains(group.Prompt))
+                || group.Key.StartsWith("voice:", StringComparison.Ordinal))
                 continue;
-            if (group.Prompt is not null && cancelledDelegationPrompts?.Contains(group.Prompt) == true)
+
+            var turnId = exactVoiceTurns ? group.Records.Select(message => message.TurnId)
+                .FirstOrDefault(id => id is not null) : null;
+            // Compute's dedicated queue delivery uses the voice prompt UID as the turn ID.
+            // This remains true if later direct speech or a replacement call lands in history.
+            if (turnId is not null && turnId.StartsWith("voice:", StringComparison.Ordinal)
+                && turnId.EndsWith(":user", StringComparison.Ordinal))
+                continue;
+            if (exactVoiceTurns && turnId is null && pendingDelegationPrompts.Count > 0)
+                continue;
+            var promptUid = turnId ?? group.Prompt;
+            if (promptUid is not null && pendingDelegationPrompts.Contains(promptUid)) continue;
+            if (promptUid is not null && cancelledDelegationPrompts?.Contains(promptUid) == true)
             {
                 delivered.Add(group.Key);
                 continue;
