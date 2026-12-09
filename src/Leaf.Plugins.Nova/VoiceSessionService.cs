@@ -471,6 +471,7 @@ public sealed class VoiceSessionService(
         // the backend-update forwarder must neither speak it first nor speak it again.
         var prompts = new List<string?> { utterance.MessageUid };
         IReadOnlyList<string> answered = [];
+        var ownershipKnown = false;
         DiscussionRead? discussion = null;
         SendMessageOutcome? outcome = null;
         using var wait = binding.IsLocalPipeline
@@ -571,6 +572,7 @@ public sealed class VoiceSessionService(
                     : new LocalVoiceDelegation.Result(null, [], Failed: true);
                 if (exact is not null)
                 {
+                    ownershipKnown = exact.OwnershipKnown;
                     answered = exact.AssistantUids;
                     backendForwarder.ClaimDelegationAnswers(binding.VoiceSessionId, answered);
                 }
@@ -606,12 +608,14 @@ public sealed class VoiceSessionService(
         {
             binding.RunningDelegations.TryRemove(delegationId, out _);
             var cancelled = running.Stop.IsCancellationRequested;
-            backendForwarder.DelegationFinished(binding.VoiceSessionId, prompts, answered, cancelled);
+            backendForwarder.DelegationFinished(binding.VoiceSessionId, prompts, answered, cancelled,
+                unresolvedOwnership: binding.IsLocalPipeline && outcome is { Success: true } && !ownershipKnown);
             running.Stop.Dispose();
             if (cancelled && discussion is not null && outcome is { Success: true, QueueItemId: { } itemId }
                 && outcome.SessionId == binding.AiSessionId)
                 await InterruptVoiceInputAsync(binding, discussion, itemId,
                     binding.IsLocalPipeline ? outcome.MessageUid ?? utterance.MessageUid : utterance.MessageUid);
+            if (binding.IsLocalPipeline) await backendForwarder.ReplayDeferredAsync(binding.VoiceSessionId);
         }
     }
 
@@ -1046,7 +1050,7 @@ public sealed class VoiceSessionService(
     private static string TruncateForVoice(string content)
         => content.Length <= 1_500 ? content : content[..1_500] + "\n[The full answer remains available in chat.]";
 
-    internal static bool IsFinalPhase(string? phase)
+    private static bool IsFinalPhase(string? phase)
         => string.Equals(phase, "final", StringComparison.OrdinalIgnoreCase)
             || string.Equals(phase, "final_answer", StringComparison.OrdinalIgnoreCase);
 

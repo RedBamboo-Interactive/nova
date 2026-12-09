@@ -33,23 +33,24 @@ public sealed partial class EventDeliveryQueueTests
         fixture.Transcript =
         [
             Row(1, "user", "Check my settings", Prompt("a")),
-            Row(2, "assistant", "Let me check.", "assistant-a", Prompt("a"), "commentary"),
+            Row(2, "assistant", "Let me check.", "assistant-a", phase: "commentary"),
             Row(3, "user", "Nice to hear you", "voice:vs_1:2:user"),
             Row(4, "assistant", "Likewise.", "voice:vs_1:3:assistant"),
-            Row(5, "assistant", "Settings verified.", "assistant-a", Prompt("a"), "final_answer"),
-            Row(6, "user", "Typed on the same discussion", typed.MessageUid!),
-            Row(7, "assistant", "Typed reply.", "assistant-typed", typed.MessageUid, "final_answer"),
-            Row(8, "user", "What did you just say?", Prompt("b")),
-            Row(9, "assistant", "I said likewise.", "assistant-b", Prompt("b"), "final_answer"),
+            Row(5, "assistant", "An older snapshot of the answer.", "assistant-a", phase: "final_answer"),
+            Row(6, "assistant", "More settings detail.", "assistant-a-detail", phase: "final_answer"),
+            Row(7, "user", "Typed on the same discussion", typed.MessageUid!),
+            Row(8, "assistant", "Typed reply.", "assistant-typed", phase: "final_answer"),
+            Row(9, "user", "What did you just say?", Prompt("b")),
+            Row(10, "assistant", "I said likewise.", "assistant-b", phase: "final_answer"),
         ];
         // The cursor page visible to chat can settle before the delegation callback or
-        // durable receipt is observed. The voice owns both of its finals already.
+        // durable receipt is observed. Untagged results wait for receipt ownership.
         await fixture.ReconcileAsync();
-        Assert.Equal("Typed reply.", Assert.Single(fixture.HistoryUpdates).GetProperty("content").GetString());
+        Assert.Empty(fixture.HistoryUpdates);
         Assert.DoesNotContain(fixture.Updates, update => update.Kind == "commentary");
 
         fixture.LoseAcknowledgementFor = "a";
-        fixture.Settle("a", "assistant-a");
+        fixture.Settle("a", "assistant-a", content: "Settings verified.", additionalUid: "assistant-a-detail");
         fixture.Notify("a", Prompt("b")); // wrong prompt is ignored
         fixture.Notify("a");
         fixture.Notify("a");
@@ -57,9 +58,10 @@ public sealed partial class EventDeliveryQueueTests
             && update.Kind == "commentary"));
         // The second callback is lost. Recover from the exact durable receipt while
         // Compute's current session snapshot is Active for an unrelated later turn.
-        fixture.Settle("b", "assistant-b");
+        fixture.Settle("b", "assistant-b", content: "I said likewise.");
         await fixture.World.WaitUntilAsync(() => fixture.Updates.Count(update => update.Kind == "commentary") == 2);
         await fixture.World.WaitUntilAsync(() => fixture.UpdateAttempts.Count(id => id == "result:vs_1:a") == 2);
+        await fixture.World.WaitUntilAsync(() => !fixture.HistoryUpdates.IsEmpty);
         await fixture.ReconcileAsync();
         await fixture.DelegateAsync("a", "Check my settings");
         await fixture.UtteranceAsync("assistant", "Settings verified.", "voice:vs_1:9:assistant", "played", "a");
@@ -67,7 +69,8 @@ public sealed partial class EventDeliveryQueueTests
             fixture.Updates.Where(update => update.Kind == "commentary")
                 .Select(update => (update.Delegation, update.Content)));
         Assert.Equal(2, fixture.UpdateAttempts.Count(id => id == "result:vs_1:a"));
-        Assert.Single(fixture.HistoryUpdates);
+        Assert.Equal("Typed reply.", Assert.Single(fixture.HistoryUpdates).GetProperty("content").GetString());
+        Assert.Empty(fixture.TranscriptReads);
         Assert.Equal(2, fixture.Admitted.Count);
         Assert.Equal(new[] { "Likewise." }, fixture.World.Stream.Snapshot()
             .Where(message => message.Role == "assistant").Select(message => message.Content));
@@ -93,37 +96,64 @@ public sealed partial class EventDeliveryQueueTests
         fixture.Transcript =
         [
             Row(1, "user", "Keep working if the call drops", Prompt("retired")),
-            Row(2, "assistant", "Old call result.", "retired-result", Prompt("retired"), "final"),
+            Row(2, "assistant", "Old call result.", "retired-result", phase: "final"),
         ];
-        fixture.Settle("retired", "retired-result");
+        fixture.Settle("retired", "retired-result", content: "Old call result.");
         fixture.Notify("retired");
         await fixture.ReconcileAsync();
         Assert.Empty(fixture.HistoryUpdates);
         Assert.DoesNotContain(fixture.Updates, update => update.Kind == "commentary");
         Assert.Single(fixture.Interrupts);
+
+        fixture.Transcript = [.. fixture.Transcript,
+            Row(3, "user", "New typed input", "new-input"),
+            Row(4, "assistant", "Independent reply.", "new-reply", "new-input", "final")];
+        await fixture.ReconcileAsync();
+        Assert.Equal("Independent reply.", Assert.Single(fixture.HistoryUpdates).GetProperty("content").GetString());
     }
 
     [Theory]
-    [InlineData("failed", null)]
+    [InlineData("failed", "failed")]
+    [InlineData("cancelled", "interrupted")]
     [InlineData("delivered", "interrupted")]
     [InlineData("delivered", "failed")]
+    [InlineData("delivered", "unavailable")]
+    [InlineData("delivered", null)]
     public async Task Local_voice_does_not_read_partial_text_from_an_unsuccessful_turn(string state, string? outcome)
     {
         using var fixture = new VoiceFixture();
         await fixture.StartAsync();
         await fixture.DelegateAsync("failed", "Check my settings");
         await fixture.World.WaitUntilAsync(() => fixture.ReceiptReads.Contains("failed"));
-        fixture.Transcript =
-        [
-            Row(1, "user", "Check my settings", Prompt("failed")),
-            Row(2, "assistant", "Partial answer.", "partial", Prompt("failed"), "final_answer"),
-        ];
-        fixture.Settle("failed", "partial", state, outcome);
+        var user = Row(1, "user", "Check my settings", Prompt("failed"));
+        fixture.Transcript = state == "delivered"
+            ? [user, Row(2, "assistant", "Partial answer.", "partial", phase: "final_answer")]
+            : [user];
+        await fixture.ReconcileAsync();
+        fixture.Settle("failed", "partial", state, outcome, content: "Unverified partial result.");
         fixture.Notify("failed");
         await fixture.World.WaitUntilAsync(() => fixture.Updates.Any(update => update.Kind == "failed"));
         await fixture.ReconcileAsync();
         Assert.DoesNotContain(fixture.Updates, update => update.Kind == "commentary");
         Assert.Empty(fixture.HistoryUpdates);
+        Assert.Empty(fixture.TranscriptReads);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Local_voice_rejects_a_receipt_with_a_different_input_or_result_turn(bool wrongInput)
+    {
+        using var fixture = new VoiceFixture();
+        await fixture.StartAsync();
+        await fixture.DelegateAsync("mismatch", "Check my settings");
+        await fixture.World.WaitUntilAsync(() => fixture.ReceiptReads.Contains("mismatch"));
+        fixture.Settle("mismatch", "mismatched-answer", content: "Answer for a different request.",
+            receiptPrompt: wrongInput ? Prompt("other") : null, resultTurnId: wrongInput ? null : Prompt("other"));
+        fixture.Notify("mismatch");
+        await fixture.World.WaitUntilAsync(() => fixture.Updates.Any(update => update.Kind == "failed"));
+        Assert.DoesNotContain(fixture.Updates, update => update.Kind == "commentary");
+        Assert.Empty(fixture.TranscriptReads);
     }
 
     private static string Prompt(string delegation) => $"voice:vs_1:{delegation}:user";
@@ -147,7 +177,10 @@ public sealed partial class EventDeliveryQueueTests
         public string? LoseAcknowledgementFor { get; set; }
         public readonly ConcurrentQueue<JsonElement> HistoryUpdates = new();
         public readonly ConcurrentQueue<string> Interrupts = new();
-        private readonly ConcurrentDictionary<string, (string AssistantUid, string State, string? Outcome)> settled = new();
+        public readonly ConcurrentQueue<string> TranscriptReads = new();
+        private sealed record Settlement(string[] AssistantUids, string QueueState, string? State, string? Content,
+            string? ReceiptPrompt, string? ResultTurnId);
+        private readonly ConcurrentDictionary<string, Settlement> settled = new();
         private readonly ConcurrentDictionary<string, string> callbackIds = new();
         private readonly ConcurrentDictionary<string, byte> acceptedUpdates = new();
 
@@ -181,13 +214,17 @@ public sealed partial class EventDeliveryQueueTests
                 aiSessionId = "voice-ai",
             }), CancellationToken.None));
 
-        public void Settle(string id, string assistantUid, string state = "delivered", string? outcome = "completed")
-            => settled[id] = (assistantUid, state, outcome);
+        public void Settle(string id, string assistantUid, string queueState = "delivered", string? state = "completed",
+            string? content = null, string? receiptPrompt = null, string? resultTurnId = null, string? additionalUid = null)
+            => settled[id] = new(additionalUid is null ? [assistantUid] : [assistantUid, additionalUid],
+                queueState, state, content, receiptPrompt, resultTurnId);
 
         public void Notify(string id, string? promptUid = null)
             => voice.NotifyDelegationSettled(World.Discussion().Id, "vs_1", id,
                 JsonSerializer.SerializeToElement(new { sessionId = "voice-ai", callbackId = callbackIds[Prompt(id)],
-                    promptMessageUid = promptUid ?? Prompt(id), turnId = Prompt(id), turnOutcome = "completed" }));
+                    promptMessageUid = promptUid ?? Prompt(id), turnId = BoundTurn(id), turnOutcome = "completed" }));
+
+        private static string BoundTurn(string id) => $"model-turn-{id}";
 
         public Task ReconcileAsync()
             => forwarder.OnSettledAsync(World.Discussion().Id, "voice-ai", new("Idle", null, null, [Transcript[^1]]),
@@ -247,22 +284,25 @@ public sealed partial class EventDeliveryQueueTests
             if (path.StartsWith("/ai-session/sessions/voice-ai/input-queue/q_"))
             {
                 Assert.Contains(provenance!.Context, item => item.Kind == "discussion" && item.Id == World.Discussion().Id);
-                var id = path.Split("q_")[1];
+                var suffix = path.Split("q_")[1].Split('?');
+                Assert.Equal("includeTurnResult=true", suffix[1]);
+                var id = suffix[0];
                 ReceiptReads.Add(id);
-                var complete = settled.TryGetValue(id, out var receipt);
-                return Json(new { id = $"q_{id}", sessionId = "voice-ai", messageUid = Prompt(id),
-                    state = complete ? receipt.State : "pending", deliveredMessageUid = complete ? Prompt(id) : null,
-                    turnId = complete ? Prompt(id) : null,
-                    turn = complete ? new { turnId = Prompt(id), outcome = receipt.Outcome, endedAt = DateTimeOffset.UtcNow,
-                        assistantMessageUid = receipt.AssistantUid } : null });
+                settled.TryGetValue(id, out var receipt);
+                var boundTurn = receipt?.QueueState == "delivered" ? BoundTurn(id) : null;
+                return Json(new { id = $"q_{id}", sessionId = "voice-ai", messageUid = receipt?.ReceiptPrompt ?? Prompt(id),
+                    state = receipt?.QueueState ?? "pending", turnId = boundTurn,
+                    turnResult = receipt is null
+                        ? new { turnId = (string?)null, state = "pending", content = (string?)null, messageUids = Array.Empty<string>() }
+                        : receipt.State is null ? null : new { turnId = receipt.ResultTurnId ?? boundTurn,
+                            state = receipt.State, content = receipt.Content,
+                            messageUids = boundTurn is null ? [] : receipt.AssistantUids } });
             }
             if (path.StartsWith("/ai-session/sessions/voice-ai/transcript-page/compact"))
             {
-                var older = path.Contains("&before=previous");
-                var messages = Transcript.Where(message => older ? message.Sequence <= 2 : message.Sequence > 2).ToArray();
-                return Json(new { session = new { id = "voice-ai", status = "Active" }, messages,
-                    page = new { projection = "compact-v1", epoch = "test-epoch", throughSequence = messages.LastOrDefault()?.Sequence,
-                        hasEarlier = !older && Transcript.Length > 0, oldestCursor = older ? null : "previous", boundaryComplete = true } });
+                TranscriptReads.Enqueue(path);
+                return Json(new { session = new { id = "voice-ai", status = "Active" }, messages = Transcript,
+                    page = new { projection = "compact-v1", epoch = "test-epoch", boundaryComplete = true } });
             }
             if (path.StartsWith("/ai-session/sessions/voice-ai?") && request.Method == HttpMethod.Get)
                 return Json(new { session = new { id = "voice-ai", status = "Active" }, messages = Array.Empty<SessionMessage>() });

@@ -51,6 +51,8 @@ public sealed class VoiceBackendForwarder(ILogger<VoiceBackendForwarder>? logger
         public HashSet<string> Delivered { get; } = new(StringComparer.Ordinal);
         public Dictionary<string, int> PendingDelegationPrompts { get; } = new(StringComparer.Ordinal);
         public HashSet<string> CancelledDelegationPrompts { get; } = new(StringComparer.Ordinal);
+        public SessionSnapshot? DeferredSnapshot { get; set; }
+        public bool HasUnresolvedOwnership { get; set; }
         public bool Closed { get; set; }
     }
 
@@ -72,6 +74,16 @@ public sealed class VoiceBackendForwarder(ILogger<VoiceBackendForwarder>? logger
             ExactVoiceTurns = exactVoiceTurns,
             Watermark = initial is null ? null : BaselineWatermark(initial),
         };
+        foreach (var retired in _sessions.Values.Where(item => item.DiscussionId == discussionId))
+        {
+            lock (retired.Lock)
+            {
+                if (!retired.Closed) continue;
+                if (exactVoiceTurns && retired.AiSessionId == aiSessionId)
+                    tracked.HasUnresolvedOwnership |= retired.HasUnresolvedOwnership;
+                _sessions.TryRemove(retired.VoiceSessionId, out _);
+            }
+        }
         _sessions[voiceSessionId] = tracked;
     }
 
@@ -81,10 +93,29 @@ public sealed class VoiceBackendForwarder(ILogger<VoiceBackendForwarder>? logger
             lock (tracked.Lock) tracked.Delivered.UnionWith(assistantUids);
     }
 
+    internal Task ReplayDeferredAsync(string voiceSessionId)
+        => _sessions.TryGetValue(voiceSessionId, out var tracked)
+            ? ForwardSettledAsync(tracked, snapshot: null, CancellationToken.None) : Task.CompletedTask;
+
     public void Close(string voiceSessionId)
     {
-        if (_sessions.TryRemove(voiceSessionId, out var tracked))
-            lock (tracked.Lock) tracked.Closed = true;
+        if (!_sessions.TryGetValue(voiceSessionId, out var tracked)) return;
+        lock (tracked.Lock)
+        {
+            tracked.Closed = true;
+            if (tracked.ExactVoiceTurns && (tracked.HasUnresolvedOwnership || tracked.PendingDelegationPrompts.Count > 0))
+            {
+                // The backend can finish after the call retires. Retain the ownership uncertainty
+                // until the next call snapshots this discussion, without retaining its history.
+                tracked.HasUnresolvedOwnership = true;
+                tracked.DeferredSnapshot = null;
+                tracked.Delivered.Clear();
+                tracked.PendingDelegationPrompts.Clear();
+                tracked.CancelledDelegationPrompts.Clear();
+            }
+            else
+                _sessions.TryRemove(voiceSessionId, out _);
+        }
     }
 
     /// <summary>The turn answering this prompt belongs to the delegation, not to the forwarder.</summary>
@@ -98,12 +129,14 @@ public sealed class VoiceBackendForwarder(ILogger<VoiceBackendForwarder>? logger
 
     /// <param name="answeredAssistantUids">Turns returned to the delegation; never spoken again.</param>
     public void DelegationFinished(string voiceSessionId, IEnumerable<string?> promptUids,
-        IEnumerable<string> answeredAssistantUids, bool cancelled = false)
+        IEnumerable<string> answeredAssistantUids, bool cancelled = false, bool unresolvedOwnership = false)
     {
         if (!_sessions.TryGetValue(voiceSessionId, out var tracked)) return;
         lock (tracked.Lock)
         {
+            if (tracked.Closed) return;
             foreach (var uid in answeredAssistantUids) tracked.Delivered.Add(uid);
+            tracked.HasUnresolvedOwnership |= unresolvedOwnership;
             foreach (var uid in promptUids.OfType<string>().Distinct(StringComparer.Ordinal))
             {
                 if (cancelled) tracked.CancelledDelegationPrompts.Add(uid);
@@ -121,7 +154,7 @@ public sealed class VoiceBackendForwarder(ILogger<VoiceBackendForwarder>? logger
     {
         if (snapshot.Status != "Idle" || aiSessionId is null) return;
         var trackedSessions = _sessions.Values.Where(item =>
-            item.DiscussionId == discussionId && item.AiSessionId == aiSessionId).ToArray();
+            !item.Closed && item.DiscussionId == discussionId && item.AiSessionId == aiSessionId).ToArray();
         if (trackedSessions.Length == 0) return;
         if (refreshPromptContext is not null)
         {
@@ -139,25 +172,36 @@ public sealed class VoiceBackendForwarder(ILogger<VoiceBackendForwarder>? logger
             snapshot = contextual;
         }
         foreach (var tracked in trackedSessions)
+            await ForwardSettledAsync(tracked, snapshot, ct);
+    }
+
+    private async Task ForwardSettledAsync(Tracked tracked, SessionSnapshot? snapshot, CancellationToken ct)
+    {
+        List<BackendFinal> finals;
+        lock (tracked.Lock)
         {
-            List<BackendFinal> finals;
-            lock (tracked.Lock)
+            if (tracked.Closed) return;
+            var ownershipPending = tracked.ExactVoiceTurns && tracked.PendingDelegationPrompts.Count > 0;
+            if (snapshot is null)
             {
-                if (tracked.Closed) continue;
-                if (tracked.Watermark is null)
-                {
-                    // No admission baseline: adopt this snapshot as history, speak nothing old.
-                    tracked.Watermark = BaselineWatermark(snapshot);
-                    continue;
-                }
-                finals = SelectBackendFinals(snapshot, tracked.Watermark.Value,
-                    tracked.Delivered, tracked.PendingDelegationPrompts.Keys.ToHashSet(StringComparer.Ordinal),
-                    tracked.CancelledDelegationPrompts, tracked.ExactVoiceTurns);
-                foreach (var final in finals) tracked.Delivered.Add(final.MessageUid);
+                if (ownershipPending || tracked.DeferredSnapshot is not { } deferred) return;
+                snapshot = deferred;
             }
-            for (var index = 0; index < finals.Count; index++)
-                await DeliverAsync(tracked, finals[index], index == finals.Count - 1 ? Speak : Context, ct);
+            // An untagged final may be owned by a delegation whose receipt has not been observed.
+            // Revisit this settled snapshot after its result UIDs have been claimed.
+            tracked.DeferredSnapshot = ownershipPending ? snapshot : null;
+            if (tracked.Watermark is null)
+            {
+                tracked.Watermark = BaselineWatermark(snapshot);
+                return;
+            }
+            finals = SelectBackendFinals(snapshot, tracked.Watermark.Value,
+                tracked.Delivered, tracked.PendingDelegationPrompts.Keys.ToHashSet(StringComparer.Ordinal),
+                    tracked.CancelledDelegationPrompts, tracked.ExactVoiceTurns, tracked.HasUnresolvedOwnership);
+            foreach (var final in finals) tracked.Delivered.Add(final.MessageUid);
         }
+        for (var index = 0; index < finals.Count; index++)
+            await DeliverAsync(tracked, finals[index], index == finals.Count - 1 ? Speak : Context, ct);
     }
 
     /// <summary>A proactive message posted straight into the discussion (nova-message).</summary>
@@ -204,7 +248,8 @@ public sealed class VoiceBackendForwarder(ILogger<VoiceBackendForwarder>? logger
     /// </summary>
     internal static List<BackendFinal> SelectBackendFinals(SessionSnapshot snapshot, long watermark,
         HashSet<string> delivered, IReadOnlySet<string> pendingDelegationPrompts,
-        HashSet<string>? cancelledDelegationPrompts = null, bool exactVoiceTurns = false)
+        HashSet<string>? cancelledDelegationPrompts = null, bool exactVoiceTurns = false,
+        bool unresolvedOwnership = false)
     {
         var groups = new List<(string Key, string? Prompt, long First, List<SessionMessage> Records)>();
         var index = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -240,7 +285,7 @@ public sealed class VoiceBackendForwarder(ILogger<VoiceBackendForwarder>? logger
             if (turnId is not null && turnId.StartsWith("voice:", StringComparison.Ordinal)
                 && turnId.EndsWith(":user", StringComparison.Ordinal))
                 continue;
-            if (exactVoiceTurns && turnId is null && pendingDelegationPrompts.Count > 0)
+            if (exactVoiceTurns && turnId is null && (pendingDelegationPrompts.Count > 0 || unresolvedOwnership))
                 continue;
             var promptUid = turnId ?? group.Prompt;
             if (promptUid is not null && pendingDelegationPrompts.Contains(promptUid)) continue;
