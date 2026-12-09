@@ -64,12 +64,12 @@ public static class VoiceSessionEndpoints
             NoStore(ctx);
             var ct = ctx.RequestAborted;
             var discussion = await store.GetAsync(id, ct);
-            if (CallAccessDenied(discussion, ctx, explicitAccount: true) is { } denied) return denied;
+            if (RelayAccessDenied(discussion, ctx) is { } denied) return denied;
             JsonElement body;
             try { body = await ctx.Request.ReadFromJsonAsync<JsonElement>(ct); }
             catch (Exception ex) when (ex is JsonException or InvalidOperationException)
             { return Results.BadRequest(new { error = "invalid_body" }); }
-            if (!TryReadSelection(body, out var selection)) return InvalidSelection();
+            if (ReadSelection(body, out var selection, strict: true) is { } invalid) return invalid;
             var result = await voice.PreflightRelayAsync(discussion!, selection, ctx.User.FindFirst("sub")!.Value,
                 NovaComputeProvenance.RequestCause(ctx, discussion!.OwnerId), ct);
             return Results.Content(result.Content, result.ContentType, statusCode: result.StatusCode);
@@ -81,19 +81,25 @@ public static class VoiceSessionEndpoints
         {
             NoStore(ctx);
             var discussion = await store.GetAsync(id, ctx.RequestAborted);
-            if (CallAccessDenied(discussion, ctx) is { } denied) return denied;
+            if (discussion is null) return Results.NotFound();
+            if (!DiscussionAccessPolicy.CanRead(discussion, ctx)) return AccessDenied(discussion);
             JsonElement body;
             try { body = await ctx.Request.ReadFromJsonAsync<JsonElement>(ctx.RequestAborted); }
             catch { return Results.BadRequest(new { error = "invalid_body" }); }
             var offerSdp = String(body, "offerSdp");
             if (string.IsNullOrWhiteSpace(offerSdp) || offerSdp.Length > 256_000)
                 return Results.BadRequest(new { error = "invalid_sdp", message = "A valid SDP offer is required" });
-            if (!TryReadSelection(body, out var selection)) return InvalidSelection();
             var ticket = String(body, "relayTicket");
-            if (body.TryGetProperty("relayTicket", out _) && !Guid.TryParseExact(ticket, "N", out _))
-                return Results.UnprocessableEntity(new { error = "invalid_relay_ticket", message = "Request fresh relay credentials and try again." });
-            var result = await voice.StartAsync(discussion!, offerSdp, ctx.RequestAborted,
-                NovaComputeProvenance.RequestCause(ctx, discussion!.OwnerId), selection, ticket, ctx.User.FindFirst("sub")?.Value);
+            var hasTicket = body.TryGetProperty("relayTicket", out _);
+            if (hasTicket)
+            {
+                if (RelayAccessDenied(discussion, ctx) is { } denied) return denied;
+                if (!Guid.TryParseExact(ticket, "N", out _))
+                    return Results.UnprocessableEntity(new { error = "invalid_relay_ticket", message = "Request fresh relay credentials and try again." });
+            }
+            if (ReadSelection(body, out var selection, strict: hasTicket) is { } invalid) return invalid;
+            var result = await voice.StartAsync(discussion, offerSdp, ctx.RequestAborted,
+                NovaComputeProvenance.RequestCause(ctx, discussion.OwnerId), selection, ticket, ctx.User.FindFirst("sub")?.Value);
             return Results.Content(result.Content, result.ContentType, statusCode: result.StatusCode);
         })
             .WithSummary("Starts a voice session with a WebRTC offer.")
@@ -160,19 +166,17 @@ public static class VoiceSessionEndpoints
         => element.ValueKind == JsonValueKind.Object && element.TryGetProperty(name, out var value)
             && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
 
-    private static IResult? CallAccessDenied(DiscussionRead? discussion, HttpContext ctx, bool explicitAccount = false)
+    private static IResult? RelayAccessDenied(DiscussionRead? discussion, HttpContext ctx)
     {
         if (discussion is null) return Results.NotFound();
         if (!DiscussionAccessPolicy.CanRead(discussion, ctx)) return CallForbidden(discussion);
         var subject = ctx.User.FindFirst("sub")?.Value;
-        var local = subject == OwnerScope.LocalUser;
         if (ctx.User.Identity?.IsAuthenticated != true || string.IsNullOrWhiteSpace(subject)
+            || subject.Equals(OwnerScope.LocalUser, StringComparison.OrdinalIgnoreCase)
             || subject.Equals("system", StringComparison.OrdinalIgnoreCase)
             || subject.StartsWith("service:", StringComparison.OrdinalIgnoreCase)
-            || (local && explicitAccount)
             || (!DiscussionAccessPolicy.IsPersonAtNovaBrowser(ctx.User, discussion.Id)
-                && !DiscussionAccessPolicy.IsExplicitHuman(ctx.User)
-                && !(local && ctx.User.Identity.AuthenticationType == "LocalDefault")))
+                && !DiscussionAccessPolicy.IsExplicitHuman(ctx.User)))
             return CallForbidden(discussion);
         if (DiscussionMutationPolicy.RejectSend(discussion) || DiscussionApplicationOwner.IsForeign(discussion))
             return Results.Conflict(new { error = "discussion_read_only" });
@@ -183,18 +187,22 @@ public static class VoiceSessionEndpoints
         ? Results.NotFound()
         : Results.Json(new { error = "voice_call_forbidden", message = "You cannot start a voice call in this discussion." }, statusCode: 403);
 
-    private static bool TryReadSelection(JsonElement body, out VoiceCallSelection selection)
+    private static IResult? ReadSelection(JsonElement body, out VoiceCallSelection selection, bool strict)
     {
         selection = new(null, null, null);
-        if (body.ValueKind != JsonValueKind.Object) return false;
-        if (!body.TryGetProperty("selection", out var requested)) return true;
-        if (requested.ValueKind != JsonValueKind.Object) return false;
-        foreach (var field in new[] { "provider", "speechProvider", "voice" })
-            if (requested.TryGetProperty(field, out var value)
-                && value.ValueKind is not (JsonValueKind.String or JsonValueKind.Null))
-                return false;
+        if (body.ValueKind != JsonValueKind.Object) return Results.BadRequest(new { error = "invalid_body" });
+        if (!body.TryGetProperty("selection", out var requested)) return null;
+        if (requested.ValueKind != JsonValueKind.Object)
+            return Results.BadRequest(new { error = "invalid_voice_selection", message = "Call settings must be an object" });
+        if (strict)
+        {
+            foreach (var field in new[] { "provider", "speechProvider", "voice" })
+                if (requested.TryGetProperty(field, out var value)
+                    && value.ValueKind is not (JsonValueKind.String or JsonValueKind.Null))
+                    return InvalidSelection();
+        }
         selection = new(String(requested, "provider"), String(requested, "speechProvider"), String(requested, "voice"));
-        return selection.IsValid;
+        return selection.IsValid ? null : InvalidSelection();
     }
 
     private static IResult InvalidSelection() => Results.UnprocessableEntity(

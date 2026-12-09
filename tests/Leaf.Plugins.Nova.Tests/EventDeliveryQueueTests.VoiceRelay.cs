@@ -119,6 +119,49 @@ public sealed partial class EventDeliveryQueueTests
             fixture.World.Gateway.Paths.ToArray());
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task Voice_http_legacy_admission_keeps_existing_caller_and_discussion_scope(bool archived, bool foreign)
+    {
+        using var fixture = new VoiceFixture(provider: "openai-live");
+        fixture.World.Entity.Data["owner_id"] = "relay-owner";
+        if (archived) fixture.World.Entity.Data["status"] = "archived";
+        if (foreign) fixture.World.Entity.Data["owner_plugin"] = Guid.NewGuid().ToString();
+        await using var app = BuildVoiceRoutes(fixture);
+        var discussionId = fixture.World.Discussion().Id;
+        var agentExecution = new[]
+        {
+            new Claim("token_use", "execution"),
+            new Claim("execution_identity", JsonSerializer.Serialize(new
+            {
+                app = new { id = "nova" },
+                actor = new { kind = "agent", id = fixture.World.Store.AgentId },
+                beneficiary = new { kind = "user", id = "relay-owner" },
+                context = new[] { new { kind = "discussion", id = discussionId } },
+            })),
+        };
+        var selection = new { provider = "openai-live", voice = "fixture" };
+        var rejected = await VoiceRequestAsync(app, discussionId, "voice-sessions", "relay-owner",
+            new { offerSdp = "fixture", selection, relayTicket = Guid.NewGuid().ToString("N") }, agentExecution);
+        Assert.Equal(403, rejected.Status);
+        Assert.Empty(fixture.World.Gateway.Paths);
+        if (archived || foreign)
+        {
+            var readOnly = await VoiceRequestAsync(app, discussionId, "voice-sessions", "relay-owner",
+                new { offerSdp = "fixture", selection, relayTicket = Guid.NewGuid().ToString("N") });
+            Assert.Equal(409, readOnly.Status);
+            Assert.Empty(fixture.World.Gateway.Paths);
+        }
+
+        var admitted = await VoiceRequestAsync(app, discussionId, "voice-sessions", "relay-owner",
+            new { offerSdp = "fixture", selection }, agentExecution);
+        Assert.Equal(200, admitted.Status);
+        Assert.Equal("openai-live", fixture.AdmissionRequest.GetProperty("provider").GetString());
+        Assert.False(fixture.AdmissionRequest.TryGetProperty("relayTicket", out _));
+    }
+
     private static WebApplication BuildVoiceRoutes(VoiceFixture fixture)
     {
         var builder = WebApplication.CreateSlimBuilder();
@@ -131,7 +174,7 @@ public sealed partial class EventDeliveryQueueTests
     }
 
     private static async Task<(int Status, string Cache, string Body)> VoiceRequestAsync(
-        WebApplication app, string id, string operation, string subject, object body)
+        WebApplication app, string id, string operation, string subject, object body, Claim[]? claims = null)
     {
         var endpoint = ((IEndpointRouteBuilder)app).DataSources.SelectMany(source => source.Endpoints)
             .OfType<RouteEndpoint>().Single(route => route.RoutePattern.RawText == $"/api/apps/nova/discussions/{{id}}/{operation}");
@@ -141,7 +184,7 @@ public sealed partial class EventDeliveryQueueTests
         var context = new DefaultHttpContext
         {
             RequestServices = scope.ServiceProvider,
-            User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", subject)], "fixture")),
+            User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", subject), .. claims ?? []], "fixture")),
         };
         context.Request.RouteValues["id"] = id;
         context.Request.Method = "POST";

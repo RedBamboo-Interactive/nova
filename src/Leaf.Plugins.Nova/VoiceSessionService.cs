@@ -119,28 +119,33 @@ public sealed partial class VoiceSessionService(
         string offerSdp, CancellationToken ct, string? cause, VoiceCallSelection selection,
         string? relayTicket = null, string? subject = null)
     {
+        var (settings, error) = relayTicket is null ? await ResolveCallAsync(discussion, selection, ct) : (null, null);
+        if (error is not null) return error;
         return await _discussionGate.RunAsync(discussion.Id, async () =>
         {
             var current = await store.GetAsync(discussion.Id, ct);
-            if (current is null || current.OwnerId != discussion.OwnerId || current.AgentId != discussion.AgentId
-                || current.Confidential != discussion.Confidential)
-                return Json(404, new { error = "not_found" });
-            discussion = current;
-            if (DiscussionMutationPolicy.RejectSend(discussion) || DiscussionApplicationOwner.IsForeign(discussion))
-                return Json(409, new { error = "discussion_read_only" });
-            var (settings, error) = await ResolveCallAsync(discussion, selection, ct);
-            if (settings is null) return error!;
-            var (agent, preferences, provider, speechProvider, voice) = settings;
+            if (relayTicket is not null)
+            {
+                if (current is null || current.OwnerId != discussion.OwnerId || current.AgentId != discussion.AgentId
+                    || current.Confidential != discussion.Confidential)
+                    return Json(404, new { error = "not_found" });
+                if (DiscussionMutationPolicy.RejectSend(current) || DiscussionApplicationOwner.IsForeign(current))
+                    return Json(409, new { error = "discussion_read_only" });
+                (settings, error) = await ResolveCallAsync(current, selection, ct);
+                if (error is not null) return error;
+            }
+            discussion = current ?? discussion;
+            var (agent, preferences, provider, speechProvider, voice) = settings!;
 
             string? computeTicket = null;
             if (relayTicket is not null)
             {
+                ct.ThrowIfCancellationRequested();
                 provider ??= await GetDefaultCallProviderAsync(ct);
                 computeTicket = ConsumeRelayTicket(relayTicket, discussion, provider, subject);
                 if (computeTicket is null)
                     return Json(422, new { error = "invalid_relay_ticket", message = "Request fresh relay credentials and try again." });
             }
-            ct.ThrowIfCancellationRequested();
             foreach (var existing in _bindings.Values
                 .Where(binding => binding.DiscussionId == discussion.Id)
                 .OrderBy(binding => binding.VoiceSessionId, StringComparer.Ordinal)
