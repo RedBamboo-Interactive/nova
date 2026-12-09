@@ -10,6 +10,54 @@ namespace Leaf.Plugins.Nova.Tests;
 
 public sealed partial class EventDeliveryQueueTests
 {
+    [Theory]
+    [InlineData("voice-pipeline", null, true)]
+    [InlineData("voice-pipeline", false, false)]
+    [InlineData("openai-live", true, false)]
+    public async Task Voice_without_exact_local_admission_uses_legacy_serial_settlement(string provider,
+        bool? supportsExactTurnResults, bool supportsDelegationCancellation)
+    {
+        using var fixture = new VoiceFixture(supportsExactTurnResults, supportsDelegationCancellation, provider);
+        await fixture.StartAsync();
+        await fixture.DelegateAsync("serial", "Check my settings");
+        fixture.Transcript =
+        [
+            Row(1, "user", "Check my settings", Prompt("serial")),
+            Row(2, "assistant", "I'll check.", "serial-reply", phase: "commentary"),
+            Row(3, "assistant", "Settings verified.", "serial-reply", phase: "final_answer"),
+        ];
+        await fixture.World.WaitUntilAsync(() => fixture.LegacyReads.Contains(("Active", 3)));
+        await fixture.ReconcileAsync();
+        Assert.Equal("thinking", Assert.Single(fixture.Updates).Kind);
+        Assert.Empty(fixture.HistoryUpdates);
+
+        fixture.SnapshotStatus = "Idle";
+        await fixture.World.WaitUntilAsync(() => fixture.Updates.Any(update => update.Kind == "commentary"));
+        await fixture.ReconcileAsync();
+        Assert.Equal(("serial", "commentary", "Settings verified."),
+            Assert.Single(fixture.Updates, update => update.Kind == "commentary"));
+        Assert.Equal("result:vs_1:serial", Assert.Single(fixture.UpdateAttempts, id => id.StartsWith("result:")));
+        Assert.Empty(fixture.ReceiptReads);
+        Assert.DoesNotContain("/ai-session/sessions/voice-ai/callback", fixture.World.Gateway.Paths);
+        Assert.Empty(fixture.HistoryUpdates);
+    }
+
+    [Fact]
+    public async Task Local_voice_on_older_compute_still_cancels_the_admitted_queue_item()
+    {
+        using var fixture = new VoiceFixture(supportsExactTurnResults: null);
+        await fixture.StartAsync();
+        await fixture.DelegateAsync("cancel", "Check my settings");
+        await fixture.World.WaitUntilAsync(() => !fixture.LegacyReads.IsEmpty);
+
+        await fixture.CallbackAsync("voice.delegation.cancelled", new { delegationId = "cancel" }, "provider-event");
+        await fixture.World.WaitUntilAsync(() => !fixture.Interrupts.IsEmpty);
+        Assert.Equal($"/ai-session/sessions/voice-ai/input-queue/q_cancel/interrupt?messageUid={Uri.EscapeDataString(Prompt("cancel"))}",
+            Assert.Single(fixture.Interrupts));
+        Assert.DoesNotContain(fixture.Updates, update => update.Kind == "commentary");
+        Assert.Empty(fixture.ReceiptReads);
+    }
+
     [Fact]
     public async Task Local_voice_delegations_keep_exact_ownership_through_direct_speech_and_typed_overlap()
     {
@@ -137,6 +185,7 @@ public sealed partial class EventDeliveryQueueTests
         Assert.DoesNotContain(fixture.Updates, update => update.Kind == "commentary");
         Assert.Empty(fixture.HistoryUpdates);
         Assert.Empty(fixture.TranscriptReads);
+        Assert.Empty(fixture.LegacyReads);
     }
 
     [Theory]
@@ -161,7 +210,8 @@ public sealed partial class EventDeliveryQueueTests
     private static SessionMessage Row(long sequence, string role, string content, string uid,
         string? turnId = null, string? phase = null)
         => new() { Id = sequence, Sequence = sequence, Role = role, EventType = "text", Content = content,
-            MessageUid = uid, TurnId = turnId, Phase = phase, Epoch = "test-epoch" };
+            MessageUid = uid, TurnId = turnId, Phase = phase, Epoch = "test-epoch",
+            Timestamp = DateTime.UnixEpoch.AddSeconds(sequence) };
 
     private sealed class VoiceFixture : IDisposable
     {
@@ -178,14 +228,23 @@ public sealed partial class EventDeliveryQueueTests
         public readonly ConcurrentQueue<JsonElement> HistoryUpdates = new();
         public readonly ConcurrentQueue<string> Interrupts = new();
         public readonly ConcurrentQueue<string> TranscriptReads = new();
+        public readonly ConcurrentQueue<(string Status, int Messages)> LegacyReads = new();
+        public volatile string SnapshotStatus = "Active";
         private sealed record Settlement(string[] AssistantUids, string QueueState, string? State, string? Content,
             string? ReceiptPrompt, string? ResultTurnId);
         private readonly ConcurrentDictionary<string, Settlement> settled = new();
         private readonly ConcurrentDictionary<string, string> callbackIds = new();
         private readonly ConcurrentDictionary<string, byte> acceptedUpdates = new();
+        private readonly string provider;
+        private readonly bool? supportsExactTurnResults;
+        private readonly bool supportsDelegationCancellation;
 
-        public VoiceFixture()
+        public VoiceFixture(bool? supportsExactTurnResults = true, bool supportsDelegationCancellation = true,
+            string provider = "voice-pipeline")
         {
+            this.provider = provider;
+            this.supportsExactTurnResults = supportsExactTurnResults;
+            this.supportsDelegationCancellation = supportsDelegationCancellation;
             World.Gateway.HandleRequest = HandleAsync;
             voice = new(World.Discussions, World.Pipeline, new(World.Gateway), World.Agents,
                 World.Injector, forwarder, World.Store, World.Events, NullLogger<VoiceSessionService>.Instance);
@@ -194,7 +253,7 @@ public sealed partial class EventDeliveryQueueTests
         public async Task StartAsync()
         {
             var result = await voice.StartAsync(World.Discussion(), "fake offer", CancellationToken.None, null,
-                new("voice-pipeline", null, "fixture"));
+                new(provider, null, "fixture"));
             Assert.Equal(200, result.StatusCode);
         }
 
@@ -236,7 +295,15 @@ public sealed partial class EventDeliveryQueueTests
             var path = request.RequestUri!.OriginalString;
             var body = request.Content is null ? default : await request.Content.ReadFromJsonAsync<JsonElement>(ct);
             if (path == "/voice-session/sessions")
-                return Json(new { id = $"vs_{++call}", provider = "voice-pipeline", supportsDelegationCancellation = true });
+            {
+                var admission = new Dictionary<string, object>
+                {
+                    ["id"] = $"vs_{++call}", ["provider"] = provider,
+                    ["supportsDelegationCancellation"] = supportsDelegationCancellation,
+                };
+                if (supportsExactTurnResults is { } advertised) admission["supportsExactTurnResults"] = advertised;
+                return Json(admission);
+            }
             if (path.StartsWith("/voice-session/") && path.EndsWith("/close"))
             {
                 await CallbackAsync("voice.session.closed", new { reason = "reconnected" }, "closed");
@@ -268,7 +335,10 @@ public sealed partial class EventDeliveryQueueTests
                 && uid.GetString() is { } prompt && prompt.StartsWith("voice:"))
             {
                 var id = prompt.Split(':')[2];
-                Assert.True(body.GetProperty("metadata").GetProperty("dedicatedTurn").GetBoolean());
+                var dedicatedTurn = body.GetProperty("metadata").TryGetProperty("dedicatedTurn", out var dedicated)
+                    && dedicated.ValueKind == JsonValueKind.True;
+                Assert.Equal(supportsDelegationCancellation || provider == "voice-pipeline" && supportsExactTurnResults == true,
+                    dedicatedTurn);
                 Assert.True(Admitted.TryAdd(id, (body.GetProperty("content").GetString()!,
                     body.GetProperty("displayContent").GetString()!)));
                 return Json(new { messageUid = prompt, queueItemId = $"q_{id}", disposition = "queued" });
@@ -305,7 +375,12 @@ public sealed partial class EventDeliveryQueueTests
                     page = new { projection = "compact-v1", epoch = "test-epoch", boundaryComplete = true } });
             }
             if (path.StartsWith("/ai-session/sessions/voice-ai?") && request.Method == HttpMethod.Get)
-                return Json(new { session = new { id = "voice-ai", status = "Active" }, messages = Array.Empty<SessionMessage>() });
+            {
+                var status = SnapshotStatus;
+                var messages = path.EndsWith("tail=0") ? [] : Transcript;
+                if (path.EndsWith("tail=500")) LegacyReads.Enqueue((status, messages.Length));
+                return Json(new { session = new { id = "voice-ai", status }, messages });
+            }
             return null;
         }
 

@@ -39,12 +39,14 @@ public sealed class VoiceSessionService(
         public required string Voice { get; init; }
         public required DateTimeOffset StartedAt { get; init; }
         public bool SupportsDelegationCancellation { get; init; }
+        public bool SupportsExactTurnResults { get; init; }
         public ConcurrentDictionary<string, PendingUtterance> DelegatedUtterances { get; } = new();
         public ConcurrentDictionary<string, byte> StartedDelegations { get; } = new();
         public ConcurrentDictionary<string, byte> CancelledDelegations { get; } = new();
         public ConcurrentDictionary<string, RunningDelegation> RunningDelegations { get; } = new();
         public CancellationTokenSource Retired { get; } = new();
-        public bool IsLocalPipeline => Provider == "voice-pipeline";
+        // Older Compute builds omit the admission capability and keep serial settlement.
+        public bool UsesExactTurnResults => Provider == "voice-pipeline" && SupportsExactTurnResults;
         public SemaphoreSlim LifecycleGate { get; } = new(1, 1);
         public SemaphoreSlim CausalGate { get; } = new(1, 1);
         public SemaphoreSlim DelegationAdmissionGate { get; } = new(1, 1);
@@ -173,6 +175,8 @@ public sealed class VoiceSessionService(
                             Provider = String(document.RootElement, "provider") ?? provider ?? "voice-session",
                             SupportsDelegationCancellation = document.RootElement.TryGetProperty(
                                 "supportsDelegationCancellation", out var cancellation) && cancellation.ValueKind == JsonValueKind.True,
+                            SupportsExactTurnResults = document.RootElement.TryGetProperty(
+                                "supportsExactTurnResults", out var exactResults) && exactResults.ValueKind == JsonValueKind.True,
                             Model = String(document.RootElement, "model") ?? "unknown",
                             Voice = String(document.RootElement, "voice") ?? voice ?? "default",
                             StartedAt = DateTimeOffset.UtcNow,
@@ -208,7 +212,7 @@ public sealed class VoiceSessionService(
                         // From here on, what Nova says on her own reaches the voice too.
                         backendForwarder.AttachSender(SendBackendUpdateAsync);
                         backendForwarder.Open(voiceSessionId, discussion.Id, sessionId, historySnapshot,
-                            exactVoiceTurns: binding.IsLocalPipeline);
+                            exactVoiceTurns: binding.UsesExactTurnResults);
                     }
                 }
                 catch (JsonException) { }
@@ -314,7 +318,7 @@ public sealed class VoiceSessionService(
         {
             var delegationId = String(data, "delegationId");
             if (delegationId is null) return false;
-            if (binding.IsLocalPipeline) binding.CancelledDelegations.TryAdd(delegationId, 0);
+            if (binding.UsesExactTurnResults) binding.CancelledDelegations.TryAdd(delegationId, 0);
             if (binding.RunningDelegations.TryGetValue(delegationId, out var running))
             {
                 try { running.Stop.Cancel(); }
@@ -360,7 +364,7 @@ public sealed class VoiceSessionService(
     internal void NotifyDelegationSettled(string discussionId, string voiceSessionId, string delegationId,
         JsonElement body)
     {
-        if (_bindings.TryGetValue(voiceSessionId, out var binding) && binding.IsLocalPipeline
+        if (_bindings.TryGetValue(voiceSessionId, out var binding) && binding.UsesExactTurnResults
             && binding.DiscussionId == discussionId && binding.AiSessionId == String(body, "sessionId")
             && binding.RunningDelegations.TryGetValue(delegationId, out var running)
             && running.CallbackId == String(body, "callbackId")
@@ -426,7 +430,7 @@ public sealed class VoiceSessionService(
         }, provenance, ct);
         if (!injected) return false;
 
-        var idempotencyKey = binding.IsLocalPipeline ? $"voice-message:{messageUid}" : $"voice:{eventId}";
+        var idempotencyKey = binding.UsesExactTurnResults ? $"voice-message:{messageUid}" : $"voice:{eventId}";
 
         if (role == "user")
         {
@@ -434,7 +438,7 @@ public sealed class VoiceSessionService(
                 new JsonObject { ["source"] = "user-message", ["uid"] = messageUid,
                     ["input_method"] = "voice", ["voice_session_id"] = binding.VoiceSessionId },
                 idempotencyKey, discussion.OwnerId, ct);
-            if (created || !binding.IsLocalPipeline)
+            if (created || !binding.UsesExactTurnResults)
                 await RecordCausalTurnAsync(binding, role, content, messageUid, CancellationToken.None);
             if (created)
                 await events.PublishAsync(discussion.Confidential ? "discussion.changed" : "discussion.user-message",
@@ -451,7 +455,7 @@ public sealed class VoiceSessionService(
             new JsonObject { ["source"] = "voice-session", ["uid"] = messageUid,
                 ["voice_session_id"] = binding.VoiceSessionId },
             idempotencyKey, discussion.OwnerId, ct);
-        if (assistantCreated || !binding.IsLocalPipeline)
+        if (assistantCreated || !binding.UsesExactTurnResults)
             await RecordCausalTurnAsync(binding, role, content, messageUid, CancellationToken.None);
         if (assistantCreated)
             await events.PublishAsync(discussion.Confidential ? "discussion.changed" : "discussion.nova-message",
@@ -474,7 +478,7 @@ public sealed class VoiceSessionService(
         var ownershipKnown = false;
         DiscussionRead? discussion = null;
         SendMessageOutcome? outcome = null;
-        using var wait = binding.IsLocalPipeline
+        using var wait = binding.UsesExactTurnResults
             ? CancellationTokenSource.CreateLinkedTokenSource(running.Stop.Token, binding.Retired.Token) : null;
         var ct = wait?.Token ?? running.Stop.Token;
         backendForwarder.DelegationStarted(binding.VoiceSessionId, prompts);
@@ -484,7 +488,7 @@ public sealed class VoiceSessionService(
             if (discussion is null || discussion.SessionId != binding.AiSessionId
                 || DiscussionApplicationOwner.IsForeign(discussion)) return;
             ComputeProvenance? receiptProvenance = null;
-            if (binding.IsLocalPipeline)
+            if (binding.UsesExactTurnResults)
             {
                 receiptProvenance = await CreateProvenanceAsync(discussion,
                     $"/api/apps/nova/discussions/{discussion.Id}/input-queue", ct, method: "GET");
@@ -509,16 +513,16 @@ public sealed class VoiceSessionService(
                 // Preserve the exact queue receipt even when barge-in arrives during admission.
                 outcome = await pipeline.SendAsync(discussion, discussion.OwnerId, backendContent,
                     images: null,
-                    new ResolvedDevice { Name = binding.IsLocalPipeline ? "Local Voice Pipeline" : "GPT-Live",
+                    new ResolvedDevice { Name = binding.UsesExactTurnResults ? "Local Voice Pipeline" : "GPT-Live",
                         Type = "voice", Platform = "WebRTC" },
                     input: "voice", delivery: null,
                     idempotencyKey: $"voice-delegation:{binding.VoiceSessionId}:{delegationId}",
                     displayContent: utterance.Content, requestedMessageUid: utterance.MessageUid,
                     ct: CancellationToken.None,
-                    dedicatedTurn: binding.IsLocalPipeline || binding.SupportsDelegationCancellation,
-                    requiredSessionId: binding.IsLocalPipeline ? binding.AiSessionId : null);
+                    dedicatedTurn: binding.UsesExactTurnResults || binding.SupportsDelegationCancellation,
+                    requiredSessionId: binding.UsesExactTurnResults ? binding.AiSessionId : null);
 
-                if (outcome.Success && causalCutoff > 0 && (!binding.IsLocalPipeline
+                if (outcome.Success && causalCutoff > 0 && (!binding.UsesExactTurnResults
                     || outcome.SessionId == binding.AiSessionId && outcome.MessageUid == utterance.MessageUid))
                 {
                     await binding.CausalGate.WaitAsync();
@@ -563,7 +567,7 @@ public sealed class VoiceSessionService(
                     $"queued:{binding.VoiceSessionId}:{delegationId}", ct);
 
             DelegationResult? result;
-            if (binding.IsLocalPipeline)
+            if (binding.UsesExactTurnResults)
             {
                 var exact = outcome.SessionId == binding.AiSessionId && outcome.MessageUid == utterance.MessageUid
                     && outcome.QueueItemId is { Length: > 0 } itemId
@@ -609,13 +613,13 @@ public sealed class VoiceSessionService(
             binding.RunningDelegations.TryRemove(delegationId, out _);
             var cancelled = running.Stop.IsCancellationRequested;
             backendForwarder.DelegationFinished(binding.VoiceSessionId, prompts, answered, cancelled,
-                unresolvedOwnership: binding.IsLocalPipeline && outcome is { Success: true } && !ownershipKnown);
+                unresolvedOwnership: binding.UsesExactTurnResults && outcome is { Success: true } && !ownershipKnown);
             running.Stop.Dispose();
             if (cancelled && discussion is not null && outcome is { Success: true, QueueItemId: { } itemId }
                 && outcome.SessionId == binding.AiSessionId)
                 await InterruptVoiceInputAsync(binding, discussion, itemId,
-                    binding.IsLocalPipeline ? outcome.MessageUid ?? utterance.MessageUid : utterance.MessageUid);
-            if (binding.IsLocalPipeline) await backendForwarder.ReplayDeferredAsync(binding.VoiceSessionId);
+                    binding.UsesExactTurnResults ? outcome.MessageUid ?? utterance.MessageUid : utterance.MessageUid);
+            if (binding.UsesExactTurnResults) await backendForwarder.ReplayDeferredAsync(binding.VoiceSessionId);
         }
     }
 
@@ -756,7 +760,7 @@ public sealed class VoiceSessionService(
         string delegationId, string kind, string content, string eventId, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        if (binding.IsLocalPipeline)
+        if (binding.UsesExactTurnResults)
         {
             var current = await store.GetAsync(binding.DiscussionId, ct);
             if (current is null || !Owns(current, binding.VoiceSessionId)
@@ -769,14 +773,14 @@ public sealed class VoiceSessionService(
         var update = new { eventId, kind, content = TruncateForVoice(content) };
         var sent = await redCompute.UpdateVoiceDelegationAsync(binding.VoiceSessionId, delegationId,
             update, provenance, ct);
-        if (binding.IsLocalPipeline && sent.StatusCode is 502 or 503 or 504)
+        if (binding.UsesExactTurnResults && sent.StatusCode is 502 or 503 or 504)
         {
             await Task.Delay(250, ct);
             if (!Owns(discussion, binding.VoiceSessionId)) return;
             sent = await redCompute.UpdateVoiceDelegationAsync(binding.VoiceSessionId, delegationId,
                 update, provenance, ct);
         }
-        if (binding.IsLocalPipeline && sent.StatusCode is < 200 or >= 300)
+        if (binding.UsesExactTurnResults && sent.StatusCode is < 200 or >= 300)
             logger.LogWarning("Voice delegation update {EventId} was refused with HTTP {Status}", eventId, sent.StatusCode);
     }
 
@@ -1000,7 +1004,7 @@ public sealed class VoiceSessionService(
         {
             _bindings.TryRemove(binding.VoiceSessionId, out _);
             backendForwarder.Close(binding.VoiceSessionId);
-            if (binding.IsLocalPipeline) binding.Retired.Cancel();
+            if (binding.UsesExactTurnResults) binding.Retired.Cancel();
         }
     }
 
