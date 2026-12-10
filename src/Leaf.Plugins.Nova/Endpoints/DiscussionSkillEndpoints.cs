@@ -45,6 +45,7 @@ public static class DiscussionSkillEndpoints
                 requests = view.Requests,
                 defaults = view.Defaults,
                 optional = view.Optional,
+                collections = view.Collections,
                 library = view.Library,
             });
         })
@@ -131,6 +132,10 @@ public static class DiscussionSkillEndpoints
             return Results.NotFound(new { error = "skill_not_found", message = $"No Skill '{request.Skill}' in the library. GET /discussions/{discussion.Id}/skills?library=true lists them." });
         var now = DateTimeOffset.UtcNow;
 
+        var agent = await skills.GetAgentEntityAsync(discussion.AgentId, ct);
+        if (DiscussionSkillService.UsesWorkspaceSkills(discussion) && skills.IsDefault(agent, skill))
+            return Results.Ok(new { status = "default", attached = false, items = discussion.AttachedSkills });
+
         // Already here, whoever attached it: nothing to ask or send. A copy not written yet is not named.
         if (discussion.AttachedSkills.Any(a => a.EntityId == skill.Id.ToString()))
             return Results.Ok(new
@@ -146,9 +151,8 @@ public static class DiscussionSkillEndpoints
 
         if (caller.Kind == CapabilityAttachment.ByAgent)
         {
-            var agent = await skills.GetAgentEntityAsync(discussion.AgentId, ct);
             var atOnce = await AgentAttachPolicy.AttachesAtOnceAsync(ctx.User, discussion, readSession, ct);
-            if (agent is null || (!atOnce && !DiscussionSkillService.AgentMayAttach(agent, skill)))
+            if (agent is null || (!atOnce && !skills.MayAttach(agent, skill)))
             {
                 var pending = await skills.RequestAsync(discussion, skill, caller, request.Reason, now, ct);
                 if (pending is not var (asked, added)) return DiscussionEndpoints.NotFound();

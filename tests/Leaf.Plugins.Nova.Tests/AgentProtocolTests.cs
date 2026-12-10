@@ -164,7 +164,7 @@ public sealed class AgentProtocolTests
         Assert.DoesNotContain("React to messages", template.OutputProtocol, StringComparison.Ordinal);
         Assert.DoesNotContain("nova-no-reply", template.OutputProtocol, StringComparison.Ordinal);
         Assert.Contains("Read what you wrote before sending it.", template.OutputProtocol, StringComparison.Ordinal);
-        Assert.Equal("1.2.0-draft.6", template.TemplateVersion);
+        Assert.Equal("1.2.0-draft.7", template.TemplateVersion);
         Assert.Contains("one per line, with nothing between them, show as a gallery", template.OutputProtocol, StringComparison.Ordinal);
     }
 

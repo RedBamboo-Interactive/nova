@@ -27,15 +27,13 @@ public sealed class NovaAgentTemplateProviderTests
         Assert.DoesNotContain("provider", Combined(template), StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("workspace", template.Identity, StringComparison.OrdinalIgnoreCase);
         Assert.Equal([
-            "nova/leaf-foundations",
             "nova/leaf-engineering",
             "nova/leaf-delegation",
-            "nova/embed-redleaf-entity",
-            "nova/interactive-cards",
             "nova/dreaming",
             "nova/emotional-dreaming",
             "nova/creative-dreaming",
         ], template.DefaultSkillIds);
+        Assert.Equal(["nova/redleaf-fundamentals"], template.DefaultSkillCollectionIds);
         Assert.Equal(64, template.DigestSha256.Length);
         Assert.All(template.DigestSha256, character => Assert.True(Uri.IsHexDigit(character)));
     }
@@ -76,8 +74,9 @@ public sealed class NovaAgentTemplateProviderTests
         var first = new NovaAgentTemplateProvider().Template;
         var second = new NovaAgentTemplateProvider().Template;
 
-        Assert.Equal(first with { DefaultSkillIds = [] }, second with { DefaultSkillIds = [] });
+        Assert.Equal(first with { DefaultSkillIds = [], DefaultSkillCollectionIds = [] }, second with { DefaultSkillIds = [], DefaultSkillCollectionIds = [] });
         Assert.Equal(first.DefaultSkillIds, second.DefaultSkillIds);
+        Assert.Equal(first.DefaultSkillCollectionIds, second.DefaultSkillCollectionIds);
         Assert.Equal(first.DigestSha256, second.DigestSha256);
     }
 

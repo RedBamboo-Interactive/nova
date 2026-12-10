@@ -12,7 +12,8 @@ public sealed record DiscussionSkillsView(
     IReadOnlyList<CapabilityRequest> Requests,
     IReadOnlyList<SkillSummary> Defaults,
     IReadOnlyList<SkillSummary> Optional,
-    IReadOnlyList<SkillSummary>? Library);
+    IReadOnlyList<SkillSummary>? Library,
+    IReadOnlyList<AgentSkillCollectionSummary>? Collections = null);
 
 /// <summary>
 /// Skills attached to one discussion on demand. The record is on the discussion entity; this keeps the
@@ -27,7 +28,8 @@ public sealed class DiscussionSkillService(
     IAgentScratchSpace scratchSpace,
     EventInjector injector,
     ILogger<DiscussionSkillService> logger,
-    IAssets? assets = null)
+    IAssets? assets = null,
+    IAgentSkillSelectionReader? selectionReader = null)
 {
     public const string EventSource = "skill";
 
@@ -60,7 +62,21 @@ public sealed class DiscussionSkillService(
     public async Task<DiscussionSkillsView> ViewAsync(DiscussionRead discussion, bool includeLibrary, CancellationToken ct)
     {
         var agent = await GetAgentEntityAsync(discussion.AgentId, ct);
-        var defaults = agent is null ? [] : await ResolveListAsync(DiscussionSkills.References(agent.Data, DiscussionSkills.DefaultField), ct);
+        var selection = agent is null ? null : selectionReader?.Read(agent.Id);
+        var defaults = new List<SkillSummary>();
+        if (selection is not null)
+        {
+            foreach (var source in selection.Skills)
+            {
+                if (await ResolveSkillAsync(source.SkillId.ToString(), ct) is { } skill)
+                    defaults.Add(DiscussionSkills.Summary(skill) with { Direct = source.Direct, CollectionIds = source.CollectionIds });
+            }
+        }
+        else if (agent is not null)
+        {
+            defaults.AddRange((await ResolveListAsync(DiscussionSkills.References(agent.Data, DiscussionSkills.DefaultField), ct))
+                .Select(DiscussionSkills.Summary));
+        }
         var optional = agent is null ? [] : await ResolveListAsync(DiscussionSkills.References(agent.Data, DiscussionSkills.OptionalField), ct);
         IReadOnlyList<SkillSummary>? library = null;
         if (includeLibrary)
@@ -70,12 +86,25 @@ public sealed class DiscussionSkillService(
         }
         return new DiscussionSkillsView(discussion.AttachedSkills,
             (discussion.CapabilityRequests ?? []).Where(r => r.Kind == CapabilityAttachment.SkillKind).ToList(),
-            defaults.Select(DiscussionSkills.Summary).ToList(),
+            defaults,
             optional.Select(DiscussionSkills.Summary).ToList(),
-            library);
+            library,
+            selection?.Collections);
     }
 
-    /// <summary>Whether the Agent may attach this Skill without asking: it is optional or already a default.</summary>
+    internal static bool UsesWorkspaceSkills(DiscussionRead discussion) =>
+        discussion.Provider is "codex" or "codex-default" or "claude-code";
+
+    public bool IsDefault(LeafEntity? agent, LeafEntity skill) =>
+        agent is not null && (selectionReader is { } reader
+            ? reader.Read(agent.Id).Skills.Any(source => source.SkillId == skill.Id)
+            : DiscussionSkills.Lists(DiscussionSkills.References(agent.Data, DiscussionSkills.DefaultField), skill));
+
+    public bool MayAttach(LeafEntity agent, LeafEntity skill) =>
+        DiscussionSkills.Lists(DiscussionSkills.References(agent.Data, DiscussionSkills.OptionalField), skill)
+        || IsDefault(agent, skill);
+
+    /// <summary>Whether a stored Skill is optional or directly selected in a legacy Agent record.</summary>
     public static bool AgentMayAttach(LeafEntity agent, LeafEntity skill)
         => DiscussionSkills.Lists(DiscussionSkills.References(agent.Data, DiscussionSkills.OptionalField), skill)
             || DiscussionSkills.Lists(DiscussionSkills.References(agent.Data, DiscussionSkills.DefaultField), skill);
@@ -164,9 +193,26 @@ public sealed class DiscussionSkillService(
             return [];
         }
         if (root is null) return [];
+        HashSet<string>? defaults = null;
+        // Other providers may need the independent discussion copy even when the Agent follows a collection.
+        if (UsesWorkspaceSkills(discussion) && selectionReader is { } reader)
+        {
+            try
+            {
+                if (await GetAgentEntityAsync(discussion.AgentId, ct) is { } agent)
+                    defaults = reader.Read(agent.Id).Skills.Select(item => item.SkillId.ToString())
+                        .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogWarning(ex, "Could not resolve default Skills for discussion {Discussion}", discussion.Id);
+            }
+        }
         var lines = new List<string>();
         foreach (var attachment in attached)
         {
+            if (defaults?.Contains(attachment.EntityId) == true)
+                continue;
             var copy = SkillCopyStatus.Current;
             try
             {

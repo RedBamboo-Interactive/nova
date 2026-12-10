@@ -281,7 +281,8 @@ public sealed class NovaAppPlugin : ILeafPlugin
             sp.GetRequiredService<IAgentScratchSpace>(),
             sp.GetRequiredService<EventInjector>(),
             sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<DiscussionSkillService>>(),
-            sp.GetService<IAssets>()));
+            sp.GetService<IAssets>(),
+            sp.GetService<IAgentSkillSelectionReader>()));
         services.AddSingleton(sp => new OrchestrationSweeper(
             sp.GetRequiredService<DiscussionStore>(),
             sp.GetRequiredKeyedService<IEntityStore>(PluginId),

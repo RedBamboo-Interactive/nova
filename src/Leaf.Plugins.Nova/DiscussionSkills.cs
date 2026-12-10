@@ -152,7 +152,8 @@ public sealed record SkillCopy(string SkillFile, SkillCopyStatus Status, Excepti
 }
 
 /// <summary>A library Skill as the attach surfaces show it.</summary>
-public sealed record SkillSummary(string EntityId, string Slug, string Name, string Description);
+public sealed record SkillSummary(string EntityId, string Slug, string Name, string Description,
+    bool? Direct = null, IReadOnlyList<Guid>? CollectionIds = null);
 
 /// <summary>
 /// Reads <c>agent-skill</c> entities and writes a discussion's attached Skills into its scratch folder,

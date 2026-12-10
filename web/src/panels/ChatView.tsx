@@ -1222,12 +1222,15 @@ export function ChatView({
   const serverRequests = activeDiscussion?.mcpServerRequests
   const infoSkills = useMemo<SessionInfoSkills | null>(() => {
     const own = infoSources.skills
+    const defaultSkillIds = new Set(own?.items.filter(item => item.kind !== "mcp").map(item => item.id))
     const attached = infoAttachments(attachedSkills, attachedServers, infoSources.capabilityAbout, activeAgent?.name)
+      .filter(item => item.kind === "mcp" || !defaultSkillIds.has(item.id))
     if (!infoDiscussionId || (!own && attached.length === 0 && !canAttachSkills)) return own
     return {
       items: own?.items ?? [],
       manageHref: own?.manageHref,
       manageLabel: own?.manageLabel,
+      collections: own?.collections,
       attached,
       requests: canAttachSkills ? infoRequests(skillRequests, serverRequests) : [],
       onAttach: canAttachSkills ? kind => (kind === "mcp" ? setAttachMcpOpen(true) : setAttachSkillOpen(true)) : undefined,

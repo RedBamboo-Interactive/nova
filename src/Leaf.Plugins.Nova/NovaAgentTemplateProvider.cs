@@ -40,6 +40,10 @@ public sealed class NovaAgentTemplateProvider : IAgentTemplateProvider
                 != resource.DefaultSkillIds.Count)
             throw new InvalidDataException(
                 "Nova Agent template defaultSkillIds must be unique plugin/skill references");
+        var collections = resource.DefaultSkillCollectionIds ?? [];
+        if (collections.Any(value => !IsPackageQualifiedSkillId(value))
+            || collections.Distinct(StringComparer.Ordinal).Count() != collections.Count)
+            throw new InvalidDataException("Nova Agent template defaultSkillCollectionIds must be unique plugin/collection references");
         if (resource.SchemaVersion != 1)
             throw new InvalidDataException($"Unsupported Nova Agent template schema {resource.SchemaVersion}");
 
@@ -53,7 +57,10 @@ public sealed class NovaAgentTemplateProvider : IAgentTemplateProvider
             resource.Identity!,
             resource.OutputProtocol!,
             resource.MemoryInstructions!,
-            resource.DefaultSkillIds);
+            resource.DefaultSkillIds)
+        {
+            DefaultSkillCollectionIds = collections,
+        };
     }
 
     public AgentTemplateDefinition Template { get; }
@@ -84,5 +91,6 @@ public sealed class NovaAgentTemplateProvider : IAgentTemplateProvider
         public string? OutputProtocol { get; init; }
         public string? MemoryInstructions { get; init; }
         public IReadOnlyList<string>? DefaultSkillIds { get; init; }
+        public IReadOnlyList<string>? DefaultSkillCollectionIds { get; init; }
     }
 }

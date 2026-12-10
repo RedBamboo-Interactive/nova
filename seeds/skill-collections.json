@@ -1,0 +1,17 @@
+[
+  {
+    "typeSlug": "agent-skill-collection",
+    "slug": "redleaf-fundamentals",
+    "name": "RedLeaf Fundamentals",
+    "data": {
+      "description": "Core skills for using Leaf and working with people in chat.",
+      "icon": "ph-bold ph-stack",
+      "template_id": "nova/redleaf-fundamentals",
+      "members": [
+        "nova/leaf-foundations",
+        "nova/embed-redleaf-entity",
+        "nova/interactive-cards"
+      ]
+    }
+  }
+]

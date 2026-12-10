@@ -308,6 +308,44 @@ public sealed class DiscussionSkillTests : IDisposable
         Assert.Single(await w.Service.PrepareTurnAsync(await w.Target(), default));
     }
 
+    private sealed class DefaultsReader : IAgentSkillSelectionReader
+    {
+        public AgentSkillDefaults Defaults { get; set; } = new([], []);
+
+        public AgentSkillDefaults Read(Guid agentId) => Defaults;
+    }
+
+    [Fact]
+    public async Task Inheriting_an_attached_skill_preserves_the_discussion_assignment()
+    {
+        using var w = NewWorld();
+        var (_, attached) = await Attach(w, Person(), "outfit");
+        var file = attached.GetProperty("skillFile").GetString()!;
+        Directory.Delete(Path.GetDirectoryName(file)!, recursive: true);
+
+        var collection = new AgentSkillCollectionSummary(Guid.NewGuid(), "fundamentals", "Fundamentals");
+        var reader = new DefaultsReader { Defaults = new([new AgentSkillSource(other.Id, false, [collection.Id])], [collection]) };
+        var service = new DiscussionSkillService(w.F.Store, w.F.Entities, w.F.Agents, new Scratch(scratchRoot),
+            w.F.Injector, NullLogger<DiscussionSkillService>.Instance, selectionReader: reader);
+        var discussion = (await w.Target()) with { Provider = "codex" };
+        var view = await service.ViewAsync(discussion, includeLibrary: false, default);
+        Assert.Equal(collection, Assert.Single(view.Collections!));
+        var summary = Assert.Single(view.Defaults);
+        Assert.Equal(other.Id.ToString(), summary.EntityId);
+        Assert.False(summary.Direct);
+        Assert.Equal(collection.Id, Assert.Single(summary.CollectionIds!));
+        Assert.Single(view.Attached);
+
+        Assert.Empty(await service.PrepareTurnAsync(discussion, default));
+        Assert.False(File.Exists(file));
+        Assert.Single(await service.PrepareTurnAsync(discussion with { Provider = "other-provider" }, default));
+
+        reader.Defaults = new([], []);
+        Assert.Single(await service.PrepareTurnAsync(discussion, default));
+        Assert.True(File.Exists(file));
+        Assert.Single((await w.Target()).AttachedSkills);
+    }
+
     [Fact]
     public async Task After_a_restart_and_a_cleared_scratch_the_next_turn_writes_it_back_and_names_it()
     {

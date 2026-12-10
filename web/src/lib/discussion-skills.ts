@@ -39,6 +39,8 @@ export interface SkillSummary {
   slug: string
   name: string
   description: string
+  direct?: boolean | null
+  collectionIds?: string[] | null
 }
 
 /** GET /discussions/{id}/skills?library=true */
@@ -47,6 +49,7 @@ export interface DiscussionSkillsResponse {
   requests: SkillRequest[]
   defaults: SkillSummary[]
   optional: SkillSummary[]
+  collections?: { id: string; slug: string; name: string }[] | null
   library: SkillSummary[] | null
 }
 

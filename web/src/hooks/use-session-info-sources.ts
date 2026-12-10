@@ -86,7 +86,16 @@ export function useSessionInfoSources(args: {
       const ownMcp: SessionInfoSkill[] = (mcpView?.defaults ?? []).map(server => ({
         id: server.entityId, name: server.name, slug: server.slug, description: server.description || null, kind: "mcp",
       }))
-      const items = [...(agent && skillList ? agentSkills(agent, skillList.items) : []), ...ownMcp]
+      const collections = (skillView?.collections ?? []).map(item => ({
+        ...item, href: getEntityHref("agent-skill-collection", item.id),
+      }))
+      const libraryById = new Map((skillList?.items ?? []).map(item => [item.id, item]))
+      const defaults: SessionInfoSkill[] = skillView ? skillView.defaults.map(item => ({
+        id: item.entityId, name: item.name, slug: item.slug, description: item.description,
+        icon: libraryById.has(item.entityId) ? String(entityData(libraryById.get(item.entityId)!).icon || "") || undefined : undefined,
+        direct: item.direct ?? undefined, collectionIds: item.collectionIds ?? undefined,
+      })) : agent && skillList ? agentSkills(agent, skillList.items) : []
+      const items = [...defaults, ...ownMcp]
       const capabilityAbout = new Map<string, CapabilityAbout>()
       for (const summary of [...(skillView?.library ?? []), ...(skillView?.defaults ?? [])])
         capabilityAbout.set(summary.entityId, { description: summary.description })
@@ -96,7 +105,8 @@ export function useSessionInfoSources(args: {
       const workspaceHref = workspaceId ? `/workspace/${encodeURIComponent(workspaceId)}` : null
       const folderPath = normalizePath(folder)
       setSources({
-        skills: items.length > 0 ? { items, manageHref: agentHref, manageLabel: "Manage on Nova" } : null,
+        skills: items.length > 0 || collections.length > 0
+          ? { items, collections, manageHref: agentHref, manageLabel: "Manage on " + (agent?.name || "Agent") } : null,
         capabilityAbout,
         node: sessionInfoNodeFrom(nodes, sessionNodeId, folderPath),
         workspace: workspaceEntity?.name ? {
