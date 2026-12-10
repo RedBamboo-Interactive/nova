@@ -70,7 +70,14 @@ public static class VoiceSessionEndpoints
             catch (Exception ex) when (ex is JsonException or InvalidOperationException)
             { return Results.BadRequest(new { error = "invalid_body" }); }
             if (ReadSelection(body, out var selection, strict: true) is { } invalid) return invalid;
-            var result = await voice.PreflightRelayAsync(discussion!, selection, ctx.User.FindFirst("sub")!.Value,
+            bool? supportsAlternateTurnPorts = null;
+            if (body.TryGetProperty("supportsAlternateTurnPorts", out var capability))
+            {
+                if (capability.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                    return Results.BadRequest(new { error = "invalid_body" });
+                supportsAlternateTurnPorts = capability.GetBoolean();
+            }
+            var result = await voice.PreflightRelayAsync(discussion!, selection, supportsAlternateTurnPorts, ctx.User.FindFirst("sub")!.Value,
                 NovaComputeProvenance.RequestCause(ctx, discussion!.OwnerId), ct);
             return Results.Content(result.Content, result.ContentType, statusCode: result.StatusCode);
         }).WithSummary("Prepares remote Voice Pipeline relay credentials for an authorized discussion call.")

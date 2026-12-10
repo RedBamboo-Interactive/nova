@@ -211,6 +211,7 @@ async function verifyRelay(browser, localUrl, remoteUrl) {
   page.on("pageerror", error => errors.push(error.message))
   const operations = []
   const admitted = []
+  const alternatePortRequests = []
   let requests = 0
   let releasePreflight
   await page.route("**/api/auth/execution-token", route => route.fulfill({
@@ -220,6 +221,7 @@ async function verifyRelay(browser, localUrl, remoteUrl) {
     const operation = new URL(route.request().url()).pathname.split("/relay-fixture/")[1]
     operations.push(operation)
     if (operation === "voice-relay-credentials") {
+      alternatePortRequests.push(route.request().postDataJSON().supportsAlternateTurnPorts)
       const attempt = ++requests
       if (attempt === 1) await new Promise(resolve => { releasePreflight = resolve })
       if (attempt === 5) return route.fulfill({ status: 404, json: {} })
@@ -236,6 +238,7 @@ async function verifyRelay(browser, localUrl, remoteUrl) {
         relayTicket: body.relayTicket,
         relayCandidates: body.offerSdp.match(/\btyp relay\b/g)?.length ?? 0,
         gatheringState: await page.evaluate(() => globalThis.relayPeer.iceGatheringState),
+        hasAlternatePortsFlag: Object.hasOwn(body, "supportsAlternateTurnPorts"),
       })
       await route.fulfill({ json: { id: `call-${admitted.length}`, provider: body.selection.provider, answerSdp: "fixture" } })
       return
@@ -339,6 +342,8 @@ async function verifyRelay(browser, localUrl, remoteUrl) {
     assert.equal(admitted[3].relayTicket, undefined)
     assert.equal(admitted[3].gatheringState, "complete")
     assert.equal(requests, 5)
+    assert.deepEqual(alternatePortRequests, [true, true, true, true, true])
+    assert.ok(admitted.every(call => !call.hasAlternatePortsFlag))
     assert.deepEqual(await page.evaluate(() => globalThis.relayConfigs), [null])
     assert.deepEqual(errors, [])
   } finally {

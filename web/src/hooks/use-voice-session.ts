@@ -137,7 +137,9 @@ export function useVoiceSession(discussionId: string | null) {
       let config: RTCConfiguration | undefined
       if (isRemoteVoiceOrigin(window.location.hostname) && (!selection?.provider || selection.provider === "voice-pipeline")) {
         try {
-          relay = await api.post<VoiceRelayPreflight>(`${discussionPath}/voice-relay-credentials`, { selection }, gathering.signal)
+          relay = await api.post<VoiceRelayPreflight>(
+            `${discussionPath}/voice-relay-credentials`, { selection, supportsAlternateTurnPorts: true }, gathering.signal,
+          )
           config = voiceRelayConfig(relay)
         } catch (caught) {
           if (caught instanceof ApiError && caught.status === 404)

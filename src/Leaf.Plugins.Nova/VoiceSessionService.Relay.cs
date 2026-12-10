@@ -15,7 +15,7 @@ public sealed partial class VoiceSessionService
     private readonly Dictionary<string, PendingRelay> _relayTickets = new(StringComparer.Ordinal);
 
     internal async Task<RedComputeClient.ProxyResult> PreflightRelayAsync(DiscussionRead discussion,
-        VoiceCallSelection selection, string subject, string? cause, CancellationToken ct)
+        VoiceCallSelection selection, bool? supportsAlternateTurnPorts, string subject, string? cause, CancellationToken ct)
     {
         var (settings, error) = await ResolveCallAsync(discussion, selection, ct);
         if (settings is null) return error!;
@@ -31,7 +31,7 @@ public sealed partial class VoiceSessionService
             $"/api/apps/nova/discussions/{discussion.Id}/voice-relay-credentials",
             [new ComputeContextReference("discussion", discussion.Id)], method: "POST", ct: ct, cause: cause);
 
-        var result = await redCompute.GetVoiceRelayCredentialsAsync(discussion.Id, provenance, ct);
+        var result = await redCompute.GetVoiceRelayCredentialsAsync(discussion.Id, supportsAlternateTurnPorts, provenance, ct);
         ct.ThrowIfCancellationRequested();
         if (result.StatusCode != 200) return RelayFailure(result.StatusCode);
         var credentials = ReadJson<RelayCredentials>(result.Content);

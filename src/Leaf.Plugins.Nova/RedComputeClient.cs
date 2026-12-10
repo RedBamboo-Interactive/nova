@@ -1,5 +1,6 @@
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Leaf.Sdk.Services;
 
 namespace Leaf.Plugins.Nova;
@@ -468,10 +469,14 @@ public sealed class RedComputeClient(IComputeGateway gateway)
     public Task<ProxyResult> GetVoiceCallOptionsAsync(CancellationToken ct)
         => SendProxyAsync(HttpMethod.Get, "/voice-session/options", null, null, ct);
 
-    internal Task<ProxyResult> GetVoiceRelayCredentialsAsync(string discussionId,
+    private sealed record VoiceRelayRequest(string DiscussionId, string Provider,
+        [property: JsonPropertyName("supportsAlternateTurnPorts"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        bool? SupportsAlternateTurnPorts);
+
+    internal Task<ProxyResult> GetVoiceRelayCredentialsAsync(string discussionId, bool? supportsAlternateTurnPorts,
         ComputeProvenance provenance, CancellationToken ct)
         => SendProxyAsync(HttpMethod.Post, "/voice-session/relay-credentials",
-            new { discussionId, provider = "voice-pipeline" }, provenance, ct);
+            new VoiceRelayRequest(discussionId, "voice-pipeline", supportsAlternateTurnPorts), provenance, ct);
 
     public Task<ProxyResult> SetNextVoiceAsync(string voiceSessionId, string voice, ComputeProvenance provenance, CancellationToken ct)
         => SendProxyAsync(HttpMethod.Post, $"/voice-session/sessions/{Uri.EscapeDataString(voiceSessionId)}/voice",

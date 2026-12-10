@@ -25,6 +25,7 @@ public sealed partial class EventDeliveryQueueTests
         var original = fixture.World.Gateway.HandleRequest!;
         ComputeProvenance? preflightIdentity = null;
         ComputeProvenance? admissionIdentity = null;
+        var alternatePortRequests = new List<bool?>();
         var relayExpiry = DateTimeOffset.UtcNow.AddMinutes(-1);
         fixture.World.Gateway.HandleRequest = async (request, provenance, ct) =>
         {
@@ -34,8 +35,12 @@ public sealed partial class EventDeliveryQueueTests
                     return new(HttpStatusCode.OK) { Content = JsonContent.Create(new { defaultProvider = "voice-pipeline" }) };
                 case "/voice-session/relay-credentials":
                     preflightIdentity = provenance;
-                    Assert.Equal(fixture.World.Discussion().Id,
-                        (await request.Content!.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("discussionId").GetString());
+                    var body = await request.Content!.ReadFromJsonAsync<JsonElement>(ct);
+                    Assert.Equal(fixture.World.Discussion().Id, body.GetProperty("discussionId").GetString());
+                    Assert.Equal("voice-pipeline", body.GetProperty("provider").GetString());
+                    alternatePortRequests.Add(body.TryGetProperty("supportsAlternateTurnPorts", out var capability)
+                        ? capability.GetBoolean()
+                        : null);
                     return new(HttpStatusCode.OK) { Content = JsonContent.Create(new
                     {
                         relayTicket = "compute-ticket",
@@ -66,8 +71,13 @@ public sealed partial class EventDeliveryQueueTests
 
         Assert.Equal(502, (await VoiceRequestAsync(app, discussionId, "voice-relay-credentials", "relay-owner", new { })).Status);
         relayExpiry = DateTimeOffset.UtcNow.AddMinutes(1);
-        var issued = await VoiceRequestAsync(app, discussionId, "voice-relay-credentials", "relay-owner", new { });
+        Assert.Equal(200, (await VoiceRequestAsync(app, discussionId, "voice-relay-credentials", "relay-owner", new { })).Status);
+        Assert.Equal(200, (await VoiceRequestAsync(app, discussionId, "voice-relay-credentials", "relay-owner",
+            new { supportsAlternateTurnPorts = false })).Status);
+        var issued = await VoiceRequestAsync(app, discussionId, "voice-relay-credentials", "relay-owner",
+            new { supportsAlternateTurnPorts = true });
         Assert.Equal(200, issued.Status);
+        Assert.Equal(new bool?[] { null, null, false, true }, alternatePortRequests);
         Assert.Contains("no-store", issued.Cache);
         var ticket = JsonDocument.Parse(issued.Body).RootElement.GetProperty("relayTicket").GetString();
         Assert.NotEqual("compute-ticket", ticket);
@@ -91,6 +101,7 @@ public sealed partial class EventDeliveryQueueTests
             new { offerSdp = "fixture", relayTicket = ticket });
         Assert.Equal(200, admitted.Status);
         Assert.Equal("compute-ticket", fixture.AdmissionRequest.GetProperty("relayTicket").GetString());
+        Assert.False(fixture.AdmissionRequest.TryGetProperty("supportsAlternateTurnPorts", out _));
         Assert.Equal(preflightIdentity.Actor, admissionIdentity!.Actor);
         Assert.Equal(preflightIdentity.OnBehalfOf, admissionIdentity.OnBehalfOf);
         Assert.Contains(admissionIdentity.Context, item => item.Kind == "discussion" && item.Id == discussionId);
