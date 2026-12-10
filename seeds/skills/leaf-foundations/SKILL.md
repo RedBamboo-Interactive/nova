@@ -124,6 +124,21 @@ beneficiary's permissions. Do not combine it with legacy `X-Compute-Provenance`.
 - Use `REDLEAF_SCRATCH_DIR` for disposable files. Never encode a machine's physical drive layout in
   portable knowledge.
 
+## Generate an image through RedLeaf
+
+For a one-off image from text, open signed RedLeaf `/discover/provider-comfyui` for the generation
+route and `GET /api/apps/image-studio/catalog` for available workflows and their inputs. Use the
+`z_turbo` text-to-image workflow when listed. If the capability is unavailable, the
+`image-generation` row from `/api/setup/capabilities` reports its status.
+
+1. On RedLeaf, `POST /api/apps/provider-comfyui/workflows/{workflowId}/generate` with
+   `{ "prompt": "..." }` and any supported overrides. RedLeaf resolves the workflow and fills in
+   its defaults. Keep the returned `jobId`.
+2. On RedCompute, wait for that job with `GET /image-gen/jobs/{jobId}/progress?waitSeconds=20`.
+   Check for `Completed` and a listed image output.
+3. On RedLeaf, `POST /api/assets/from-job` with `{ "jobId": "...", "outputIndex": 0 }`.
+   Embed the returned asset URL as `![description](url)`.
+
 ## Chat output
 
 Leaf chat renders Markdown, with some fenced blocks rendered as interfaces. A fenced `openui-lang` block is an
