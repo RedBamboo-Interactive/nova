@@ -93,7 +93,7 @@ export function recordVoiceEvent(
       ended: new Set([
         ...state.ended,
         ...(key ? [key] : []),
-        ...(rawDelegationId && event.caption_reason === "barge_in" ? [`delegation:${rawDelegationId}`] : []),
+        ...(delegationCancelled && rawDelegationId ? [`delegation:${rawDelegationId}`] : []),
       ]),
       announcement: cut ? "Reply interrupted" : state.announcement,
     }

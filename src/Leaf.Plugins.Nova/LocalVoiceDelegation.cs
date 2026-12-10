@@ -5,25 +5,43 @@ namespace Leaf.Plugins.Nova;
 
 internal sealed class LocalVoiceDelegation(RedComputeClient compute)
 {
+    internal const string ProgressMarker = "<!--leaf-voice-progress-->";
+    private static readonly TimeSpan ProgressDelay = TimeSpan.FromSeconds(5);
+
     internal sealed record Result(string? Content, IReadOnlyList<string> AssistantUids,
         bool Failed = false, bool OwnershipKnown = false);
 
     // A settlement notification only wakes the reader. Both notification and recovery paths
     // verify the same durable queue receipt. Compute owns final transcript selection.
     internal async Task<Result?> WaitAsync(string sessionId, string itemId, string promptUid,
-        ComputeProvenance provenance, Task settled, TimeSpan timeout, CancellationToken ct)
+        ComputeProvenance provenance, Task settled, TimeSpan timeout, CancellationToken ct,
+        Func<string, CancellationToken, Task>? onProgress = null)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
         deadline.CancelAfter(timeout);
         var token = deadline.Token;
         Task? notification = settled;
+        var began = System.Diagnostics.Stopwatch.StartNew();
         try
         {
             while (true)
             {
                 token.ThrowIfCancellationRequested();
-                var result = await ReadAsync(sessionId, itemId, promptUid, provenance, token);
+                var (result, pendingTurn) = await ReadAsync(sessionId, itemId, promptUid, provenance, token);
                 if (result is not null) return result;
+                if (onProgress is not null && !settled.IsCompleted && began.Elapsed >= ProgressDelay
+                    && pendingTurn == promptUid)
+                {
+                    var snapshot = await compute.GetSessionAsync(sessionId, token, tail: 64, provenance: provenance);
+                    var progress = SelectProgress(snapshot?.Messages ?? [], pendingTurn);
+                    if (progress is not null && !settled.IsCompleted)
+                    {
+                        try { await onProgress(progress, token); }
+                        catch (Exception ex) when (!token.IsCancellationRequested
+                            && ex is HttpRequestException or OperationCanceledException) { }
+                        onProgress = null;
+                    }
+                }
                 // Wait for the prompt callback or periodically recover from a missed callback,
                 // a queued input failure, or a transcript checkpoint still catching up.
                 var retry = Task.Delay(TimeSpan.FromSeconds(2), token);
@@ -34,7 +52,7 @@ internal sealed class LocalVoiceDelegation(RedComputeClient compute)
         catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return null; }
     }
 
-    private async Task<Result?> ReadAsync(string sessionId, string itemId, string promptUid,
+    private async Task<(Result? Result, string? PendingTurn)> ReadAsync(string sessionId, string itemId, string promptUid,
         ComputeProvenance provenance, CancellationToken ct)
     {
         try
@@ -42,40 +60,68 @@ internal sealed class LocalVoiceDelegation(RedComputeClient compute)
             var receipt = await compute.ProxyInputQueueAsync(sessionId, HttpMethod.Get,
                 $"/{Uri.EscapeDataString(itemId)}?includeTurnResult=true", provenance, ct);
             ct.ThrowIfCancellationRequested();
-            if (receipt.StatusCode is 401 or 403 or 404) return new(null, [], Failed: true);
-            if (receipt.StatusCode != 200) return null;
+            if (receipt.StatusCode is 401 or 403 or 404) return (new(null, [], Failed: true), null);
+            if (receipt.StatusCode != 200) return default;
             using var document = JsonDocument.Parse(receipt.Content);
             var item = document.RootElement;
             if (Text(item, "id") != itemId || Text(item, "sessionId") != sessionId
                 || Text(item, "messageUid") != promptUid)
-                return new(null, [], Failed: true);
+                return (new(null, [], Failed: true), null);
 
             var queueState = Text(item, "state");
             var awaitingDelivery = queueState is "pending" or "delivering";
             if (!item.TryGetProperty("turnResult", out var result) || result.ValueKind != JsonValueKind.Object)
-                return awaitingDelivery ? null : new(null, [], Failed: true);
+                return (awaitingDelivery ? null : new(null, [], Failed: true), null);
 
             var turnId = Text(item, "turnId");
             var resultTurnId = Text(result, "turnId");
-            if (turnId != resultTurnId) return new(null, [], Failed: true);
+            if (turnId != resultTurnId) return (new(null, [], Failed: true), null);
 
             var state = Text(result, "state");
-            if (state == "pending" && (awaitingDelivery || queueState == "delivered")) return null;
+            if (state == "pending" && (awaitingDelivery || queueState == "delivered"))
+                return (null, queueState == "delivered" ? turnId : null);
 
             var assistantUids = ReadAssistantUids(result);
-            if (assistantUids is null) return new(null, [], Failed: true);
+            if (assistantUids is null) return (new(null, [], Failed: true), null);
             if (string.IsNullOrWhiteSpace(turnId))
-                return new(null, [], Failed: true, OwnershipKnown: queueState is "cancelled" or "failed");
+                return (new(null, [], Failed: true, OwnershipKnown: queueState is "cancelled" or "failed"), null);
             if (state != "completed" || queueState != "delivered")
-                return new(null, assistantUids, Failed: true,
-                    OwnershipKnown: state is "interrupted" or "failed" || state == "unavailable" && assistantUids.Count > 0);
+                return (new(null, assistantUids, Failed: true,
+                    OwnershipKnown: state is "interrupted" or "failed" || state == "unavailable" && assistantUids.Count > 0), null);
             var content = NovaNoReply.WithoutTrailingMarker(Text(result, "content") ?? "").Trim();
             if (assistantUids.Count == 0 || content.Length == 0)
-                return new(null, assistantUids, Failed: true, OwnershipKnown: assistantUids.Count > 0);
-            return new(content, assistantUids, OwnershipKnown: true);
+                return (new(null, assistantUids, Failed: true, OwnershipKnown: assistantUids.Count > 0), null);
+            return (new(content, assistantUids, OwnershipKnown: true), null);
         }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return null; }
-        catch (Exception ex) when (ex is JsonException or HttpRequestException) { return null; }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return default; }
+        catch (Exception ex) when (ex is JsonException or HttpRequestException) { return default; }
+    }
+
+    internal static string? SelectProgress(IEnumerable<SessionMessage> transcript, string turnId)
+    {
+        var records = transcript.Where(message => message.TurnId == turnId && message.Role == "assistant"
+                && message.ParentToolUseId is null && message.MessageUid is { Length: > 0 })
+            .OrderBy(message => message.Sequence ?? message.Id)
+            .ToArray();
+        if (records.Any(message => message.EventType == "text" && message.Phase is "final_answer" or "final"))
+            return null;
+
+        var toolTurns = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var message in records)
+        {
+            if (message.EventType == "tool_result")
+                toolTurns.Add(message.MessageUid!);
+            if (message.EventType != "text" || message.Phase != "commentary"
+                || !toolTurns.Contains(message.MessageUid!)
+                || message.Content?.Trim() is not { } text || !text.EndsWith(ProgressMarker, StringComparison.Ordinal))
+                continue;
+
+            var note = text[..^ProgressMarker.Length].Trim();
+            if (note.Length is > 0 and <= 180 && !note.Any(char.IsControl)
+                && note.IndexOfAny(['<', '>', '[', ']', '`']) < 0 && !note.Contains("://", StringComparison.Ordinal))
+                return note;
+        }
+        return null;
     }
 
     private static IReadOnlyList<string>? ReadAssistantUids(JsonElement result)

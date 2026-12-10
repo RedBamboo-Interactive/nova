@@ -350,7 +350,9 @@ public sealed partial class VoiceSessionService(
                 var utterance = new PendingUtterance(content, messageUid);
                 return binding.DelegatedUtterances.GetOrAdd(delegationId, utterance) == utterance;
             }
-            if (role == "assistant" && (delegationId is not null || String(data, "updateId") is not null))
+            var spokenCue = binding.UsesExactTurnResults && delegationId is not null
+                && String(data, "reason") is "acknowledgment" or "progress";
+            if (role == "assistant" && !spokenCue && (delegationId is not null || String(data, "updateId") is not null))
                 return true; // Spoken rendering of an already-canonical backend answer or update.
             return await PersistCasualTurnAsync(binding, role, content, messageUid, eventId, ct);
         }
@@ -550,6 +552,8 @@ public sealed partial class VoiceSessionService(
                 finally { binding.CausalGate.Release(); }
 
                 var backendContent = BuildDelegatedVoiceContent(utterance.Content, causalTurns);
+                if (binding.UsesExactTurnResults)
+                    backendContent = AddVoiceProgressInstructions(backendContent);
                 ct.ThrowIfCancellationRequested();
                 // Preserve the exact queue receipt even when barge-in arrives during admission.
                 outcome = await pipeline.SendAsync(discussion, discussion.OwnerId, backendContent,
@@ -613,7 +617,9 @@ public sealed partial class VoiceSessionService(
                 var exact = outcome.SessionId == binding.AiSessionId && outcome.MessageUid == utterance.MessageUid
                     && outcome.QueueItemId is { Length: > 0 } itemId
                     ? await new LocalVoiceDelegation(redCompute).WaitAsync(binding.AiSessionId, itemId,
-                        utterance.MessageUid, receiptProvenance!, running.Settled.Task, TimeSpan.FromMinutes(10), ct)
+                        utterance.MessageUid, receiptProvenance!, running.Settled.Task, TimeSpan.FromMinutes(10), ct,
+                        (note, token) => SendDelegationUpdateAsync(binding, discussion, delegationId, "progress",
+                            note, $"progress:{binding.VoiceSessionId}:{delegationId}", token))
                     : new LocalVoiceDelegation.Result(null, [], Failed: true);
                 if (exact is not null)
                 {
@@ -763,6 +769,16 @@ public sealed partial class VoiceSessionService(
         </voice-current-utterance>
         """;
     }
+
+    private static string AddVoiceProgressInstructions(string content) => $"""
+        The following is a Leaf Voice request. Opening acknowledgment is already handled by the voice session.
+        During multi-step work, when a tool returns a useful concrete finding and further checks are needed,
+        give one short commentary sentence with what you learned, preserving uncertainty. Append {LocalVoiceDelegation.ProgressMarker} to that sentence.
+        Keep this commentary plain text without links. Skip it when the next response is the final answer or when there is no meaningful finding.
+        Continue the work and send the ordinary final answer, including sources when relevant.
+
+        {content}
+        """;
 
     private sealed record DelegationResult(string Content, IReadOnlyList<string> MessageUids);
 

@@ -39,6 +39,33 @@ public sealed class VoiceSessionServiceTests
     }
 
     [Fact]
+    public void Dune_progress_requires_a_result_from_the_exact_running_turn()
+    {
+        const string turn = "voice:vs_455c0f8223994c74bff680a6543fe229:deleg_2_23c9c27cf7bc45fb:user";
+        const string otherTurn = "voice:vs_other:deleg_other:user";
+        const string assistant = "69662244fb1946888ba89da5912c4096";
+        const string checkpoint = "Blue Cinema lists an English-language Wednesday preview.";
+        var opening = Part(19556, "text", turn, "I'll check the Zürich cinema listings for Dune: Part Three.", "commentary");
+        var result = Part(19559, "tool_result", turn);
+        var unrelated = Part(19557, "tool_result", otherTurn);
+        var milestone = Part(19560, "text", turn, checkpoint + LocalVoiceDelegation.ProgressMarker, "commentary");
+        var final = Part(19798, "text", turn, "The regular release starts Thursday, December 17.", "final_answer");
+
+        Assert.Null(LocalVoiceDelegation.SelectProgress([opening, unrelated, milestone], turn));
+        Assert.Null(LocalVoiceDelegation.SelectProgress([opening, result], turn));
+        Assert.Equal(checkpoint, LocalVoiceDelegation.SelectProgress([opening, result, milestone], turn));
+        Assert.Null(LocalVoiceDelegation.SelectProgress([opening, result, milestone, final], turn));
+        Assert.Null(LocalVoiceDelegation.SelectProgress([opening, result, milestone], otherTurn));
+
+        static SessionMessage Part(long sequence, string type, string turnId, string? text = null, string? phase = null)
+            => new()
+            {
+                Role = "assistant", EventType = type, Sequence = sequence, TurnId = turnId,
+                MessageUid = assistant, Content = text, Phase = phase,
+            };
+    }
+
+    [Fact]
     public void Initial_history_prefers_canonical_assistant_final_and_preserves_turn_order()
     {
         var snapshot = new SessionSnapshot("Idle", null, null,

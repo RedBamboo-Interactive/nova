@@ -1048,9 +1048,9 @@ public sealed class RedComputeClient(IComputeGateway gateway)
     }
 
     public async Task<SessionSnapshot?> GetSessionAsync(
-        string sessionId, CancellationToken ct = default, int? tail = null)
+        string sessionId, CancellationToken ct = default, int? tail = null, ComputeProvenance? provenance = null)
     {
-        using var doc = await GetSessionRawAsync(sessionId, ct, tail);
+        using var doc = await GetSessionRawAsync(sessionId, ct, tail, provenance);
         if (doc == null) return null;
 
         string? status = null, stopReason = null, title = null;

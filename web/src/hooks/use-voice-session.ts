@@ -220,8 +220,9 @@ export function useVoiceSession(discussionId: string | null) {
           const timestamp = new Date().toISOString()
           setTranscript(previous => recordVoiceEvent(previous, event, attempt, timestamp))
           if (event.type === "session.delegation.created") setDelegating(true)
-          else if (event.type === "session.output_transcript.delta") setDelegating(false)
-          else if (event.caption_reason === "barge_in") setDelegating(false)
+          else if (event.type === "session.output_transcript.delta" &&
+            event.caption_reason !== "acknowledgment" && event.caption_reason !== "progress") setDelegating(false)
+          else if (event.type === "session.delegation.cancelled") setDelegating(false)
           if (event.type === "session.started") {
             setPhase("connected")
             setStartedAt(value => value ?? Date.now())

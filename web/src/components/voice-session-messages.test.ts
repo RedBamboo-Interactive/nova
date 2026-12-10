@@ -27,6 +27,18 @@ test("separate same-speaker captions, event deduplication and exact barge-in sta
   assert.equal(projectVoiceMessages(state.rows)[3]?.parts[0]?.toolName, "event:voice-session")
 })
 
+test("interrupted progress leaves the same Sol delegation eligible for its final answer", () => {
+  let state = openVoiceTranscript(1)
+  const apply = (event: Record<string, unknown>) => { state = recordVoiceEvent(state, event, 1, timestamp) }
+  apply({ type: output, caption_id: "ack", caption_final: true, caption_reason: "acknowledgment", delegation_id: "dune", delta: "I'll check the listings." })
+  apply({ type: "session.output_transcript.ended", caption_id: "progress", delegation_id: "dune", caption_reason: "barge_in" })
+  apply({ type: output, caption_id: "progress", delegation_id: "dune", delta: "Unheard progress." })
+  apply({ type: output, caption_id: "result", caption_final: true, delegation_id: "dune", delta: "The regular release starts Thursday." })
+  assert.deepEqual(projectVoiceMessages(state.rows).map(block => block.parts[0]?.content), [
+    "I'll check the listings.", "Reply interrupted", "The regular release starts Thursday.",
+  ])
+})
+
 test("a replacement preserves the visible transcript, rejects the old transport and supports legacy captions", () => {
   const old = recordVoiceEvent(openVoiceTranscript(1), {
     type: output, caption_id: "s1", delta: "Prior", event_id: "same-remote-id",
