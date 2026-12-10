@@ -268,6 +268,21 @@ public sealed class VoiceSessionServiceTests
     }
 
     [Fact]
+    public void Sol_follow_input_includes_recent_luna_turns_in_order_and_can_settle_silently()
+    {
+        var turns = new[]
+        {
+            new VoiceSessionService.VoiceCausalTurn(1, "user", "Good evening", "u1"),
+            new VoiceSessionService.VoiceCausalTurn(2, "assistant", "How was the replay?", "a1"),
+            new VoiceSessionService.VoiceCausalTurn(3, "user", "Much smoother", "u2"),
+        };
+        var prompt = VoiceSessionService.BuildVoiceFollowContent(turns);
+        Assert.Contains("[{\"role\":\"user\",\"content\":\"Good evening\"},{\"role\":\"assistant\",\"content\":\"How was the replay?\"},{\"role\":\"user\",\"content\":\"Much smoother\"}]", prompt);
+        Assert.Contains(NovaNoReply.Marker, prompt);
+        Assert.DoesNotContain("<voice-current-utterance>", prompt);
+    }
+
+    [Fact]
     public void Delegated_voice_content_is_unchanged_when_no_direct_turns_need_bridging()
     {
         Assert.Equal("What is next?", VoiceSessionService.BuildDelegatedVoiceContent(

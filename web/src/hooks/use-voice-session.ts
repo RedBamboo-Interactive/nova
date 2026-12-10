@@ -219,9 +219,18 @@ export function useVoiceSession(discussionId: string | null) {
           const event = JSON.parse(String(message.data)) as Record<string, unknown>
           const timestamp = new Date().toISOString()
           setTranscript(previous => recordVoiceEvent(previous, event, attempt, timestamp))
+          if (event.type === "session.input_transcript.committed") setError(null)
+          if (event.type === "session.notice") {
+            const notice = event.notice as { code?: string; message?: string } | undefined
+            if (typeof notice?.message === "string") setError(notice.message)
+            if (notice?.code === "work_failed" || notice?.code === "answer_in_chat") setDelegating(false)
+          }
           if (event.type === "session.delegation.created") setDelegating(true)
           else if (event.type === "session.output_transcript.delta" &&
-            event.caption_reason !== "acknowledgment" && event.caption_reason !== "progress") setDelegating(false)
+            event.caption_reason !== "acknowledgment" && event.caption_reason !== "progress") {
+            setDelegating(false)
+            if (event.delegation_id) setError(null)
+          }
           else if (event.type === "session.delegation.cancelled") setDelegating(false)
           if (event.type === "session.started") {
             setPhase("connected")

@@ -26,7 +26,7 @@ export function applyVoiceEvent(captions: VoiceCaptionState, event: Record<strin
 }
 
 export type VoiceTranscriptRow =
-  | { id: string; timestamp: string; role: "user" | "assistant"; text: string; final: boolean }
+  | { id: string; timestamp: string; role: "user" | "assistant"; text: string; final: boolean; provisional?: boolean }
   | { id: string; timestamp: string; role: "interruption" }
 
 interface VoiceTranscriptState {
@@ -44,7 +44,9 @@ const emptyCaptions: VoiceCaptionState = { speaker: null, user: "", assistant: "
 export function openVoiceTranscript(transport = 0, previous?: VoiceTranscriptState): VoiceTranscriptState {
   return {
     transport,
-    rows: previous?.rows.map(row => row.role === "interruption" ? row : { ...row, final: true }) ?? [],
+    rows: previous?.rows
+      .filter(row => row.role === "interruption" || !row.provisional)
+      .map(row => row.role === "interruption" ? row : { ...row, final: true }) ?? [],
     captions: emptyCaptions,
     legacy: false,
     announcement: "",
@@ -65,16 +67,47 @@ export function recordVoiceEvent(
   timestamp: string,
 ): VoiceTranscriptState {
   if (state.transport !== transport) return state
-  const isUser = event.type === "session.input_transcript.delta"
+  const isUser = event.type === "session.input_transcript.delta" || event.type === "session.input_transcript.committed"
+  const preview = event.type === "session.input_transcript.preview"
+  const previewEnded = event.type === "session.input_transcript.preview_ended"
   const isOutput = event.type === "session.output_transcript.delta"
   const outputEnded = event.type === "session.output_transcript.ended"
   const delegationCancelled = event.type === "session.delegation.cancelled"
-  if (!isUser && !isOutput && !outputEnded && !delegationCancelled) return state
+  if (!isUser && !preview && !previewEnded && !isOutput && !outputEnded && !delegationCancelled) return state
   const sequenceId = field(event, "event_id")
   if (sequenceId && state.seen.has(sequenceId)) return state
   const seen = sequenceId ? new Set([...state.seen, sequenceId]) : state.seen
   const captionId = field(event, "caption_id")
   const rawDelegationId = field(event, "delegation_id")
+  const utteranceId = field(event, "utterance_id")
+  const userKey = utteranceId && `voice:${transport}:user:${utteranceId}`
+
+  if (preview || previewEnded) {
+    if (!userKey || state.ended.has(userKey)) return state
+    const existing = state.rows.find(row => row.id === userKey)
+    if (previewEnded) {
+      const discard = existing?.role === "user" && existing.provisional
+      return {
+        ...state,
+        rows: discard ? state.rows.filter(row => row.id !== userKey) : state.rows,
+        captions: discard && state.captions.speaker === "user" && state.captions.user === existing.text
+          ? emptyCaptions : state.captions,
+        seen,
+        ended: new Set([...state.ended, userKey]),
+      }
+    }
+    const text = field(event, "delta")
+    if (!text) return state
+    const row = { id: userKey, timestamp: existing?.timestamp ?? timestamp, role: "user" as const,
+      text, final: false, provisional: true }
+    return {
+      ...state,
+      rows: existing ? state.rows.map(current => current.id === userKey ? row : current) : [...state.rows, row],
+      legacy: false,
+      captions: { speaker: "user", user: text, assistant: "" },
+      seen,
+    }
+  }
 
   if (outputEnded || delegationCancelled) {
     const key = captionId && `voice:${transport}:assistant:${captionId}`
@@ -99,7 +132,7 @@ export function recordVoiceEvent(
     }
   }
 
-  if (!captionId) {
+  if (!captionId && !(isUser && userKey)) {
     const captions = applyVoiceEvent(state.captions, event)
     return { ...state, captions, seen, legacy: true, announcement: "" }
   }
@@ -107,13 +140,13 @@ export function recordVoiceEvent(
   const delta = field(event, "delta")
   if (!delta) return state
   const role = isUser ? "user" : "assistant"
-  const id = `voice:${transport}:${role}:${captionId}`
+  const id = isUser && userKey ? userKey : `voice:${transport}:${role}:${captionId}`
   if (state.ended.has(id) || (isOutput && rawDelegationId && state.ended.has(`delegation:${rawDelegationId}`))) return state
   const existing = state.rows.find(row => row.id === id)
   if (existing?.role === "interruption") return state
   const final = event.caption_final === true
   const row = {
-    id, role, timestamp: existing?.timestamp ?? timestamp, text: (existing?.text ?? "") + delta, final,
+    id, role, timestamp: existing?.timestamp ?? timestamp, text: (existing?.provisional ? "" : existing?.text ?? "") + delta, final,
   } as const
   return {
     ...state,

@@ -1,6 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { applyVoiceEvent } from "./voice-session-events.ts"
+import { applyVoiceEvent, openVoiceTranscript, recordVoiceEvent } from "./voice-session-events.ts"
 
 test("voice captions preserve exact delta spacing and switch speakers", () => {
   let state = { speaker: null as "user" | "assistant" | null, user: "", assistant: "" }
@@ -16,4 +16,36 @@ test("voice captions preserve exact delta spacing and switch speakers", () => {
 test("unknown events do not disturb captions", () => {
   const state = { speaker: "assistant" as const, user: "", assistant: "Hi" }
   assert.deepEqual(applyVoiceEvent(state, { type: "session.started" }), state)
+})
+
+test("live user captions replace one provisional row with one committed utterance", () => {
+  const now = "2026-12-11T00:00:00Z"
+  let state = openVoiceTranscript(7)
+  const event = (type: string, delta: string, options = {}) =>
+    ({ type: `session.input_transcript.${type}`, utterance_id: "utt_one", delta, ...options })
+  state = recordVoiceEvent(state, event("preview", "What have"), 7, now)
+  state = recordVoiceEvent(state, event("preview", "What have you done"), 7, now)
+  assert.equal(state.rows.length, 1)
+  assert.equal(state.captions.user, "What have you done")
+  assert.equal(state.announcement, "")
+  state = recordVoiceEvent(state, event("committed", "What have you done today?", { caption_final: true }), 7, now)
+  const final = state
+  state = recordVoiceEvent(state, event("delta", "What have you done today?",
+    { caption_id: "deleg_one", caption_final: true }), 7, now)
+  assert.equal(state, final)
+  assert.equal(state.rows.length, 1)
+  assert.equal(state.captions.user, "What have you done today?")
+  assert.equal(state.announcement, "What have you done today?")
+  assert.equal(recordVoiceEvent(state, event("preview", "Outdated"), 7, now), state)
+})
+
+test("abandoned and previous-transport previews cannot become committed transcript rows", () => {
+  const now = "2026-12-11T00:00:00Z"
+  const event = { type: "session.input_transcript.preview", utterance_id: "utt_one", delta: "Abandoned" }
+  const pending = recordVoiceEvent(openVoiceTranscript(1), event, 1, now)
+  assert.equal(openVoiceTranscript(2, pending).rows.length, 0)
+  const ended = recordVoiceEvent(pending, { ...event, type: "session.input_transcript.preview_ended" }, 1, now)
+  assert.equal(ended.rows.length, 0)
+  assert.equal(ended.captions.user, "")
+  assert.equal(recordVoiceEvent(ended, event, 1, now), ended)
 })
