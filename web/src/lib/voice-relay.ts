@@ -18,7 +18,7 @@ export function voiceRelayConfig(preflight: VoiceRelayPreflight): RTCConfigurati
   if (!preflight.relayTicket && preflight.provider && preflight.provider !== "voice-pipeline") return
   if (!preflight.relayTicket || !preflight.iceServers?.length || !preflight.expiresAt
     || !(Date.parse(preflight.expiresAt) > Date.now()))
-    throw new Error("Remote Local Voice relay credentials are unavailable or expired. Try again.")
+    throw new Error("Leaf Voice relay credentials are unavailable or expired. Try again.")
   return { iceServers: preflight.iceServers, iceTransportPolicy: "relay" }
 }
 
@@ -73,8 +73,8 @@ export function waitForIceGathering(
           const elapsed = Math.round(performance.now() - startedAt)
           reject(new Error(relay
             ? (complete
-              ? `Remote Local Voice finished gathering without a TURN relay candidate (${elapsed} ms).`
-              : `Remote Local Voice timed out gathering a TURN relay candidate (${elapsed} ms).`)
+              ? `Leaf Voice finished gathering without a TURN relay candidate (${elapsed} ms).`
+              : `Leaf Voice timed out gathering a TURN relay candidate (${elapsed} ms).`)
             : "Voice connection timed out while gathering network candidates"))
         }
       }

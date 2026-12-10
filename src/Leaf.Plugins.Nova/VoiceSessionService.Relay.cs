@@ -94,9 +94,9 @@ public sealed partial class VoiceSessionService
     private static RedComputeClient.ProxyResult RelayFailure(int status) => status switch
     {
         401 or 403 => Json(403, new { error = "voice_relay_forbidden", message = "This account cannot use relay for this discussion." }),
-        404 or 405 or 501 => Json(503, new { error = "voice_relay_unsupported", message = "Remote Local Voice is unavailable on this Compute version." }),
-        429 => Json(429, new { error = "voice_relay_busy", message = "Remote Local Voice is busy. Try again shortly." }),
-        400 or 409 or 410 or 422 => Json(status, new { error = "voice_relay_rejected", message = "Remote Local Voice rejected this attempt. Try again with fresh relay credentials." }),
-        _ => Json(status is 502 or 504 ? status : 503, new { error = "voice_relay_unavailable", message = "Remote Local Voice relay is unavailable. Check the server's relay configuration." }),
+        404 or 405 or 501 => Json(503, new { error = "voice_relay_unsupported", message = "Leaf Voice is unavailable on this Compute version." }),
+        429 => Json(429, new { error = "voice_relay_busy", message = "Leaf Voice is busy. Try again shortly." }),
+        400 or 409 or 410 or 422 => Json(status, new { error = "voice_relay_rejected", message = "Leaf Voice rejected this attempt. Try again with fresh relay credentials." }),
+        _ => Json(status is 502 or 504 ? status : 503, new { error = "voice_relay_unavailable", message = "Leaf Voice relay is unavailable. Check the server's relay configuration." }),
     };
 }

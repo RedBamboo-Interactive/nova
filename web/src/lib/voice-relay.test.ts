@@ -97,7 +97,7 @@ test("relay gathering distinguishes complete without a relay, timeout, and cance
   const peer = new GatheringPeer()
   const controller = new AbortController()
   const timeout = assert.rejects(waitForIceGathering(peer, controller.signal, true),
-    /^Error: Remote Local Voice timed out gathering a TURN relay candidate \(\d+ ms\)\.$/)
+    /^Error: Leaf Voice timed out gathering a TURN relay candidate \(\d+ ms\)\.$/)
   mock.timers.tick(10_000)
   await timeout
 

@@ -143,7 +143,7 @@ export function useVoiceSession(discussionId: string | null) {
           config = voiceRelayConfig(relay)
         } catch (caught) {
           if (caught instanceof ApiError && caught.status === 404)
-            throw new Error("Remote Local Voice relay is unavailable for this discussion or Nova server version.")
+            throw new Error("Leaf Voice relay is unavailable for this discussion or Nova server version.")
           throw caught
         }
       }

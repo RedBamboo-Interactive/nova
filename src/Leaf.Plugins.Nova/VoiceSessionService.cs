@@ -554,7 +554,7 @@ public sealed partial class VoiceSessionService(
                 // Preserve the exact queue receipt even when barge-in arrives during admission.
                 outcome = await pipeline.SendAsync(discussion, discussion.OwnerId, backendContent,
                     images: null,
-                    new ResolvedDevice { Name = binding.UsesExactTurnResults ? "Local Voice Pipeline" : "GPT-Live",
+                    new ResolvedDevice { Name = binding.UsesExactTurnResults ? "Leaf Voice" : "GPT-Live",
                         Type = "voice", Platform = "WebRTC" },
                     input: "voice", delivery: null,
                     idempotencyKey: $"voice-delegation:{binding.VoiceSessionId}:{delegationId}",
