@@ -222,6 +222,7 @@ async function verifyRelay(browser, localUrl, remoteUrl) {
     if (operation === "voice-relay-credentials") {
       const attempt = ++requests
       if (attempt === 1) await new Promise(resolve => { releasePreflight = resolve })
+      if (attempt === 5) return route.fulfill({ status: 404, json: {} })
       await route.fulfill({ json: {
         relayTicket: `test-ticket-${attempt}`,
         iceServers: [{ urls: ["turn:fixture.invalid"], username: "fixture", credential: "fake" }],
@@ -231,7 +232,11 @@ async function verifyRelay(browser, localUrl, remoteUrl) {
     }
     if (operation === "voice-sessions") {
       const body = route.request().postDataJSON()
-      admitted.push(body)
+      admitted.push({
+        relayTicket: body.relayTicket,
+        relayCandidates: body.offerSdp.match(/\btyp relay\b/g)?.length ?? 0,
+        gatheringState: await page.evaluate(() => globalThis.relayPeer.iceGatheringState),
+      })
       await route.fulfill({ json: { id: `call-${admitted.length}`, provider: body.selection.provider, answerSdp: "fixture" } })
       return
     }
@@ -247,22 +252,37 @@ async function verifyRelay(browser, localUrl, remoteUrl) {
       },
     } })
     globalThis.RTCPeerConnection = class extends EventTarget {
-      iceGatheringState = "complete"
-      constructor(config) { super(); globalThis.relayConfigs.push(config ?? null) }
+      constructor(config) {
+        super()
+        globalThis.relayConfigs.push(config ?? null)
+        globalThis.relayPeer = this
+        this.index = globalThis.relayConfigs.length
+        this.iceGatheringState = this.index === 1 ? "complete" : "gathering"
+      }
       addTrack() {}
       createDataChannel() { return { close() {} } }
-      async createOffer() {
-        const type = globalThis.relayConfigs.length === 1 ? "host" : "relay"
-        return { sdp: `a=candidate:1 1 udp 100 192.0.2.1 12345 typ ${type}\r\n` }
+      async createOffer() { return { sdp: "v=0\r\n" } }
+      async setLocalDescription(offer) {
+        this.localDescription = offer
+        // The first working allocation is already visible before the wait starts.
+        if (this.index === 2) this.addRelay()
+        this.ready = true
       }
-      async setLocalDescription(offer) { this.localDescription = offer }
+      addRelay() {
+        this.localDescription = { sdp: this.localDescription.sdp + "a=candidate:1 1 udp 100 192.0.2.1 12345 typ relay\r\n" }
+        this.dispatchEvent(new Event("icecandidate"))
+      }
+      complete() {
+        this.iceGatheringState = "complete"
+        this.dispatchEvent(new Event("icegatheringstatechange"))
+      }
       async setRemoteDescription() { this.connectionState = "connected"; this.onconnectionstatechange?.() }
       close() {}
     }
   })
   const click = name => page.getByRole("button", { name, exact: true }).click()
   const state = (id, value) => page.waitForFunction(([id, value]) =>
-    document.querySelector(`[data-testid="${id}"]`)?.textContent === value, [id, value])
+    document.querySelector(`[data-testid="${id}"]`)?.textContent === value, [id, value], { timeout: 5_000 })
   try {
     await page.goto(`${remoteUrl}?relay`)
     await click("Open call")
@@ -277,13 +297,16 @@ async function verifyRelay(browser, localUrl, remoteUrl) {
 
     await click("Open call")
     await click("Local Voice")
-    await state("error", "Remote Local Voice could not gather a TURN relay candidate.")
+    await page.getByText(/finished gathering without a TURN relay candidate/).waitFor()
     assert.equal(admitted.length, 0)
     await click("Local Voice")
     await state("session", "call-1")
     await state("phase", "connected")
     await click("Reconnect call")
+    await page.waitForFunction(() => globalThis.relayPeer?.index === 3 && globalThis.relayPeer.ready)
+    await page.evaluate(() => globalThis.relayPeer.addRelay())
     await state("session", "call-2")
+    assert.deepEqual(admitted.map(call => [call.relayCandidates, call.gatheringState]), [[1, "gathering"], [1, "gathering"]])
     assert.deepEqual(admitted.map(call => call.relayTicket), ["test-ticket-3", "test-ticket-4"])
     assert.deepEqual(await page.evaluate(() => globalThis.relayConfigs.map(value => value.iceTransportPolicy)),
       ["relay", "relay", "relay"])
@@ -291,12 +314,21 @@ async function verifyRelay(browser, localUrl, remoteUrl) {
       "voice-relay-credentials", "voice-relay-credentials", "voice-relay-credentials",
       "voice-sessions", "voice-relay-credentials", "voice-sessions",
     ])
+    await click("Reconnect call")
+    await state("error", "Remote Local Voice relay is unavailable for this discussion or Nova server version.")
+    await state("phase", "connected")
+    await state("session", "call-2")
+    assert.equal(admitted.length, 2)
     await click("End call")
     await state("phase", "closed")
+    assert.equal(operations.at(-1), "voice-sessions/call-2/close")
     await click("Open call")
     await click("GPT-Live")
+    await page.waitForFunction(() => globalThis.relayPeer?.index === 4 && globalThis.relayPeer.ready)
+    await page.evaluate(() => globalThis.relayPeer.complete())
     await state("session", "call-3")
     assert.equal(admitted[2].relayTicket, undefined)
+    assert.equal(admitted[2].gatheringState, "complete")
     assert.equal(await page.evaluate(() => globalThis.relayConfigs.at(-1)), null)
     await click("End call")
     await state("phase", "closed")
@@ -305,7 +337,8 @@ async function verifyRelay(browser, localUrl, remoteUrl) {
     await click("Local Voice")
     await state("session", "call-4")
     assert.equal(admitted[3].relayTicket, undefined)
-    assert.equal(requests, 4)
+    assert.equal(admitted[3].gatheringState, "complete")
+    assert.equal(requests, 5)
     assert.deepEqual(await page.evaluate(() => globalThis.relayConfigs), [null])
     assert.deepEqual(errors, [])
   } finally {

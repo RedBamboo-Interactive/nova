@@ -7,7 +7,7 @@ import { shouldCloseVoiceWhenHidden } from "../lib/voice-session-lifecycle"
 import { openVoiceTranscript, recordVoiceEvent } from "./voice-session-events"
 import { useScreenWakeLock } from "./use-screen-wake-lock"
 import type { VoiceCallSelection } from "../lib/voice-call-options"
-import { hasRelayCandidate, isRemoteVoiceOrigin, voiceRelayConfig, type VoiceRelayPreflight } from "../lib/voice-relay"
+import { isRemoteVoiceOrigin, voiceRelayConfig, waitForIceGathering, type VoiceRelayPreflight } from "../lib/voice-relay"
 
 export type VoiceSessionPhase = "idle" | "ready" | "starting" | "connected" | "degraded" | "closing" | "closed" | "error"
 
@@ -20,34 +20,6 @@ interface VoiceSessionAdmission {
   voice: string
   state: string
   answerSdp: string
-}
-
-function waitForIceGathering(pc: RTCPeerConnection, signal: AbortSignal, relay: boolean): Promise<void> {
-  if (signal.aborted) return Promise.reject(signal.reason)
-  if (pc.iceGatheringState === "complete") return Promise.resolve()
-  return new Promise((resolve, reject) => {
-    const timeout = window.setTimeout(() => {
-      cleanup()
-      reject(new Error(relay ? "Remote Local Voice could not gather a TURN relay candidate."
-        : "Voice connection timed out while gathering network candidates"))
-    }, 10_000)
-    const onChange = () => {
-      if (pc.iceGatheringState !== "complete") return
-      cleanup()
-      resolve()
-    }
-    const onAbort = () => {
-      cleanup()
-      reject(signal.reason)
-    }
-    const cleanup = () => {
-      window.clearTimeout(timeout)
-      pc.removeEventListener("icegatheringstatechange", onChange)
-      signal.removeEventListener("abort", onAbort)
-    }
-    pc.addEventListener("icegatheringstatechange", onChange)
-    signal.addEventListener("abort", onAbort, { once: true })
-  })
 }
 
 export function useVoiceSession(discussionId: string | null) {
@@ -196,10 +168,7 @@ export function useVoiceSession(discussionId: string | null) {
       const offer = await pc.createOffer()
       if (attempt !== startAttemptRef.current) return
       await pc.setLocalDescription(offer)
-      await waitForIceGathering(pc, gathering.signal, !!config)
-      const offerSdp = pc.localDescription?.sdp
-      if (config && (!offerSdp || !hasRelayCandidate(offerSdp)))
-        throw new Error("Remote Local Voice could not gather a TURN relay candidate.")
+      const offerSdp = await waitForIceGathering(pc, gathering.signal, !!config)
       if (!offerSdp) throw new Error("The browser did not produce a voice connection offer")
       if (attempt !== startAttemptRef.current) return
       if (config) voiceRelayConfig(relay!)
