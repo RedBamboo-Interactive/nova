@@ -33,7 +33,7 @@ export interface VoiceCallCatalog {
   providers: CallProvider[]
   preferences?: VoicePreferenceScopes | null
   discussionQualityTier?: string | null
-  qualityTiers?: { slug: string; label: string }[] | null
+  qualityTiers?: { slug: string; label: string; icon?: string | null; color?: string | null }[] | null
 }
 
 export interface VoiceCallDraft {

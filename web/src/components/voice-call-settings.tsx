@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react"
 import {
   Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle, DialogTrigger,
   DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger,
-  EntityIdentity, Input, SettingRow,
+  EntityIdentity, Icon, Input, SettingRow,
   Tabs, TabsContent, TabsList, TabsTrigger, UiEnvironmentProvider, useUiEnvironment,
   useEntityPickerResolution,
 } from "@redbamboo/ui"
@@ -204,7 +204,14 @@ function VoicePreferencesForm({ scope, draft, catalog, update, retry, avatarMode
   const set = (change: VoiceCallDraft) => update(scope, { ...values, ...change })
   const qualityTiers = catalog.qualityTiers ?? []
   const talkTiers = qualityTiers.filter(tier => provider?.talkQualityTiers?.includes(tier.slug))
-  const qualityLabel = (slug: string) => qualityTiers.find(tier => tier.slug === slug)?.label ?? slug
+  const qualityValue = (slug: string) => {
+    const tier = qualityTiers.find(option => option.slug === slug)
+    return <>
+      <Icon name={tier?.icon} aria-hidden="true" className="size-4 shrink-0"
+        style={tier?.color ? { color: tier.color } : undefined} />
+      <span className="min-w-0 truncate">{tier?.label ?? slug}</span>
+    </>
+  }
   const discussionQuality = catalog.discussionQualityTier
   const canSetTalkQuality = talkTiers.length > 0 || (provider?.talkQualityTiers != null && values.talkQualityTier != null)
   const talkQuality = effective.talkQualityTier ?? (talkTiers.some(tier => tier.slug === "fast") ? "fast" : undefined)
@@ -264,17 +271,20 @@ function VoicePreferencesForm({ scope, draft, catalog, update, retry, avatarMode
           <h3><i className="ph ph-brain" aria-hidden="true" />Inference quality</h3>
           {isDiscussion && discussionQuality && (
             <SettingRow label="Discussion quality" hint="Used when the discussion takes over a request.">
-              <Input aria-label="Discussion quality" className="nova-voice-settings__select"
-                value={qualityLabel(discussionQuality)} disabled />
+              <Button type="button" variant="ghost" disabled
+                className="nova-voice-settings__select justify-start bg-overlay-6 text-muted-foreground disabled:opacity-100">
+                <span className="sr-only">Discussion quality </span>
+                {qualityValue(discussionQuality)}
+              </Button>
             </SettingRow>
           )}
           {canSetTalkQuality && (
             <SettingRow label="Talk quality" hint="Used for direct spoken replies. Applies to the next call.">
               <VoiceChoice label="Talk quality" checked={values.talkQualityTier ?? inheritOption}
-                selected={talkQuality ? qualityLabel(talkQuality) : "Provider default"}
+                selected={talkQuality ? qualityValue(talkQuality) : "Provider default"}
                 items={[
                   { value: inheritOption, content: "Use default" },
-                  ...talkTiers.map(tier => ({ value: tier.slug, content: tier.label })),
+                  ...talkTiers.map(tier => ({ value: tier.slug, content: qualityValue(tier.slug), title: tier.label })),
                 ]}
                 onChange={talkQualityTier => set({ talkQualityTier })} />
             </SettingRow>

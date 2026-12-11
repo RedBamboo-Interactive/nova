@@ -38,7 +38,7 @@ internal sealed record SpeechProviderOption(string Id, string Name, string? Unav
     public string? AgentVoice { get; init; }
 }
 internal sealed record CallVoiceOption(string Id, string Name, string? EntityId = null);
-internal sealed record CallQualityTier(string Slug, string Label);
+internal sealed record CallQualityTier(string Slug, string Label, string? Icon, string? Color);
 
 internal static class VoiceSessionCallOptions
 {
