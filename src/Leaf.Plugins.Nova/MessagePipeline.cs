@@ -49,7 +49,8 @@ public sealed class MessagePipeline(
     ExtensionReadinessContext? extensionReadiness = null,
     InstallationOwner? installationOwner = null,
     DiscussionSkillService? discussionSkills = null,
-    CardStates? cards = null)
+    CardStates? cards = null,
+    VoiceSettingsStore? voiceSettings = null)
 {
     private readonly InstallationOwner _installationOwner = installationOwner ?? new InstallationOwner(entities);
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
@@ -631,8 +632,8 @@ public sealed class MessagePipeline(
 
         if (persistUserMessage)
         {
-            var language = discussion.VoicePreferences?.Language
-                ?? (await VoicePreferences.ReadAgentAsync(entities, agent.Id, ct)).Language;
+            var language = voiceSettings is null ? null
+                : (await voiceSettings.ReadAsync(userId ?? discussion.OwnerId, ct)).Language;
             if (VoicePreferences.LanguageName(language) is { } replyLanguage)
                 contextBlock += $"\n<nova-reply-language>Use {replyLanguage} for the reply. Keep user text and quotations in their original language.</nova-reply-language>\n";
         }

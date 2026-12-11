@@ -35,7 +35,6 @@ interface Props {
   transcriptAnnouncement?: string
   returnFocusRef: RefObject<HTMLButtonElement | null>
   discussionId?: string | null
-  discussionName?: string | null
   activeSelection?: VoiceCallSelection | null
   onApplyVoice?: (selection: VoiceCallSelection) => Promise<void>
   onStart: (selection?: VoiceCallSelection, avatarMode?: VoiceVisualMode) => void
@@ -53,7 +52,6 @@ export function voiceSessionPanelProps(call: ReturnType<typeof useVoiceSession>)
     agentName: call.origin?.agentName ?? "Nova",
     avatarUrl: call.origin?.avatarUrl,
     discussionId: call.origin?.discussionId,
-    discussionName: call.origin?.discussionName,
     phase: call.phase,
     muted: call.muted,
     startedAt: call.startedAt,
@@ -131,7 +129,7 @@ function useRecentActivity(value: string) {
 
 export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedAt, error,
   delegating, userCaption, assistantCaption, captionSpeaker, transcriptRows, transcriptLegacy, transcriptAnnouncement,
-  returnFocusRef, discussionId, discussionName, activeSelection, toolDetails, loadTranscriptPayload,
+  returnFocusRef, discussionId, activeSelection, toolDetails, loadTranscriptPayload,
   getTranscriptPayloadDownloadUrl, onApplyVoice, onStart, onMute, onEnd, onClose, onMinimize, onFloat,
   visualSurface, visualModes, visualError, floating, onOpenDiscussion }: Props) {
   const settings = useVoiceCallSettings(discussionId ?? null)
@@ -227,7 +225,7 @@ export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedA
           {discussionId && canConfigure && (
             <UiEnvironmentProvider document={ui.document} portalContainer={(immersive && settingsPortal) || ui.portalContainer}>
               <VoiceCallSettings key={discussionId} settings={settings} agentName={agentName} avatarUrl={avatarUrl}
-                discussionName={discussionName} ready={canStart} disabled={connecting} active={activeSelection} onApply={onApplyVoice}
+                ready={canStart} disabled={connecting} active={activeSelection} onApply={onApplyVoice}
                 visualModes={visualModes} />
             </UiEnvironmentProvider>
           )}

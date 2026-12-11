@@ -18,6 +18,7 @@ internal sealed record VoiceCallSelection(string? Provider, string? SpeechProvid
 internal sealed record VoiceCallCatalog(string? DefaultProvider, CallProviderOption[] Providers)
 {
     public VoicePreferenceScopes? Preferences { get; init; }
+    public VoicePreferences? Settings { get; init; }
     public string? DefaultQualityTier { get; init; }
     public string? DiscussionQualityTier { get; init; }
     public CallQualityTier[]? QualityTiers { get; init; }
@@ -44,11 +45,11 @@ internal static class VoiceSessionCallOptions
 {
     private const string SpeechVoice = "voice";
 
-    public static async Task<VoiceCallCatalog> WithAgentVoicesAsync(IEntityStore store, AgentInfo agent,
+    public static async Task<VoiceCallCatalog> WithAgentVoicesAsync(IEntityStore store, AgentInfo? agent,
         VoiceCallCatalog catalog, CancellationToken ct)
     {
-        var savedLive = await GetSavedLiveAsync(store, agent, ct);
-        var savedSpeech = await GetSavedSpeechAsync(store, agent, ct);
+        var savedLive = agent is null ? null : await GetSavedLiveAsync(store, agent, ct);
+        var savedSpeech = agent is null ? null : await GetSavedSpeechAsync(store, agent, ct);
         var live = await ReadCatalogAsync(store, VoiceType, ct);
         var speech = await ReadCatalogAsync(store, SpeechVoice, ct);
         var providerRefs = new Dictionary<string, string>(StringComparer.Ordinal);

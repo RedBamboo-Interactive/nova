@@ -31,7 +31,7 @@ export interface CallProvider extends VoiceChoices {
 export interface VoiceCallCatalog {
   defaultProvider?: string | null
   providers: CallProvider[]
-  preferences?: VoicePreferenceScopes | null
+  settings?: VoiceCallDraft | null
   discussionQualityTier?: string | null
   qualityTiers?: { slug: string; label: string; icon?: string | null; color?: string | null }[] | null
 }
@@ -47,25 +47,16 @@ export interface VoiceCallDraft {
   talkQualityTier?: string
 }
 
-export interface VoicePreferenceScopes {
-  discussion: VoiceCallDraft
-  agent: VoiceCallDraft
+const settingFields = ["language", "listeningLanguage", "provider", "speechProvider", "voice", "avatarMode", "talkQualityTier"] as const
+
+export function editableVoiceSettings(values?: VoiceCallDraft | null): VoiceCallDraft {
+  return Object.fromEntries(settingFields.flatMap(key => values?.[key] == null ? [] : [[key, values[key]]]))
 }
 
-export function inheritVoicePreferences(inherited: VoiceCallDraft, overrides: VoiceCallDraft): VoiceCallDraft {
-  const sameProvider = !overrides.provider || overrides.provider === inherited.provider
-  const sameSpeech = !overrides.speechProvider || overrides.speechProvider === inherited.speechProvider
-  const avatarMode = overrides.avatarMode ?? inherited.avatarMode
-  return {
-    language: overrides.language ?? inherited.language,
-    listeningLanguage: overrides.listeningLanguage ?? inherited.listeningLanguage,
-    provider: overrides.provider ?? inherited.provider,
-    speechProvider: overrides.speechProvider ?? (sameProvider ? inherited.speechProvider : undefined),
-    voice: overrides.voice ?? (sameProvider && sameSpeech ? inherited.voice : undefined),
-    customVoice: overrides.customVoice ?? (sameProvider && sameSpeech ? inherited.customVoice : undefined),
-    ...(avatarMode && { avatarMode }),
-    talkQualityTier: overrides.talkQualityTier ?? inherited.talkQualityTier,
-  }
+export function voiceSettingsChanges(before: VoiceCallDraft, after: VoiceCallDraft) {
+  return Object.fromEntries(settingFields.flatMap(key =>
+    (before[key] ?? null) === (after[key] ?? null) ? [] : [[key, after[key] ?? null]]
+  ))
 }
 
 export const CUSTOM_VOICE = "/custom"

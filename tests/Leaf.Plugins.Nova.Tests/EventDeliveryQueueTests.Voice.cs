@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Leaf.Sdk.Services;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
@@ -229,6 +230,42 @@ public sealed partial class EventDeliveryQueueTests
             MessageUid = uid, TurnId = turnId, Phase = phase, Epoch = "test-epoch",
             Timestamp = DateTime.UnixEpoch.AddSeconds(sequence) };
 
+    [Fact]
+    public async Task VoiceSettingsImportNovaDefaultsAndPatchTheSignedInAccountOnly()
+    {
+        using var world = new World("voice-ai");
+        var owner = world.Store.CreateUser().ToString();
+        var second = world.Store.CreateUser().ToString();
+        var records = new CardStatesTests.MemoryRecords();
+        var settings = new VoiceSettingsStore(records, world.Store, world.Agents, new(world.Store));
+        var legacyValues = new JsonObject
+        {
+            ["voice_preferences"] = new JsonObject { ["language"] = "fr", ["voice"] = "bella" },
+            ["voice_avatar_mode"] = "locavatar",
+            ["voice_talk_quality_tier"] = "deep",
+        };
+        await world.Store.PatchAsync(world.Store.AgentId, legacyValues);
+        await world.Store.PatchAsync(world.Store.DiscussionId, new JsonObject { ["voice_talk_quality_tier"] = "fast" });
+
+        var ct = CancellationToken.None;
+        var expected = new VoicePreferences(Language: "fr", Voice: "bella", AvatarMode: "locavatar", TalkQualityTier: "deep");
+        Assert.Equal(expected, await settings.ReadAsync(owner, ct));
+        Assert.Equal(VoicePreferences.Empty, await settings.ReadAsync(second, ct));
+        Assert.Null(await settings.SaveAsync(owner, new JsonObject { ["qualityTier"] = "fast" }, ct));
+        Assert.Null(await settings.SaveAsync(owner, new JsonObject { ["avatarMode"] = false }, ct));
+        Assert.Empty(records.All);
+
+        await Task.WhenAll(
+            settings.SaveAsync(owner, new JsonObject { ["talkQualityTier"] = null }, ct),
+            settings.SaveAsync(owner, new JsonObject { ["avatarMode"] = "portrait" }, ct));
+        await settings.SaveAsync(second, new JsonObject { ["language"] = "en" }, ct);
+        await world.Store.PatchAsync(world.Store.AgentId, new JsonObject { ["voice_talk_quality_tier"] = "standard" });
+
+        Assert.Equal(expected with { AvatarMode = "portrait", TalkQualityTier = null },
+            await new VoiceSettingsStore(records, world.Store, world.Agents, new(world.Store)).ReadAsync(owner, ct));
+        Assert.Equal(new VoicePreferences(Language: "en"), await settings.ReadAsync(second, ct));
+    }
+
     private sealed class VoiceFixture : IDisposable
     {
         public readonly World World = new("voice-ai");
@@ -263,7 +300,9 @@ public sealed partial class EventDeliveryQueueTests
             this.supportsDelegationCancellation = supportsDelegationCancellation;
             World.Gateway.HandleRequest = HandleAsync;
             voice = new(World.Discussions, World.Pipeline, new(World.Gateway), World.Agents,
-                World.Injector, forwarder, World.Store, World.Events, NullLogger<VoiceSessionService>.Instance);
+                World.Injector, forwarder,
+                new VoiceSettingsStore(new CardStatesTests.MemoryRecords(), World.Store, World.Agents, new(World.Store)),
+                World.Store, World.Events, NullLogger<VoiceSessionService>.Instance);
         }
 
         public JsonElement AdmissionRequest { get; private set; }

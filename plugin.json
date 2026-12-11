@@ -75,6 +75,14 @@
         "description": "Optional notices above the conversation in the selected private Nova discussion"
       }
     ],
+    "extensions": [
+      {
+        "id": "voice-settings",
+        "target": "cap-voice-session",
+        "slot": "extension-settings",
+        "description": "Account-wide Voice preferences shared with Nova calls"
+      }
+    ],
     "settings": {}
   },
   "permissions": [

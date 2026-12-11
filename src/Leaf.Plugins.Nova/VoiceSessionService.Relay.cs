@@ -17,7 +17,7 @@ public sealed partial class VoiceSessionService
     internal async Task<RedComputeClient.ProxyResult> PreflightRelayAsync(DiscussionRead discussion,
         VoiceCallSelection selection, bool? supportsAlternateTurnPorts, string subject, string? cause, CancellationToken ct)
     {
-        var (settings, error) = await ResolveCallAsync(discussion, selection, ct);
+        var (settings, error) = await ResolveCallAsync(discussion, selection, subject, ct);
         if (settings is null) return error!;
         var provider = settings.Provider ?? await GetDefaultCallProviderAsync(ct);
         if (provider is null) return RelayFailure(503);

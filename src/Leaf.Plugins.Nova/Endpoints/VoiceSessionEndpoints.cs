@@ -2,8 +2,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
-using Leaf.Sdk.Services;
-using Microsoft.Extensions.DependencyInjection;
+using System.Text.Json.Nodes;
 
 namespace Leaf.Plugins.Nova.Endpoints;
 
@@ -18,54 +17,50 @@ public static class VoiceSessionEndpoints
             var discussion = await store.GetAsync(id, ctx.RequestAborted);
             if (discussion is null) return Results.NotFound();
             if (!DiscussionAccessPolicy.CanRead(discussion, ctx)) return AccessDenied(discussion);
-            var result = await voice.GetOptionsAsync(discussion, ctx.RequestAborted);
+            var result = await voice.GetOptionsAsync(discussion, ctx.User.FindFirst("sub")?.Value, ctx.RequestAborted);
             return Results.Content(result.Content, result.ContentType, statusCode: result.StatusCode);
         }).WithSummary("Lists call providers, voices, discussion quality and supported Talk quality choices.");
 
-        group.MapPut("/discussions/{id}/voice-preferences/{scope}", async (string id, string scope,
-            HttpContext ctx, DiscussionStore store, [FromKeyedServices(NovaAppPlugin.PluginId)] IEntityStore entities) =>
+        group.MapGet("/voice-settings", async (HttpContext ctx, VoiceSessionService voice) =>
         {
             NoStore(ctx);
-            var ct = ctx.RequestAborted;
-            var discussion = await store.GetAsync(id, ct);
-            if (discussion is null) return Results.NotFound();
-            if (!DiscussionAccessPolicy.CanRead(discussion, ctx)) return AccessDenied(discussion);
-            if (DiscussionMutationPolicy.RejectSend(discussion) || DiscussionApplicationOwner.IsForeign(discussion))
-                return Results.Conflict(new { error = "discussion_read_only" });
-            if (!DiscussionAccessPolicy.IsPersonAtBrowser(ctx.User) && !DiscussionAccessPolicy.IsExplicitHuman(ctx.User))
+            if (VoiceSettingsStore.Account(ctx) is not { } owner) return Results.Forbid();
+            var result = await voice.GetSettingsOptionsAsync(owner, ctx.RequestAborted);
+            return Results.Content(result.Content, result.ContentType, statusCode: result.StatusCode);
+        }).WithSummary("Reads the signed-in account's Voice settings and supported choices.");
+
+        group.MapPut("/voice-settings", async (HttpContext ctx, VoiceSettingsStore settings) =>
+        {
+            NoStore(ctx);
+            if (VoiceSettingsStore.Account(ctx) is not { } owner
+                || (!DiscussionAccessPolicy.IsPersonAtBrowser(ctx.User) && !DiscussionAccessPolicy.IsExplicitHuman(ctx.User)))
                 return Results.Forbid();
 
-            VoicePreferences? preferences;
-            bool writeAvatarMode, writeTalkQualityTier;
-            try
-            {
-                var body = await ctx.Request.ReadFromJsonAsync<JsonElement>(ct);
-                if (body.ValueKind != JsonValueKind.Object)
-                    return Results.BadRequest(new { error = "invalid_voice_preferences" });
-                preferences = body.Deserialize<VoicePreferences>(JsonSerializerOptions.Web);
-                writeAvatarMode = body.EnumerateObject().Any(field => string.Equals(field.Name, "avatarMode", StringComparison.OrdinalIgnoreCase));
-                writeTalkQualityTier = body.EnumerateObject().Any(field => string.Equals(field.Name, "talkQualityTier", StringComparison.OrdinalIgnoreCase));
-            }
-            catch (JsonException) { return Results.BadRequest(new { error = "invalid_voice_preferences" }); }
-            if (preferences is not { IsValid: true })
-                return Results.UnprocessableEntity(new { error = "invalid_voice_preferences", message = "Choose valid call settings." });
+            JsonObject? patch;
+            try { patch = await ctx.Request.ReadFromJsonAsync<JsonObject>(ctx.RequestAborted); }
+            catch (Exception ex) when (ex is JsonException or InvalidOperationException)
+            { return Results.BadRequest(new { error = "invalid_voice_settings" }); }
 
-            if (scope == "discussion")
-                await store.PatchAsync(discussion.EntityId, preferences.Patch(writeAvatarMode, writeTalkQualityTier), ct: ct);
-            else if (scope == "agent")
-            {
-                var agent = await VoicePreferences.FindAgentAsync(entities, discussion.AgentId, ct);
-                if (agent is not { TypeSlug: "agent" }) return Results.NotFound();
-                var subject = ctx.User.FindFirst("sub")?.Value;
-                if (!DiscussionAccessPolicy.IsInstallOwnerOrAdministrator(ctx.User)
-                    && (string.IsNullOrEmpty(subject) || !string.Equals(agent.CreatedBy, subject, StringComparison.OrdinalIgnoreCase)))
-                    return Results.Forbid();
-                await entities.PatchAsync(agent.Id, preferences.Patch(writeAvatarMode, writeTalkQualityTier), ct: ct);
-            }
-            else return Results.NotFound();
+            var updated = patch is null ? null : await settings.SaveAsync(owner, patch, ctx.RequestAborted);
+            return updated is null
+                ? Results.UnprocessableEntity(new { error = "invalid_voice_settings", message = "Choose valid Voice settings." })
+                : Results.Json(updated);
+        }).WithSummary("Updates the changed fields in the signed-in account's Voice settings.");
 
-            return Results.Json(preferences);
-        }).WithSummary("Saves independent discussion Voice choices or the linked Agent defaults.");
+        group.MapPut("/discussions/{id}/voice-preferences/{scope}", async (string id, string scope,
+            HttpContext ctx, DiscussionStore store) =>
+        {
+            NoStore(ctx);
+            var discussion = await store.GetAsync(id, ctx.RequestAborted);
+            if (discussion is null) return Results.NotFound();
+            if (!DiscussionAccessPolicy.CanRead(discussion, ctx)) return AccessDenied(discussion);
+            if (scope is not ("agent" or "discussion")) return Results.NotFound();
+            return Results.Conflict(new
+            {
+                error = "voice_settings_moved",
+                message = "Voice settings now apply across discussions. Reload to edit them.",
+            });
+        }).WithSummary("Notifies older clients that Voice settings have moved to the account.");
 
         group.MapPost("/discussions/{id}/voice-relay-credentials", async (string id, HttpContext ctx,
             DiscussionStore store, VoiceSessionService voice) =>

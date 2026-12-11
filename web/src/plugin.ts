@@ -2,6 +2,7 @@ import { createElement, Fragment } from "react"
 import type { LeafAppPlugin } from "@redbamboo/utility"
 import { NovaApp } from "./App"
 import { VoiceCallService } from "./components/voice-call-service"
+import { VoiceSessionSettingsPanel } from "./components/voice-call-settings"
 import { NovaSettingsPanel } from "./components/NovaSettingsPanel"
 import {
   FLOATING_NOVA_COMMAND_ID,
@@ -33,6 +34,7 @@ export const plugin: LeafAppPlugin = {
     action: async () => { await runUiSurfaceAction(FLOATING_NOVA_SURFACE_ID, "open") },
   }] : [],
   settingsPanel: { Component: NovaSettingsPanel },
+  extensions: { "voice-settings": VoiceSessionSettingsPanel },
   // "Ask Nova about this" on entities, images and selected text.
   contextMenu: { providers: ASK_NOVA_PROVIDERS },
 }

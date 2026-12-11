@@ -9,6 +9,13 @@ public static class VoiceVisualEndpoints
 {
     public static void Map(RouteGroupBuilder group)
     {
+        group.MapGet("/voice-visuals", async (HttpContext ctx, VoiceVisualRenderer renderer) =>
+        {
+            ctx.Response.Headers.CacheControl = "no-store";
+            if (VoiceSettingsStore.Account(ctx) is null) return Results.Forbid();
+            return await renderer.OptionsAsync(ctx.RequestAborted);
+        }).WithSummary("Lists available avatar renderers for Voice settings.");
+
         group.MapGet("/discussions/{id}/voice-visuals", async (string id, HttpContext ctx,
             DiscussionStore store, VoiceVisualRenderer renderer) =>
         {

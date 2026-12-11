@@ -15,6 +15,7 @@ public sealed partial class VoiceSessionService(
     AgentDirectory agents,
     EventInjector eventInjector,
     VoiceBackendForwarder backendForwarder,
+    VoiceSettingsStore voiceSettings,
     [Microsoft.Extensions.DependencyInjection.FromKeyedServices(NovaAppPlugin.PluginId)] IEntityStore entities,
     [Microsoft.Extensions.DependencyInjection.FromKeyedServices(NovaAppPlugin.PluginId)] IPluginEvents events,
     ILogger<VoiceSessionService> logger)
@@ -68,20 +69,30 @@ public sealed partial class VoiceSessionService(
     private readonly ConcurrentDictionary<string, Binding> _bindings = new(StringComparer.Ordinal);
     private readonly VoiceSessionDiscussionGate _discussionGate = new();
 
-    internal async Task<RedComputeClient.ProxyResult> GetOptionsAsync(DiscussionRead discussion, CancellationToken ct)
+    internal async Task<RedComputeClient.ProxyResult> GetOptionsAsync(DiscussionRead discussion, string? subject, CancellationToken ct)
     {
         var agent = discussion.AgentId is null ? null : await agents.GetAgentAsync(discussion.AgentId, ct);
         if (agent is null) return Json(422, new { error = "missing_agent", message = "The discussion has no linked Agent" });
+        return await GetSettingsOptionsAsync(subject ?? discussion.OwnerId, ct,
+            discussion.QualityTier ?? agent.QualityTier, inDiscussion: true);
+    }
+
+    internal async Task<RedComputeClient.ProxyResult> GetSettingsOptionsAsync(string? subject, CancellationToken ct,
+        string? discussionQualityTier = null, bool inDiscussion = false)
+    {
         var compute = await redCompute.GetVoiceCallOptionsAsync(ct);
         if (compute.StatusCode != 200) return compute;
         var options = JsonSerializer.Deserialize<VoiceCallCatalog>(compute.Content, JsonSerializerOptions.Web);
         if (options is null) return Json(502, new { error = "invalid_voice_options", message = "Could not read Voice options" });
-        var catalog = await VoiceSessionCallOptions.WithAgentVoicesAsync(entities, agent, options, ct);
-        var defaults = await VoicePreferences.ReadAgentAsync(entities, agent.Id, ct);
+        var legacyAgent = await voiceSettings.LegacyAgentAsync(subject, ct);
+        var catalog = await VoiceSessionCallOptions.WithAgentVoicesAsync(entities, legacyAgent, options, ct);
+        var settings = await voiceSettings.ReadAsync(subject, ct);
         return Json(200, catalog with
         {
-            Preferences = new(discussion.VoicePreferences ?? VoicePreferences.Empty, defaults),
-            DiscussionQualityTier = discussion.QualityTier ?? agent.QualityTier ?? catalog.DefaultQualityTier,
+            Settings = settings,
+            // Older clients can still start calls using the same settings.
+            Preferences = inDiscussion ? new(VoicePreferences.Empty, settings) : null,
+            DiscussionQualityTier = inDiscussion ? discussionQualityTier ?? catalog.DefaultQualityTier : null,
         });
     }
 
@@ -93,14 +104,14 @@ public sealed partial class VoiceSessionService(
         string? Provider, string? SpeechProvider, string? Voice);
 
     private async Task<(CallSettings? Settings, RedComputeClient.ProxyResult? Error)> ResolveCallAsync(
-        DiscussionRead discussion, VoiceCallSelection selection, CancellationToken ct)
+        DiscussionRead discussion, VoiceCallSelection selection, string? subject, CancellationToken ct)
     {
         var agent = discussion.AgentId is null ? null : await agents.GetAgentAsync(discussion.AgentId, ct);
         if (agent is null)
             return (null, Json(422, new { error = "missing_agent", message = "The discussion has no linked Agent" }));
 
-        var defaults = await VoicePreferences.ReadAgentAsync(entities, agent.Id, ct);
-        var preferences = (discussion.VoicePreferences ?? VoicePreferences.Empty).Over(defaults);
+        var account = subject ?? discussion.OwnerId;
+        var preferences = await voiceSettings.ReadAsync(account, ct);
         var selected = new VoicePreferences(Provider: selection.Provider,
             SpeechProvider: selection.SpeechProvider, Voice: selection.Voice).Over(preferences);
         selection = new(selected.Provider, selected.SpeechProvider, selected.Voice);
@@ -108,10 +119,12 @@ public sealed partial class VoiceSessionService(
         VoiceSessionVoiceBinding? voiceBinding = null;
         try
         {
-            if (selection.Provider is null)
-                voiceBinding = await VoiceSessionVoiceResolver.ResolveAsync(entities, agent, ct);
-            else if (selection.Voice is null)
-                voiceBinding = await VoiceSessionCallOptions.GetSavedVoiceAsync(entities, agent, selection, ct);
+            if (selection.Voice is null && await voiceSettings.LegacyAgentAsync(account, ct) is { } defaultAgent)
+            {
+                voiceBinding = selection.Provider is null
+                    ? await VoiceSessionVoiceResolver.ResolveAsync(entities, defaultAgent, ct)
+                    : await VoiceSessionCallOptions.GetSavedVoiceAsync(entities, defaultAgent, selection, ct);
+            }
         }
         catch (InvalidOperationException ex)
         {
@@ -130,7 +143,7 @@ public sealed partial class VoiceSessionService(
         string offerSdp, CancellationToken ct, string? cause, VoiceCallSelection selection,
         string? relayTicket = null, string? subject = null)
     {
-        var (settings, error) = relayTicket is null ? await ResolveCallAsync(discussion, selection, ct) : (null, null);
+        var (settings, error) = relayTicket is null ? await ResolveCallAsync(discussion, selection, subject, ct) : (null, null);
         if (error is not null) return error;
         return await _discussionGate.RunAsync(discussion.Id, async () =>
         {
@@ -142,7 +155,7 @@ public sealed partial class VoiceSessionService(
                     return Json(404, new { error = "not_found" });
                 if (DiscussionMutationPolicy.RejectSend(current) || DiscussionApplicationOwner.IsForeign(current))
                     return Json(409, new { error = "discussion_read_only" });
-                (settings, error) = await ResolveCallAsync(current, selection, ct);
+                (settings, error) = await ResolveCallAsync(current, selection, subject, ct);
                 if (error is not null) return error;
             }
             discussion = current ?? discussion;

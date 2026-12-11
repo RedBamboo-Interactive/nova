@@ -95,6 +95,33 @@ public sealed class DiscordServiceRegistrationTests
     }
 
     [Fact]
+    public void Voice_settings_and_call_service_resolve_with_kernel_keyed_services()
+    {
+        var plugin = new NovaAppPlugin();
+        var services = new ServiceCollection();
+        plugin.ConfigureServices(services, new PluginContext
+        {
+            Manifest = plugin.Manifest,
+            PluginDirectory = AppContext.BaseDirectory,
+            DevMode = true,
+        });
+
+        services.AddLogging();
+        services.AddKeyedSingleton<IEntityStore>(NovaAppPlugin.PluginId, new NoIoEntityStore());
+        services.AddKeyedSingleton<IRecordStreams>(NovaAppPlugin.PluginId, new NoIoRecordStreams());
+        services.AddKeyedSingleton<IPluginEvents>(NovaAppPlugin.PluginId,
+            CallbackDeliveryTests.Proxy.Create<IPluginEvents>((method, _) => method == "Subscribe" ? new CancellationTokenSource() : throw new NotSupportedException()));
+        services.AddSingleton(Uninitialized<DiscussionStore>());
+        services.AddSingleton(Uninitialized<RedComputeClient>());
+        services.AddSingleton(Uninitialized<EventInjector>());
+        services.AddSingleton(Uninitialized<MessagePipeline>());
+
+        using var provider = services.BuildServiceProvider();
+        Assert.Same(provider.GetRequiredService<VoiceSettingsStore>(), provider.GetRequiredService<VoiceSettingsStore>());
+        Assert.NotNull(provider.GetRequiredService<VoiceSessionService>());
+    }
+
+    [Fact]
     public void Nova_treats_sentinel_as_optional_and_needs_the_kernel_api_that_declares_it()
     {
         var manifest = new NovaAppPlugin().Manifest;

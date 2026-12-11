@@ -592,6 +592,13 @@ public sealed partial class EventDeliveryQueueTests
 
         public LeafEntity Get(Guid id) { lock (entities) return entities.Single(e => e.Id == id); }
 
+        public Guid CreateUser()
+        {
+            var entity = New("user", Guid.NewGuid().ToString("N"), new JsonObject());
+            lock (entities) entities.Add(entity);
+            return entity.Id;
+        }
+
         public LeafEntity CreateDiscussion(string? title, string? agent, JsonObject? data)
         {
             var values = data ?? new JsonObject();

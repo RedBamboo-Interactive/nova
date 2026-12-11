@@ -200,6 +200,7 @@ public sealed class NovaAppPlugin : ILeafPlugin
             sp.GetRequiredKeyedService<IPluginExtensions>(PluginId),
             sp.GetRequiredService<LiveEvents>()));
         services.AddSingleton<DeviceResolver>();
+        services.AddSingleton<VoiceSettingsStore>();
         services.AddSingleton<VoiceSessionService>();
         services.AddSingleton<VoiceVisualRenderer>();
         services.AddSingleton(sp =>
@@ -264,7 +265,8 @@ public sealed class NovaAppPlugin : ILeafPlugin
                 sp.GetRequiredService<ExtensionReadinessContext>(),
                 sp.GetRequiredService<InstallationOwner>(),
                 sp.GetRequiredService<DiscussionSkillService>(),
-                sp.GetRequiredService<CardStates>()));
+                sp.GetRequiredService<CardStates>(),
+                sp.GetRequiredService<VoiceSettingsStore>()));
         services.AddSingleton(sp => new CardStates(sp.GetRequiredKeyedService<IRecordStreams>(PluginId),
             sp.GetService<Microsoft.Extensions.Logging.ILogger<CardStates>>()));
         services.AddSingleton(sp => new InstallationOwner(sp.GetRequiredKeyedService<IEntityStore>(PluginId)));

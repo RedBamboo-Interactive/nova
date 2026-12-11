@@ -15,13 +15,6 @@ export function isVisualMode(mode: unknown): mode is VoiceVisualMode {
   return mode === "portrait" || mode === "liveportrait" || mode === "locavatar"
 }
 
-export function readVisualMode(): VoiceVisualMode {
-  try {
-    const mode = localStorage.getItem("nova:voice-visual-mode")
-    return isVisualMode(mode) ? mode : "portrait"
-  } catch { return "portrait" }
-}
-
 function visualCue(event: Record<string, unknown>): FaceCue | null {
   if (event.type !== "session.avatar.cue") return null
   const supplied = event.controls
