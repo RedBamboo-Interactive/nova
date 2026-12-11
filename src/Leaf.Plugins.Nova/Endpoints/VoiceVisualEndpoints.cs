@@ -58,6 +58,20 @@ public static class VoiceVisualEndpoints
             ctx.Response.StatusCode = StatusCodes.Status400BadRequest;
             return;
         }
-        await renderer.ProxyAsync(ctx, voiceSessionId, action, retired);
+        var rendererId = RendererId(voiceSessionId, ctx.Request.Query["attempt"]);
+        if (rendererId is null)
+        {
+            ctx.Response.StatusCode = StatusCodes.Status400BadRequest;
+            return;
+        }
+        await renderer.ProxyAsync(ctx, rendererId, action, retired);
     }
+
+    internal static string? RendererId(string voiceSessionId, Microsoft.Extensions.Primitives.StringValues attempt)
+        => attempt.Count switch
+        {
+            0 => voiceSessionId,
+            1 when Guid.TryParseExact(attempt[0], "N", out var value) => $"{voiceSessionId}_{value:N}",
+            _ => null,
+        };
 }

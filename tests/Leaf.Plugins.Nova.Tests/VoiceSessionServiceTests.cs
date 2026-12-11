@@ -82,6 +82,17 @@ public sealed class VoiceSessionServiceTests
     }
 
     [Fact]
+    public void Avatar_renderer_retries_keep_distinct_ids_under_the_same_voice_call()
+    {
+        const string first = "11111111111111111111111111111111";
+        const string second = "22222222222222222222222222222222";
+        Assert.Equal("vs_call", Endpoints.VoiceVisualEndpoints.RendererId("vs_call", default));
+        Assert.Equal($"vs_call_{first}", Endpoints.VoiceVisualEndpoints.RendererId("vs_call", first));
+        Assert.Equal($"vs_call_{second}", Endpoints.VoiceVisualEndpoints.RendererId("vs_call", second));
+        Assert.Null(Endpoints.VoiceVisualEndpoints.RendererId("vs_call", "../different-call"));
+    }
+
+    [Fact]
     public void Initial_history_prefers_canonical_assistant_final_and_preserves_turn_order()
     {
         var snapshot = new SessionSnapshot("Idle", null, null,

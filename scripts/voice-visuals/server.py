@@ -105,6 +105,8 @@ class Service:
             log.exception("Could not load LivePortrait")
 
     async def shutdown(self, _app):
+        if self.loc is not None:
+            self.loc.shutting_down = True
         for key in list(self.calls):
             await self.drop(key)
         if self.loc is not None:

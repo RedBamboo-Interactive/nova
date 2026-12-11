@@ -42,8 +42,11 @@ class LocAvatar:
         self.task = None
         self.ready = False
         self.warming = None
+        self.shutting_down = False
 
     def warm(self):
+        if self.shutting_down or (self.warming is not None and not self.warming.done()):
+            return
         self.warming = asyncio.create_task(self._warm())
 
     async def _warm(self):
@@ -89,7 +92,11 @@ class LocAvatar:
         await self.process.stdin.drain()
 
     async def attach(self, call, image: bytes) -> bool:
-        if not self.ready or self.process.returncode is not None or self.active is not None:
+        if not self.ready or self.process is None or self.active is not None:
+            return False
+        if self.process.returncode is not None:
+            self.ready = False
+            self.warm()
             return False
         if hashlib.sha256(image).digest() != self.identity:
             return False
@@ -101,12 +108,18 @@ class LocAvatar:
 
     async def terminate(self):
         self.ready = False
-        if self.process is not None and self.process.returncode is None:
-            self.process.kill()
-            await self.process.wait()
-        self.process = None
+        process = self.process
+        if process is not None and process.returncode is None:
+            try:
+                process.kill()
+            except ProcessLookupError:
+                pass
+            await process.wait()
+        if self.process is process:
+            self.process = None
 
     async def shutdown(self):
+        self.shutting_down = True
         if self.warming is not None and not self.warming.done():
             self.warming.cancel()
             await asyncio.gather(self.warming, return_exceptions=True)
@@ -190,5 +203,5 @@ class RollingCall:
             if not healthy:
                 await worker.terminate()
             worker.active = None
-            if not healthy and not self.call.stopping:
+            if not healthy:
                 worker.warm()
