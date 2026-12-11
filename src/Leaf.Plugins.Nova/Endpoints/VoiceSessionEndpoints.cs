@@ -124,6 +124,17 @@ public static class VoiceSessionEndpoints
         })
             .WithSummary("Returns the state of one voice session of a discussion.");
 
+        group.MapGet("/discussions/{id}/voice-sessions/{voiceSessionId}/activity", async (string id,
+            string voiceSessionId, HttpContext ctx, DiscussionStore store, VoiceSessionService voice) =>
+        {
+            NoStore(ctx);
+            var discussion = await store.GetAsync(id, ctx.RequestAborted);
+            if (discussion is null) return Results.NotFound();
+            if (!DiscussionAccessPolicy.CanRead(discussion, ctx)) return AccessDenied(discussion);
+            var result = await voice.GetActivityAsync(discussion, voiceSessionId, ctx.RequestAborted);
+            return Results.Content(result.Content, result.ContentType, statusCode: result.StatusCode);
+        }).WithSummary("Reads authorized tool and written activity correlated to one current voice call.");
+
         group.MapPost("/discussions/{id}/voice-sessions/{voiceSessionId}/voice", async (string id,
             string voiceSessionId, HttpContext ctx, DiscussionStore store, VoiceSessionService voice) =>
         {

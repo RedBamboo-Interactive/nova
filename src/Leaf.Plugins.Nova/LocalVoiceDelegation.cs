@@ -9,13 +9,13 @@ internal sealed class LocalVoiceDelegation(RedComputeClient compute)
     private static readonly TimeSpan ProgressDelay = TimeSpan.FromSeconds(5);
 
     internal sealed record Result(string? Content, IReadOnlyList<string> AssistantUids,
-        bool Failed = false, bool OwnershipKnown = false);
+        bool Failed = false, bool OwnershipKnown = false, string? TurnId = null);
 
     // A settlement notification only wakes the reader. Both notification and recovery paths
     // verify the same durable queue receipt. Compute owns final transcript selection.
     internal async Task<Result?> WaitAsync(string sessionId, string itemId, string promptUid,
         ComputeProvenance provenance, Task settled, TimeSpan timeout, CancellationToken ct,
-        Func<string, CancellationToken, Task>? onProgress = null)
+        Func<string, CancellationToken, Task>? onProgress = null, Action<string>? onTurnObserved = null)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
         deadline.CancelAfter(timeout);
@@ -28,6 +28,8 @@ internal sealed class LocalVoiceDelegation(RedComputeClient compute)
             {
                 token.ThrowIfCancellationRequested();
                 var (result, pendingTurn) = await ReadAsync(sessionId, itemId, promptUid, provenance, token);
+                if ((result?.TurnId ?? pendingTurn) is { Length: > 0 } observedTurn)
+                    onTurnObserved?.Invoke(observedTurn);
                 if (result is not null) return result;
                 if (onProgress is not null && !settled.IsCompleted && began.Elapsed >= ProgressDelay
                     && pendingTurn == promptUid)
@@ -87,11 +89,12 @@ internal sealed class LocalVoiceDelegation(RedComputeClient compute)
                 return (new(null, [], Failed: true, OwnershipKnown: queueState is "cancelled" or "failed"), null);
             if (state != "completed" || queueState != "delivered")
                 return (new(null, assistantUids, Failed: true,
-                    OwnershipKnown: state is "interrupted" or "failed" || state == "unavailable" && assistantUids.Count > 0), null);
+                    OwnershipKnown: state is "interrupted" or "failed" || state == "unavailable" && assistantUids.Count > 0,
+                    TurnId: turnId), null);
             var content = NovaNoReply.WithoutTrailingMarker(Text(result, "content") ?? "").Trim();
             if (assistantUids.Count == 0 || content.Length == 0)
                 return (new(null, assistantUids, Failed: true, OwnershipKnown: assistantUids.Count > 0), null);
-            return (new(content, assistantUids, OwnershipKnown: true), null);
+            return (new(content, assistantUids, OwnershipKnown: true, TurnId: turnId), null);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return default; }
         catch (Exception ex) when (ex is JsonException or HttpRequestException) { return default; }

@@ -1,3 +1,13 @@
+import type { PersistedMessage } from "@redbamboo/chat"
+
+export interface VoiceDelegationActivity {
+  id: string
+  state: "pending" | "completed" | "failed" | "cancelled"
+  complete: boolean
+  written?: string | null
+  records: PersistedMessage[]
+}
+
 export interface VoiceCaptionState {
   speaker: "user" | "assistant" | null
   user: string
@@ -28,6 +38,10 @@ export function applyVoiceEvent(captions: VoiceCaptionState, event: Record<strin
 export type VoiceTranscriptRow =
   | { id: string; timestamp: string; role: "user" | "assistant"; text: string; final: boolean; provisional?: boolean }
   | { id: string; timestamp: string; role: "interruption" }
+  | {
+      id: string; timestamp: string; role: "activity"; delegationId: string; transport: number
+      activity?: VoiceDelegationActivity; unavailable?: boolean
+    }
 
 interface VoiceTranscriptState {
   transport: number
@@ -45,8 +59,9 @@ export function openVoiceTranscript(transport = 0, previous?: VoiceTranscriptSta
   return {
     transport,
     rows: previous?.rows
-      .filter(row => row.role === "interruption" || !row.provisional)
-      .map(row => row.role === "interruption" ? row : { ...row, final: true }) ?? [],
+      .filter(row => row.role === "activity" || row.role === "interruption" || !row.provisional)
+      .map(row => row.role === "activity" ? { ...row, unavailable: !row.activity?.complete }
+        : row.role === "interruption" ? row : { ...row, final: true }) ?? [],
     captions: emptyCaptions,
     legacy: false,
     announcement: "",
@@ -73,7 +88,8 @@ export function recordVoiceEvent(
   const isOutput = event.type === "session.output_transcript.delta"
   const outputEnded = event.type === "session.output_transcript.ended"
   const delegationCancelled = event.type === "session.delegation.cancelled"
-  if (!isUser && !preview && !previewEnded && !isOutput && !outputEnded && !delegationCancelled) return state
+  const delegationCreated = event.type === "session.delegation.created"
+  if (!isUser && !preview && !previewEnded && !isOutput && !outputEnded && !delegationCancelled && !delegationCreated) return state
   const sequenceId = field(event, "event_id")
   if (sequenceId && state.seen.has(sequenceId)) return state
   const seen = sequenceId ? new Set([...state.seen, sequenceId]) : state.seen
@@ -81,6 +97,14 @@ export function recordVoiceEvent(
   const rawDelegationId = field(event, "delegation_id")
   const utteranceId = field(event, "utterance_id")
   const userKey = utteranceId && `voice:${transport}:user:${utteranceId}`
+
+  if (delegationCreated) {
+    if (!rawDelegationId) return state
+    const id = "voice:" + transport + ":activity:" + rawDelegationId
+    if (state.rows.some(row => row.id === id)) return state
+    const row = { id, timestamp, role: "activity" as const, delegationId: rawDelegationId, transport }
+    return { ...state, seen, rows: [...state.rows, row] }
+  }
 
   if (preview || previewEnded) {
     if (!userKey || state.ended.has(userKey)) return state
@@ -143,7 +167,7 @@ export function recordVoiceEvent(
   const id = isUser && userKey ? userKey : `voice:${transport}:${role}:${captionId}`
   if (state.ended.has(id) || (isOutput && rawDelegationId && state.ended.has(`delegation:${rawDelegationId}`))) return state
   const existing = state.rows.find(row => row.id === id)
-  if (existing?.role === "interruption") return state
+  if (existing && existing.role !== "user" && existing.role !== "assistant") return state
   const final = event.caption_final === true
   const row = {
     id, role, timestamp: existing?.timestamp ?? timestamp, text: (existing?.provisional ? "" : existing?.text ?? "") + delta, final,
@@ -157,4 +181,20 @@ export function recordVoiceEvent(
     seen,
     ended: final ? new Set([...state.ended, id]) : state.ended,
   }
+}
+
+export function applyVoiceActivity(
+  state: VoiceTranscriptState,
+  transport: number,
+  activities: VoiceDelegationActivity[],
+  unavailable = false,
+): VoiceTranscriptState {
+  if (state.transport !== transport) return state
+  const known = new Map(activities.map(activity => [activity.id, activity]))
+  const rows = state.rows.map(row => {
+    if (row.role !== "activity" || row.transport !== transport || row.activity?.complete) return row
+    const activity = known.get(row.delegationId)
+    return activity ? { ...row, activity } : unavailable ? { ...row, unavailable: true } : row
+  })
+  return { ...state, rows }
 }

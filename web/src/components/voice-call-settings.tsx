@@ -259,12 +259,13 @@ function forSave(values: VoiceCallDraft): VoiceCallDraft {
   return { ...values, voice }
 }
 
-export function VoiceCallSettings({ settings, agentName, avatarUrl, discussionName, ready, active, onApply }: {
+export function VoiceCallSettings({ settings, agentName, avatarUrl, discussionName, ready, disabled, active, onApply }: {
   settings: ReturnType<typeof useVoiceCallSettings>
   agentName: string
   avatarUrl?: string | null
   discussionName?: string | null
   ready: boolean
+  disabled?: boolean
   active?: VoiceCallSelection | null
   onApply?: (selection: VoiceCallSelection) => Promise<void>
 }) {
@@ -325,7 +326,7 @@ export function VoiceCallSettings({ settings, agentName, avatarUrl, discussionNa
 
   return (
     <Dialog open={open} onOpenChange={changeOpen}>
-      <DialogTrigger render={<Button type="button" variant="ghost" size="icon-sm"
+      <DialogTrigger render={<Button type="button" variant="ghost" size="icon-sm" disabled={disabled}
         aria-label={`Voice settings for ${agentName}`} title="Voice settings" />}>
         <i className="ph ph-sliders-horizontal text-base" aria-hidden="true" />
       </DialogTrigger>

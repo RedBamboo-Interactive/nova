@@ -1,6 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { applyVoiceEvent, openVoiceTranscript, recordVoiceEvent } from "./voice-session-events.ts"
+import { applyVoiceActivity, applyVoiceEvent, openVoiceTranscript, recordVoiceEvent } from "./voice-session-events.ts"
 
 test("voice captions preserve exact delta spacing and switch speakers", () => {
   let state = { speaker: null as "user" | "assistant" | null, user: "", assistant: "" }
@@ -48,4 +48,29 @@ test("abandoned and previous-transport previews cannot become committed transcri
   assert.equal(ended.rows.length, 0)
   assert.equal(ended.captions.user, "")
   assert.equal(recordVoiceEvent(ended, event, 1, now), ended)
+})
+
+test("delegation activity follows an observed handoff and stays on its transport", () => {
+  const now = "2026-12-11T00:00:00Z"
+  const event = { type: "session.delegation.created", delegation_id: "handoff-1", event_id: "created" }
+  const state = recordVoiceEvent(openVoiceTranscript(1), event, 1, now)
+  assert.equal(recordVoiceEvent(state, { ...event, event_id: "replayed" }, 1, now), state)
+
+  const activity = { id: "handoff-1", state: "completed" as const, complete: true,
+    written: "The exact [written reply](/docs).", records: [] }
+  assert.equal(applyVoiceActivity(state, 0, [activity]), state)
+  const unrelated = applyVoiceActivity(state, 1, [{ ...activity, id: "another-handoff" }])
+  assert.deepEqual(unrelated.rows, state.rows)
+  const completed = applyVoiceActivity(state, 1, [activity])
+  const [row] = completed.rows
+  assert.ok(row.role === "activity")
+  assert.equal(row.activity, activity)
+  assert.deepEqual(completed.captions, state.captions)
+
+  const resumed = recordVoiceEvent(openVoiceTranscript(2, completed), event, 2, now)
+  const updated = applyVoiceActivity(resumed, 2, [{ ...activity, written: "New transport" }])
+  const [oldRow, newRow] = updated.rows
+  assert.ok(oldRow.role === "activity" && newRow.role === "activity")
+  assert.equal(oldRow.activity?.written, activity.written)
+  assert.equal(newRow.activity?.written, "New transport")
 })

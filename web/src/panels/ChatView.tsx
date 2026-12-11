@@ -2133,6 +2133,9 @@ export function ChatView({
       assistantCaption={voiceSession.captions.assistant}
       captionSpeaker={voiceSession.captions.speaker}
       transcriptRows={voiceSession.transcript.rows}
+      toolDetails={toolDetails}
+      loadTranscriptPayload={loadTranscriptPayload}
+      getTranscriptPayloadDownloadUrl={getTranscriptPayloadDownloadUrl}
       transcriptLegacy={voiceSession.transcript.legacy}
       transcriptAnnouncement={voiceSession.transcript.announcement}
       returnFocusRef={voiceSessionTriggerRef}

@@ -1,8 +1,19 @@
-import type { MessageBlock } from "@redbamboo/chat"
+import type { MessageBlock, MessagePart, PersistedMessage } from "@redbamboo/chat"
 import type { VoiceTranscriptRow } from "../hooks/voice-session-events"
 
-export function projectVoiceMessages(rows: VoiceTranscriptRow[]): MessageBlock[] {
+export function projectVoiceMessages(
+  rows: VoiceTranscriptRow[],
+  rebuildActivity: (records: PersistedMessage[]) => MessageBlock[],
+): MessageBlock[] {
   return rows.map(row => {
+    if (row.role === "activity") {
+      const handoff = activityPart("delegation", "Handoff", "Luna handed this request to Sol.", row.timestamp)
+      const tools = rebuildActivity(row.activity?.records ?? []).flatMap(block => block.parts)
+      const written = row.activity?.written
+        ? [activityPart("voice-session", "Written reply", row.activity.written, row.timestamp, { voiceWritten: true })]
+        : []
+      return { id: row.id, role: "assistant", timestamp: row.timestamp, parts: [handoff, ...tools, ...written] }
+    }
     if (row.role === "interruption") {
       const label = "Reply interrupted"
       return {
@@ -16,9 +27,15 @@ export function projectVoiceMessages(rows: VoiceTranscriptRow[]): MessageBlock[]
       }
     }
     return {
-      // The call panel resolves these local speaker keys for display only.
-      id: row.id, role: row.role, timestamp: row.timestamp, senderAgentId: row.role,
+      id: row.id, role: row.role, timestamp: row.timestamp,
       parts: [{ type: "text", content: row.text, isPartial: !row.final }],
     }
   })
+}
+
+function activityPart(key: string, label: string, content: string, timestamp: string, data?: object): MessagePart {
+  return {
+    type: "tool_use", toolName: "event:" + key, content,
+    toolInput: JSON.stringify({ label, event: content, timestamp, data }),
+  }
 }

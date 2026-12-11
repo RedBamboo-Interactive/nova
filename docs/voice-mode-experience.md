@@ -28,8 +28,10 @@ replay audio. Live captions use the same WebRTC events in every surface.
 ## Desktop
 
 Nova opens its docked portrait and transcript pane. On a narrow screen the
-call already fills the view. Both layouts prioritize the readable, speaker-labeled
-transcript, with the portrait and call controls above it. The **Pop out call**
+call already fills the view. Both layouts use Nova chat inside the call surface. The portrait fills the panel
+until the call connects, then slides up to reveal the transcript. The left status
+and right Call/Cancel control hold their positions while connecting. The compact
+portrait contributes a softly blurred wash behind the transcript. The **Pop out call**
 button asks the existing Float service for a compact Document Picture-in-Picture
 window in the trusted click. Float shows the Agent, discussion, captions, Mute,
 End and **Conversation**. Closing the window puts the controls back in the shell.
@@ -56,6 +58,22 @@ and mute state, acquires media again and starts one new leg in the same
 discussion. Committed spoken rows remain available to the call view.
 A reload or discarded document loses this in-memory resume affordance.
 The mobile PWA depends on foreground browser microphone access.
+
+## Call activity
+
+A Luna handoff creates a square in the call transcript. For exact-turn Voice
+Pipeline delegations, Nova correlates the call, delegation, authorized input
+queue receipt and canonical Sol turn. While a handoff is pending, the shell
+reads the call's private activity projection. Nova pages the compact transcript
+within the matched turn, deduplicates by durable record ID and stops following
+when it has collected the settled activity. The spoken captions and canonical
+discussion history keep their existing paths.
+
+The call uses the same chat squares, tool details, and navigation as a regular
+Nova discussion. Session details are available on opening a square. A verified
+written reply opens in its own square with formatted text and links. A cancelled
+or unavailable result preserves any activity observed before it ended. A resumed
+call keeps already displayed rows and follows only activity from the new leg.
 
 ## Lifecycle and recovery
 

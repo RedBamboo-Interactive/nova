@@ -45,6 +45,7 @@ public sealed partial class VoiceSessionService(
         public ConcurrentDictionary<string, byte> StartedDelegations { get; } = new();
         public ConcurrentDictionary<string, byte> CancelledDelegations { get; } = new();
         public ConcurrentDictionary<string, RunningDelegation> RunningDelegations { get; } = new();
+        public ConcurrentDictionary<string, DelegationActivity> Activity { get; } = new(StringComparer.Ordinal);
         public CancellationTokenSource Retired { get; } = new();
         // Older Compute builds omit the admission capability and keep serial settlement.
         public bool UsesExactTurnResults => Provider == "voice-pipeline" && SupportsExactTurnResults;
@@ -539,6 +540,9 @@ public sealed partial class VoiceSessionService(
         using var wait = binding.UsesExactTurnResults
             ? CancellationTokenSource.CreateLinkedTokenSource(running.Stop.Token, binding.Retired.Token) : null;
         var ct = wait?.Token ?? running.Stop.Token;
+        var activity = binding.UsesExactTurnResults
+            ? binding.Activity.GetOrAdd(delegationId, _ => new(utterance.MessageUid, DateTimeOffset.UtcNow))
+            : null;
         backendForwarder.DelegationStarted(binding.VoiceSessionId, prompts);
         try
         {
@@ -636,7 +640,8 @@ public sealed partial class VoiceSessionService(
                     ? await new LocalVoiceDelegation(redCompute).WaitAsync(binding.AiSessionId, itemId,
                         utterance.MessageUid, receiptProvenance!, running.Settled.Task, TimeSpan.FromMinutes(10), ct,
                         (note, token) => SendDelegationUpdateAsync(binding, discussion, delegationId, "progress",
-                            note, $"progress:{binding.VoiceSessionId}:{delegationId}", token))
+                            note, $"progress:{binding.VoiceSessionId}:{delegationId}", token),
+                        turn => activity?.ObserveTurn(turn))
                     : new LocalVoiceDelegation.Result(null, [], Failed: true);
                 if (exact is not null)
                 {
@@ -652,6 +657,7 @@ public sealed partial class VoiceSessionService(
                     return;
                 }
                 result = exact?.Content is { } content ? new(content, exact.AssistantUids) : null;
+                if (exact?.Content is { } written) activity?.Complete("completed", written);
             }
             else
                 result = await WaitForAssistantResultAsync(binding.AiSessionId,
@@ -676,6 +682,7 @@ public sealed partial class VoiceSessionService(
         {
             binding.RunningDelegations.TryRemove(delegationId, out _);
             var cancelled = running.Stop.IsCancellationRequested;
+            activity?.Complete(cancelled || binding.Retired.IsCancellationRequested ? "cancelled" : "failed");
             backendForwarder.DelegationFinished(binding.VoiceSessionId, prompts, answered, cancelled,
                 unresolvedOwnership: binding.UsesExactTurnResults && outcome is { Success: true } && !ownershipKnown);
             running.Stop.Dispose();

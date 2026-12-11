@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type RefObject } from "react"
-import { ChatPanel, type ResolveAgentInfo } from "@redbamboo/chat"
-import { Button, UiEnvironmentProvider, useUiEnvironment } from "@redbamboo/ui"
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type RefObject } from "react"
+import { ChatPanel, MarkdownRenderer, rebuildBlocks, type RenderEventDetails, type ToolDetailProps, type TranscriptPayloadLoader, type TranscriptPayloadRef } from "@redbamboo/chat"
+import { Button, DialogHeader, DialogTitle, UiEnvironmentProvider, useUiEnvironment } from "@redbamboo/ui"
 import type { VoiceSessionPhase } from "../hooks/use-voice-session"
 import {
   resolveVoiceSessionVisualState,
@@ -12,6 +12,9 @@ import { VoiceCallSettings, useVoiceCallSettings } from "./voice-call-settings"
 import type { VoiceCallSelection } from "../lib/voice-call-options"
 
 interface Props {
+  toolDetails?: ToolDetailProps
+  loadTranscriptPayload?: TranscriptPayloadLoader
+  getTranscriptPayloadDownloadUrl?: (ref: TranscriptPayloadRef) => string
   agentName: string
   avatarUrl?: string | null
   phase: VoiceSessionPhase
@@ -46,6 +49,23 @@ function formatElapsed(startedAt: number | null, now: number) {
 const ACTIVITY_TAIL_MS = 850
 const VOICE_PANE_QUERY = "(min-width: 1024px)"
 
+const renderVoiceEventDetails: RenderEventDetails = (event, { navigation }) => {
+  if (event.key !== "voice-session" || event.data?.voiceWritten !== true) return null
+  return (
+    <>
+      <DialogHeader className="flex-row items-center gap-2.5 px-4 py-3 border-b border-border-subtle shrink-0">
+        <div className="size-3 rounded-[2px] bg-muted-foreground" aria-hidden="true" />
+        <DialogTitle className="min-w-0 flex-1 truncate text-sm">Written reply</DialogTitle>
+        {navigation && <div className="mr-7 shrink-0">{navigation}</div>}
+      </DialogHeader>
+      <div className="overflow-y-auto p-4 min-h-0 font-serif text-sm leading-relaxed markdown-body">
+        <p className="font-sans text-xs text-muted-foreground">Sol · Completed</p>
+        <MarkdownRenderer content={event.text} />
+      </div>
+    </>
+  )
+}
+
 function useVoicePaneViewport() {
   const [wide, setWide] = useState(() => window.matchMedia(VOICE_PANE_QUERY).matches)
   useEffect(() => {
@@ -74,7 +94,8 @@ function useRecentActivity(value: string) {
 
 export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedAt, error,
   delegating, userCaption, assistantCaption, captionSpeaker, transcriptRows, transcriptLegacy, transcriptAnnouncement,
-  returnFocusRef, discussionId, discussionName, activeSelection, onApplyVoice, onStart, onMute, onEnd, onMinimize, onFloat }: Props) {
+  returnFocusRef, discussionId, discussionName, activeSelection, toolDetails, loadTranscriptPayload,
+  getTranscriptPayloadDownloadUrl, onApplyVoice, onStart, onMute, onEnd, onMinimize, onFloat }: Props) {
   const settings = useVoiceCallSettings(discussionId ?? null)
   const [now, setNow] = useState(Date.now())
   const ui = useUiEnvironment()
@@ -103,16 +124,15 @@ export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedA
 
   const connected = phase === "connected"
   const canStart = phase === "ready" || phase === "error"
-  const canConfigure = canStart || connected || phase === "degraded"
+  const connecting = phase === "starting"
+  const preCall = canStart || connecting
+  const compact = !preCall && (connected || phase === "degraded" || startedAt !== null)
+  const canConfigure = preCall || connected || phase === "degraded"
+  const callAction = canStart ? "Start voice call" : connecting ? "Cancel call" : "End voice session"
   const visualState = resolveVoiceSessionVisualState({ phase, muted, delegating, assistantActive, userActive })
   const status = voiceSessionStatusLabel(visualState)
-  const displayMessages = useMemo(() => projectVoiceMessages(transcriptRows), [transcriptRows])
-  const resolveSpeaker = useCallback<ResolveAgentInfo>(speaker => {
-    if (speaker === "user") return { name: "You", avatarUrl: "" }
-    if (speaker === "assistant") return { name: agentName, avatarUrl: avatarUrl ?? "" }
-  }, [agentName, avatarUrl])
+  const displayMessages = useMemo(() => projectVoiceMessages(transcriptRows, rebuildBlocks), [transcriptRows])
   const assistiveCaption = captionSpeaker === "assistant" ? assistantCaption : captionSpeaker === "user" ? userCaption : ""
-  const callActive = !canStart
 
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     // Tool and event details are portaled dialogs. Their React events still
@@ -149,12 +169,15 @@ export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedA
       data-slot="voice-session-panel"
       data-state={phase}
       data-visual-state={visualState}
+      data-pre-call={preCall}
+      data-compact={compact}
       data-presentation={docked ? "pane" : "focus"}
       role={docked ? "complementary" : "dialog"}
       aria-modal={docked ? undefined : true}
       aria-label={`Voice conversation with ${agentName}`}
       onKeyDown={handleKeyDown}
     >
+      {avatarUrl && <div className="nova-voice-stage__wash" aria-hidden="true"><img src={avatarUrl} alt="" /></div>}
       <header className="nova-voice-stage__header relative z-10 flex items-center justify-between gap-3">
         <h2 className="flex items-center gap-2 text-sm font-semibold">
           <i className="ph-bold ph-waveform text-muted-foreground" aria-hidden="true" /> Leaf Voice
@@ -163,7 +186,7 @@ export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedA
           {discussionId && canConfigure && (
             <UiEnvironmentProvider document={ui.document} portalContainer={(!docked && settingsPortal) || ui.portalContainer}>
               <VoiceCallSettings key={discussionId} settings={settings} agentName={agentName} avatarUrl={avatarUrl}
-                discussionName={discussionName} ready={canStart} active={activeSelection} onApply={onApplyVoice} />
+                discussionName={discussionName} ready={canStart} disabled={connecting} active={activeSelection} onApply={onApplyVoice} />
             </UiEnvironmentProvider>
           )}
           {onFloat && (
@@ -172,14 +195,14 @@ export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedA
               <i className="ph-bold ph-picture-in-picture text-base" aria-hidden="true" />
             </Button>
           )}
-          {onMinimize && (
+          {onMinimize && !preCall && (
             <Button type="button" variant="ghost" size="sm" onClick={onMinimize}
               className="nova-voice-stage__minimize" aria-label="Minimize call" title="Minimize call">
               <i className="ph-bold ph-caret-down" aria-hidden="true" />
               {!docked && <span>Minimize</span>}
             </Button>
           )}
-          {canStart && (
+          {preCall && (
             <Button type="button" variant="ghost" size="icon-sm" onClick={onEnd}
               aria-label="Close voice mode" title="Close voice mode">
               <i className="ph-bold ph-x text-base" aria-hidden="true" />
@@ -188,12 +211,12 @@ export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedA
         </div>
       </header>
 
-      <main className="nova-voice-stage__content relative z-10" data-call-active={callActive}>
+      <main className="nova-voice-stage__content relative z-10">
         <section className="nova-voice-stage__portrait" aria-label="Voice call">
           {avatarUrl ? <img className="nova-voice-stage__photo" src={avatarUrl} alt="" /> : (
             <div className="nova-voice-stage__placeholder" aria-hidden="true"><i className="ph ph-waveform" /></div>
           )}
-          {startedAt && <span className="nova-voice-mode__timer font-mono text-xs tabular-nums">{formatElapsed(startedAt, now)}</span>}
+          {compact && startedAt && <span className="nova-voice-mode__timer font-mono text-xs tabular-nums">{formatElapsed(startedAt, now)}</span>}
           <div className="nova-voice-stage__overlay">
             <div className="min-w-0">
               <h3 className="truncate text-2xl font-semibold tracking-tight">{agentName}</h3>
@@ -205,7 +228,7 @@ export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedA
               </div>
             </div>
             <div className="nova-voice-stage__controls">
-              {callActive && (
+              {compact && (
                 <Button type="button" variant="outline" size="icon-lg" onClick={onMute} disabled={!connected}
                   className="nova-voice-mode__control nova-voice-mode__control--mute rounded-full"
                   data-active={muted || undefined} aria-pressed={muted} aria-label={muted ? "Unmute microphone" : "Mute microphone"}
@@ -216,26 +239,23 @@ export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedA
               <Button
                 ref={endRef}
                 type="button"
-                variant={canStart ? "default" : "destructive"}
-                size={canStart ? "sm" : "icon-lg"}
+                variant={canStart ? "default" : connecting ? "outline" : "destructive"}
+                size={preCall ? "sm" : "icon-lg"}
                 onClick={canStart ? () => onStart(settings.selection) : onEnd}
                 disabled={canStart && !!discussionId && !settings.canCall}
-                className={`nova-voice-mode__control nova-voice-mode__control--${canStart ? "call" : "end"} rounded-full`}
-                aria-label={canStart ? "Start voice call" : "End voice session"}
-                title={canStart ? "Start voice call" : "End voice session"}
+                className={`nova-voice-mode__control nova-voice-mode__control--${canStart ? "call" : connecting ? "cancel" : "end"} rounded-full`}
+                aria-label={callAction}
+                title={callAction}
               >
                 <i className={`ph-bold ${canStart ? "ph-phone" : "ph-phone-disconnect"} text-lg`} aria-hidden="true" />
-                {canStart && <span>Call</span>}
+                {preCall && <span>{connecting ? "Cancel" : "Call"}</span>}
               </Button>
             </div>
           </div>
         </section>
 
-        {(callActive || displayMessages.length > 0) && (
+        {(!canStart || displayMessages.length > 0) && (
           <section className="nova-voice-stage__transcript" aria-label="Live transcript" data-slot="voice-session-transcript">
-            <h3 className="nova-voice-stage__transcript-title">
-              <i className="ph ph-closed-captioning text-muted-foreground" aria-hidden="true" /> Live transcript
-            </h3>
             {displayMessages.length > 0 ? (
               <div className="nova-voice-stage__history" tabIndex={0} aria-label="Spoken messages">
                 <ChatPanel
@@ -246,8 +266,11 @@ export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedA
                   persistQueue={false}
                   hideComposer
                   disabled
-                  resolveAgentInfo={resolveSpeaker}
                   placeholder=""
+                  {...toolDetails}
+                  loadTranscriptPayload={loadTranscriptPayload}
+                  getTranscriptPayloadDownloadUrl={getTranscriptPayloadDownloadUrl}
+                  renderEventDetails={renderVoiceEventDetails}
                 />
               </div>
             ) : !(transcriptLegacy && assistiveCaption) && (

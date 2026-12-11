@@ -4,7 +4,7 @@ import { api, ApiError } from "../lib/api"
 import { getSettings } from "../lib/settings-store"
 import { acquireVoiceInput, applyVoiceOutputDevice } from "../lib/voice-audio-devices"
 import { shouldCloseVoiceWhenHidden } from "../lib/voice-session-lifecycle"
-import { openVoiceTranscript, recordVoiceEvent } from "./voice-session-events"
+import { applyVoiceActivity, openVoiceTranscript, recordVoiceEvent, type VoiceDelegationActivity } from "./voice-session-events"
 import { useScreenWakeLock } from "./use-screen-wake-lock"
 import type { VoiceCallSelection } from "../lib/voice-call-options"
 import { isRemoteVoiceOrigin, voiceRelayConfig, waitForIceGathering, type VoiceRelayPreflight } from "../lib/voice-relay"
@@ -344,6 +344,45 @@ export function useVoiceSession() {
       if (startingRef.current === attempt) startingRef.current = null
     }
   }, [finishCloseAfterTransition, releaseMedia, setPhase])
+
+  const activityTransport = transcript.transport
+  const activityDiscussion = origin?.discussionId
+  const hasPendingActivity = transcript.rows.some(row => row.role === "activity"
+    && row.transport === activityTransport && !row.unavailable && !row.activity?.complete)
+  const activitySession = phase === "connected" || phase === "degraded" ? sessionId : null
+  useEffect(() => {
+    if (!hasPendingActivity || !activitySession || !activityDiscussion) return
+    const controller = new AbortController()
+    const endpoint = "/api/apps/nova/discussions/" + encodeURIComponent(activityDiscussion)
+      + "/voice-sessions/" + encodeURIComponent(activitySession) + "/activity"
+    const expires = Date.now() + 11 * 60_000
+    let timer: number | undefined
+    const poll = async () => {
+      try {
+        const result = await api.get<{ supported: boolean; activities: VoiceDelegationActivity[] }>(
+          endpoint, controller.signal)
+        if (controller.signal.aborted) return
+        setTranscript(previous => applyVoiceActivity(previous, activityTransport, result.activities, !result.supported))
+        if (!result.supported) return
+      } catch (error) {
+        if (controller.signal.aborted) return
+        if (error instanceof ApiError && [401, 403, 404].includes(error.status)) {
+          setTranscript(previous => applyVoiceActivity(previous, activityTransport, [], true))
+          return
+        }
+      }
+      if (Date.now() >= expires) {
+        setTranscript(previous => applyVoiceActivity(previous, activityTransport, [], true))
+        return
+      }
+      timer = window.setTimeout(() => void poll(), 2_000)
+    }
+    void poll()
+    return () => {
+      controller.abort()
+      window.clearTimeout(timer)
+    }
+  }, [activityDiscussion, activitySession, activityTransport, hasPendingActivity])
 
   const resume = useCallback(() => {
     if (phaseRef.current === "paused") void start(selectionRef.current)
