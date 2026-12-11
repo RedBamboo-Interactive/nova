@@ -35,6 +35,8 @@ A supported call remains in Float as the user navigates RedLeaf. **Open call
 discussion** opens the original chat with the call still in Float. Closing
 an active call's window puts its controls in the shell bar. Reopening from
 the bar returns the same call to Float when available.
+A new Voice Float requests a 576 × 1024 content area. The browser can constrain
+the first size and restore a manually chosen size on reopening from the same tab.
 
 When the browser lacks Document Picture-in-Picture or denies opening the
 window, Nova uses its docked panel. On a narrow screen the in-app panel fills
