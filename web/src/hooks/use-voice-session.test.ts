@@ -52,9 +52,13 @@ test("abandoned and previous-transport previews cannot become committed transcri
 
 test("delegation activity follows an observed handoff and stays on its transport", () => {
   const now = "2026-12-11T00:00:00Z"
-  const event = { type: "session.delegation.created", delegation_id: "handoff-1", event_id: "created" }
+  const event = { type: "session.delegation.created", event_id: "created", delegation: { id: "handoff-1" },
+    utterance_id: "utt_one", offset_ms: 800 }
   const state = recordVoiceEvent(openVoiceTranscript(1), event, 1, now)
   assert.equal(recordVoiceEvent(state, { ...event, event_id: "replayed" }, 1, now), state)
+  assert.equal(recordVoiceEvent(state, {
+    type: event.type, delegation_id: event.delegation.id, event_id: "flat-replay",
+  }, 1, now), state)
 
   const activity = { id: "handoff-1", state: "completed" as const, complete: true,
     written: "The exact [written reply](/docs).", records: [] }

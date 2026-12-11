@@ -104,10 +104,13 @@ export function recordVoiceEvent(
   const userKey = utteranceId && `voice:${transport}:user:${utteranceId}`
 
   if (delegationCreated) {
-    if (!rawDelegationId) return state
-    const id = "voice:" + transport + ":activity:" + rawDelegationId
+    const delegation = event.delegation
+    const nestedId = delegation && typeof delegation === "object" && "id" in delegation ? delegation.id : undefined
+    const delegationId = typeof nestedId === "string" && nestedId ? nestedId : rawDelegationId
+    if (!delegationId) return state
+    const id = "voice:" + transport + ":activity:" + delegationId
     if (state.rows.some(row => row.id === id)) return state
-    const row = { id, timestamp, role: "activity" as const, delegationId: rawDelegationId, transport }
+    const row = { id, timestamp, role: "activity" as const, delegationId, transport }
     return { ...state, seen, rows: [...state.rows, row] }
   }
 
