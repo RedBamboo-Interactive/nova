@@ -226,7 +226,7 @@ export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedA
             <h2 className="text-sm font-semibold">Leaf Voice</h2>
             {discussionName && (
               <p className="line-clamp-2 wrap-anywhere text-xs text-muted-foreground" title={discussionName}>
-                Discussion · {discussionName}
+                {discussionName}
               </p>
             )}
           </div>
