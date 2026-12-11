@@ -44,7 +44,7 @@ export const FLOATING_NOVA_SURFACE_ID = "nova:floating-chat"
 export const FLOATING_NOVA_COMMAND_ID = "nova:float-chat"
 export { FLOATING_NOVA_SHORTCUT }
 
-const VOICE_FLOAT_WIDTH = 368
+const VOICE_FLOAT_WIDTH = 432
 const SELECTED_DISCUSSION_KEY = "nova-floating:selected-discussion"
 const TRIGGER_SELECTOR = '[data-ui-surface="nova:floating-chat"][data-ui-action="open"]'
 
