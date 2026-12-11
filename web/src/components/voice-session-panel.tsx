@@ -10,7 +10,7 @@ import { projectVoiceMessages } from "./voice-session-messages"
 import type { VoiceCaptionState, VoiceTranscriptRow } from "../hooks/voice-session-events"
 import { VoiceCallSettings, useVoiceCallSettings } from "./voice-call-settings"
 import type { VoiceCallSelection } from "../lib/voice-call-options"
-import { isVisualMode, visualModeLabels, type VoiceVisualMode, type VoiceVisualSurface } from "../lib/voice-visuals"
+import type { VoiceVisualMode, VoiceVisualSurface } from "../lib/voice-visuals"
 import { VoiceVisualImage } from "./voice-visual-image"
 
 interface Props {
@@ -194,21 +194,9 @@ export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedA
           {discussionId && canConfigure && (
             <UiEnvironmentProvider document={ui.document} portalContainer={(!docked && settingsPortal) || ui.portalContainer}>
               <VoiceCallSettings key={discussionId} settings={settings} agentName={agentName} avatarUrl={avatarUrl}
-                discussionName={discussionName} ready={canStart} disabled={connecting} active={activeSelection} onApply={onApplyVoice} />
+                discussionName={discussionName} ready={canStart} disabled={connecting} active={activeSelection} onApply={onApplyVoice}
+                visualMode={visualMode} visualModes={visualModes} onChooseVisualMode={onChooseVisualMode} />
             </UiEnvironmentProvider>
-          )}
-          {canStart && visualModes && visualModes.length > 0 && (
-            <select aria-label="Avatar mode"
-              className="min-w-0 max-w-40 rounded border border-border-subtle bg-overlay-6 px-2 py-1.5 text-xs"
-              value={visualMode && visualModes.includes(visualMode) ? visualMode : "portrait"}
-              onChange={event => {
-                const mode = event.target.value
-                if (isVisualMode(mode)) onChooseVisualMode?.(mode)
-              }}>
-              <option value="portrait">{visualModeLabels.portrait}</option>
-              {visualModes.filter(mode => mode !== "portrait").map(mode =>
-                <option key={mode} value={mode}>{visualModeLabels[mode]}</option>)}
-            </select>
           )}
           {onFloat && (
             <Button type="button" variant="ghost" size="icon-sm" onClick={onFloat}
@@ -239,8 +227,7 @@ export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedA
           )}
           {compact && startedAt && <span className="nova-voice-mode__timer font-mono text-xs tabular-nums">{formatElapsed(startedAt, now)}</span>}
           <div className="nova-voice-stage__overlay">
-            {(visualError || (canStart && visualMode === "locavatar" && visualModes?.includes("locavatar"))) &&
-              <p className="text-xs" role="status">{visualError ?? "LocAvatar adds a short pause to synchronize video and speech."}</p>}
+            {visualError && <p className="text-xs" role="status">{visualError}</p>}
             <div className="min-w-0">
               <h3 className="truncate text-2xl font-semibold tracking-tight">{agentName}</h3>
               <div className="nova-voice-stage__status" role="status">

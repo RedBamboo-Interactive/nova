@@ -1,6 +1,6 @@
 # Voice Live avatar modes
 
-Nova's shell owns the voice call, the selected visual mode and its renderer. The Voice panel and Float both display the current frame from that call. A device remembers its visual preference. **Avatar mode** is available before the call when a renderer is ready.
+Nova's shell owns the voice call, the selected visual mode and its renderer. The Voice panel and Float both display the current frame from that call. A device remembers its visual preference. Choose an **Avatar** mode in Voice settings before the call when a renderer is ready.
 
 | Mode | Input | Presentation |
 | --- | --- | --- |
