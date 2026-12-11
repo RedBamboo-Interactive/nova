@@ -1,4 +1,7 @@
 import { voiceChange } from "../lib/voice-call-options"
+import {
+  VoiceVisualLeg, VoiceVisualSurface, isVisualMode, persistVisualMode, readVisualMode, type VoiceVisualMode,
+} from "../lib/voice-visuals"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { api, ApiError } from "../lib/api"
 import { getSettings } from "../lib/settings-store"
@@ -42,6 +45,29 @@ export function useVoiceSession() {
     updatePhase(next)
   }, [])
   const [origin, setOrigin] = useState<VoiceCallOrigin | null>(null)
+  const [visualMode, setVisualMode] = useState(readVisualMode)
+  const [visualModes, setVisualModes] = useState<VoiceVisualMode[]>([])
+  const [visualError, setVisualError] = useState<string | null>(null)
+  const [visualSurface] = useState(() => new VoiceVisualSurface())
+  const visualLeg = useRef<VoiceVisualLeg | null>(null)
+  const visualClock = useRef<AudioContext | null>(null)
+  const visualDiscussion = origin?.discussionId
+  useEffect(() => {
+    setVisualModes([])
+    if (!visualDiscussion || !origin?.avatarUrl) return
+    const controller = new AbortController()
+    const path = "/api/apps/nova/discussions/" + encodeURIComponent(visualDiscussion) + "/voice-visuals"
+    void api.get<{ modes: string[] }>(path, controller.signal).then(result => {
+      if (!controller.signal.aborted) setVisualModes(result.modes.filter(isVisualMode))
+    }).catch(() => undefined)
+    return () => controller.abort()
+  }, [visualDiscussion, origin?.avatarUrl])
+
+  const chooseVisualMode = useCallback((mode: VoiceVisualMode) => {
+    if (phaseRef.current !== "ready" && phaseRef.current !== "error") return
+    setVisualMode(mode)
+    persistVisualMode(mode)
+  }, [])
   const [sessionId, setSessionId] = useState<string | null>(null)
   const [activeSelection, setActiveSelection] = useState<VoiceCallSelection | null>(null)
   const [muted, setMuted] = useState(false)
@@ -67,6 +93,11 @@ export function useVoiceSession() {
   useScreenWakeLock(keepScreenAwake)
 
   const releaseMedia = useCallback(() => {
+    visualLeg.current?.close()
+    visualLeg.current = null
+    const clock = visualClock.current
+    visualClock.current = null
+    if (clock && clock.state !== "closed") void clock.close().catch(() => undefined)
     const channel = channelRef.current
     const peer = peerRef.current
     channelRef.current = null
@@ -116,6 +147,7 @@ export function useVoiceSession() {
     setDelegating(false)
     setError(null)
     setTranscript(openVoiceTranscript())
+    setVisualError(null)
     setPhase("ready")
     return true
   }, [setPhase])
@@ -166,11 +198,22 @@ export function useVoiceSession() {
     let replacementSession: string | null = null
     const discussionPath = `/api/apps/nova/discussions/${encodeURIComponent(discussionId)}`
     const base = `${discussionPath}/voice-sessions`
+    const chosenVisual = visualModes.includes(visualMode) ? visualMode : "portrait"
+    let pendingClock: AudioContext | undefined
+    if (chosenVisual === "locavatar") {
+      try {
+        pendingClock = new AudioContext({ sampleRate: 48000 })
+        void pendingClock.resume().catch(() => undefined)
+      } catch { /* normal audio remains available on unsupported devices */ }
+    }
+    setVisualError(null)
     const retainedStream = reconnect ? streamRef.current : null
     let pendingPeer: RTCPeerConnection | null = null
     let pendingStream: MediaStream | null = null
     let switchedTransport = false
     const discardPendingMedia = () => {
+      if (pendingClock && pendingClock.state !== "closed") void pendingClock.close().catch(() => undefined)
+      pendingClock = undefined
       pendingPeer?.close()
       pendingPeer = null
       pendingStream?.getTracks().forEach(track => track.stop())
@@ -234,6 +277,8 @@ export function useVoiceSession() {
         setDelegating(false)
       }
       switchedTransport = true
+      visualClock.current = pendingClock ?? null
+      pendingClock = undefined
       streamRef.current = stream
       pendingStream = null
       peerRef.current = pc
@@ -248,7 +293,35 @@ export function useVoiceSession() {
           const outputNotice = await applyVoiceOutputDevice(audio, voiceSettings)
           if (audioRef.current !== audio) return
           if (outputNotice) setError(current => current ? `${current} ${outputNotice}` : outputNotice)
-          audio.srcObject = event.streams[0] ?? new MediaStream([event.track])
+          const remote = event.streams[0] ?? new MediaStream([event.track])
+          const avatar = originRef.current?.avatarUrl
+          const id = sessionRef.current
+          if (event.track.kind === "audio" && chosenVisual !== "portrait" && avatar && id && !visualLeg.current) {
+            const endpoint = base + "/" + encodeURIComponent(id) + "/visuals"
+            const visuals = new VoiceVisualLeg(chosenVisual, endpoint, visualSurface, () => {
+              if (visualLeg.current === visuals) setVisualError("Avatar renderer unavailable")
+            }, visualClock.current ?? undefined)
+            visualLeg.current = visuals
+            const ready = visuals.start(avatar, remote, audio).catch(() => {
+              if (visualLeg.current === visuals) {
+                visuals.close(true)
+                setVisualError("Avatar renderer unavailable")
+              }
+            })
+            if (chosenVisual === "locavatar") {
+              let timer: number | undefined
+              await Promise.race([ready, new Promise<void>(resolve => {
+                timer = window.setTimeout(() => {
+                  visuals.close(true)
+                  if (visualLeg.current === visuals) setVisualError("Avatar renderer unavailable")
+                  resolve()
+                }, 1800)
+              })])
+              if (timer !== undefined) window.clearTimeout(timer)
+            }
+          }
+          if (audioRef.current !== audio) return
+          if (!audio.srcObject) audio.srcObject = remote
           await audio.play().catch(() => {
             if (audioRef.current === audio) setError("Tap the screen once to allow voice playback")
           })
@@ -269,6 +342,7 @@ export function useVoiceSession() {
         if (channelRef.current !== channel) return
         try {
           const event = JSON.parse(String(message.data)) as Record<string, unknown>
+          visualLeg.current?.observe(event)
           const timestamp = new Date().toISOString()
           setTranscript(previous => recordVoiceEvent(previous, event, attempt, timestamp))
           if (event.type === "session.input_transcript.committed") setError(null)
@@ -343,7 +417,7 @@ export function useVoiceSession() {
       if (gatheringRef.current === gathering) gatheringRef.current = null
       if (startingRef.current === attempt) startingRef.current = null
     }
-  }, [finishCloseAfterTransition, releaseMedia, setPhase])
+  }, [finishCloseAfterTransition, releaseMedia, setPhase, visualMode, visualModes, visualSurface])
 
   const activityTransport = transcript.transport
   const activityDiscussion = origin?.discussionId
@@ -436,5 +510,7 @@ export function useVoiceSession() {
     if (currentDiscussion && currentSession) void closeVoiceSession(currentDiscussion, currentSession)
   }, [releaseMedia])
 
-  return { origin, phase, sessionId, muted, startedAt, delegating, error, transcript, captions: transcript.captions, activeSelection, open, start, stop, resume, toggleMute, applyVoice }
+  return { origin, phase, sessionId, muted, startedAt, delegating, error, transcript,
+    captions: transcript.captions, activeSelection, open, start, stop, resume, toggleMute, applyVoice,
+    visualSurface, visualMode, visualModes, chooseVisualMode, visualError }
 }

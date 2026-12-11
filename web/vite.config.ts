@@ -32,6 +32,12 @@ export default defineConfig({
   resolve: {
     dedupe: ["@xyflow/react", "react", "react-dom", "react-router-dom", "zustand"],
   },
+  experimental: {
+    renderBuiltUrl(filename, { hostType }) {
+      // The shell mounts each plugin bundle under the plugin's URL prefix.
+      if (hostType === "js" && filename.startsWith("assets/voice-visual-audio-")) return { relative: true }
+    },
+  },
   build: {
     target: "es2023",
     emptyOutDir: true,

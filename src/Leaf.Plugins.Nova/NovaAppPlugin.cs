@@ -201,6 +201,7 @@ public sealed class NovaAppPlugin : ILeafPlugin
             sp.GetRequiredService<LiveEvents>()));
         services.AddSingleton<DeviceResolver>();
         services.AddSingleton<VoiceSessionService>();
+        services.AddSingleton<VoiceVisualRenderer>();
         services.AddSingleton(sp =>
             new ConversationExporter(sp.GetRequiredService<RedComputeClient>(), sp.GetRequiredService<IDiscussions>()));
         services.AddSingleton<IShareEnricher>(sp =>
@@ -329,6 +330,7 @@ public sealed class NovaAppPlugin : ILeafPlugin
         DiscussionJobEndpoints.Map(group);
         JournalEndpoints.Map(group);
         VoiceSessionEndpoints.Map(group);
+        VoiceVisualEndpoints.Map(group);
         AskEndpoints.Map(group);
         DelegateEndpoints.Map(group);
         CallbackEndpoints.Map(group);

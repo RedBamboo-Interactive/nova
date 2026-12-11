@@ -18,6 +18,8 @@ and contribute UI through the slot without becoming part of Nova itself.
 [Call navigation and lifecycle](docs/voice-mode-experience.md) describes the
 shell call owner, desktop Float, mobile call bar, and verification.
 
+[Avatar modes](docs/voice-visual-modes.md) covers adaptive LivePortrait expressions, LocAvatar streaming, and the optional local renderer.
+
 ## Building
 
 This repo is consumed directly through the machine-local Leaf workspace manifest.

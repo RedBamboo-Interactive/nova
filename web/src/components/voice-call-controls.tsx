@@ -1,5 +1,6 @@
 import { Button } from "@redbamboo/ui"
 import type { useVoiceSession } from "../hooks/use-voice-session"
+import { VoiceVisualImage } from "./voice-visual-image"
 
 type Call = ReturnType<typeof useVoiceSession>
 
@@ -18,7 +19,7 @@ export function VoiceCallIdentity({ call, discussion = false }: { call: Call; di
   if (!call.origin) return null
   return (
     <span className="nova-voice-call-identity">
-      {call.origin.avatarUrl ? <img src={call.origin.avatarUrl} alt="" /> : (
+      {call.origin.avatarUrl ? <VoiceVisualImage fallback={call.origin.avatarUrl} surface={call.visualSurface} /> : (
         <span className="nova-voice-call-identity__placeholder"><i className="ph-bold ph-waveform" aria-hidden="true" /></span>
       )}
       <span className="nova-voice-call-identity__labels">

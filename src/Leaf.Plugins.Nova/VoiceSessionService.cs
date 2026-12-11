@@ -33,6 +33,7 @@ public sealed partial class VoiceSessionService(
     private sealed class Binding
     {
         public required string VoiceSessionId { get; init; }
+        public string? CallSubject { get; init; }
         public required string DiscussionId { get; init; }
         public required string AiSessionId { get; init; }
         public required string Provider { get; init; }
@@ -217,6 +218,7 @@ public sealed partial class VoiceSessionService(
                         var binding = new Binding
                         {
                             VoiceSessionId = voiceSessionId,
+                            CallSubject = subject,
                             DiscussionId = discussion.Id,
                             AiSessionId = sessionId,
                             Provider = String(document.RootElement, "provider") ?? provider ?? "voice-session",
@@ -1045,6 +1047,18 @@ public sealed partial class VoiceSessionService(
             [new ComputeContextReference("discussion", discussion.Id),
              new ComputeContextReference("session", discussion.SessionId),
              new ComputeContextReference("voice-session")], method: method, ct: ct);
+    }
+
+    internal bool TryGetVisualLifetime(DiscussionRead discussion, string voiceSessionId, string? subject,
+        out CancellationToken retired)
+    {
+        retired = CancellationToken.None;
+        if (string.IsNullOrEmpty(subject)
+            || !_bindings.TryGetValue(voiceSessionId, out var binding)
+            || binding.DiscussionId != discussion.Id || binding.AiSessionId != discussion.SessionId
+            || !string.Equals(binding.CallSubject, subject, StringComparison.Ordinal)) return false;
+        retired = binding.Retired.Token;
+        return !retired.IsCancellationRequested;
     }
 
     private bool Owns(DiscussionRead discussion, string voiceSessionId)

@@ -10,6 +10,8 @@ import { projectVoiceMessages } from "./voice-session-messages"
 import type { VoiceCaptionState, VoiceTranscriptRow } from "../hooks/voice-session-events"
 import { VoiceCallSettings, useVoiceCallSettings } from "./voice-call-settings"
 import type { VoiceCallSelection } from "../lib/voice-call-options"
+import { isVisualMode, visualModeLabels, type VoiceVisualMode, type VoiceVisualSurface } from "../lib/voice-visuals"
+import { VoiceVisualImage } from "./voice-visual-image"
 
 interface Props {
   toolDetails?: ToolDetailProps
@@ -17,6 +19,11 @@ interface Props {
   getTranscriptPayloadDownloadUrl?: (ref: TranscriptPayloadRef) => string
   agentName: string
   avatarUrl?: string | null
+  visualSurface?: VoiceVisualSurface
+  visualMode?: VoiceVisualMode
+  visualModes?: VoiceVisualMode[]
+  visualError?: string | null
+  onChooseVisualMode?: (mode: VoiceVisualMode) => void
   phase: VoiceSessionPhase
   muted: boolean
   startedAt: number | null
@@ -95,7 +102,8 @@ function useRecentActivity(value: string) {
 export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedAt, error,
   delegating, userCaption, assistantCaption, captionSpeaker, transcriptRows, transcriptLegacy, transcriptAnnouncement,
   returnFocusRef, discussionId, discussionName, activeSelection, toolDetails, loadTranscriptPayload,
-  getTranscriptPayloadDownloadUrl, onApplyVoice, onStart, onMute, onEnd, onMinimize, onFloat }: Props) {
+  getTranscriptPayloadDownloadUrl, onApplyVoice, onStart, onMute, onEnd, onMinimize, onFloat,
+  visualSurface, visualMode, visualModes, visualError, onChooseVisualMode }: Props) {
   const settings = useVoiceCallSettings(discussionId ?? null)
   const [now, setNow] = useState(Date.now())
   const ui = useUiEnvironment()
@@ -189,6 +197,19 @@ export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedA
                 discussionName={discussionName} ready={canStart} disabled={connecting} active={activeSelection} onApply={onApplyVoice} />
             </UiEnvironmentProvider>
           )}
+          {canStart && visualModes && visualModes.length > 0 && (
+            <select aria-label="Avatar mode"
+              className="min-w-0 max-w-40 rounded border border-border-subtle bg-overlay-6 px-2 py-1.5 text-xs"
+              value={visualMode && visualModes.includes(visualMode) ? visualMode : "portrait"}
+              onChange={event => {
+                const mode = event.target.value
+                if (isVisualMode(mode)) onChooseVisualMode?.(mode)
+              }}>
+              <option value="portrait">{visualModeLabels.portrait}</option>
+              {visualModes.filter(mode => mode !== "portrait").map(mode =>
+                <option key={mode} value={mode}>{visualModeLabels[mode]}</option>)}
+            </select>
+          )}
           {onFloat && (
             <Button type="button" variant="ghost" size="icon-sm" onClick={onFloat}
               aria-label="Pop out call" title="Pop out call">
@@ -213,11 +234,13 @@ export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedA
 
       <main className="nova-voice-stage__content relative z-10">
         <section className="nova-voice-stage__portrait" aria-label="Voice call">
-          {avatarUrl ? <img className="nova-voice-stage__photo" src={avatarUrl} alt="" /> : (
+          {avatarUrl ? <VoiceVisualImage className="nova-voice-stage__photo" fallback={avatarUrl} surface={visualSurface} /> : (
             <div className="nova-voice-stage__placeholder" aria-hidden="true"><i className="ph ph-waveform" /></div>
           )}
           {compact && startedAt && <span className="nova-voice-mode__timer font-mono text-xs tabular-nums">{formatElapsed(startedAt, now)}</span>}
           <div className="nova-voice-stage__overlay">
+            {(visualError || (canStart && visualMode === "locavatar" && visualModes?.includes("locavatar"))) &&
+              <p className="text-xs" role="status">{visualError ?? "LocAvatar adds a short pause to synchronize video and speech."}</p>}
             <div className="min-w-0">
               <h3 className="truncate text-2xl font-semibold tracking-tight">{agentName}</h3>
               <div className="nova-voice-stage__status" role="status">
