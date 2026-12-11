@@ -2,8 +2,11 @@
 
 ## Call ownership
 
-The Nova `leaf-voice` shell service owns the browser call for the lifetime of one
-authenticated RedLeaf document. It mounts alongside the app routes and Float. It
+Nova's voice call service owns the browser call for the lifetime of one
+authenticated RedLeaf document. It mounts alongside Float through Nova's existing
+`floating-chat-controller` shell registration, outside the app routes and on
+clients with or without Document PiP. The shared registration lets a new bundle
+work with the existing shell manifest during a source rebuild. The call service
 owns one microphone stream, one WebRTC peer and data channel, one audio sink,
 the wake lock, and one live caption projection. The call captures the authorized
 discussion ID, Agent display identity and portrait when the user opens Voice.

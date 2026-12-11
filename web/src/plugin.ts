@@ -1,3 +1,4 @@
+import { createElement, Fragment } from "react"
 import type { LeafAppPlugin } from "@redbamboo/utility"
 import { NovaApp } from "./App"
 import { VoiceCallService } from "./components/voice-call-service"
@@ -12,10 +13,14 @@ import { getFloatingNovaSupport } from "./components/floating-nova-support"
 import { runUiSurfaceAction } from "@redbamboo/utility"
 import { ASK_NOVA_PROVIDERS } from "./lib/ask-nova-actions"
 
+function NovaShellServices() {
+  return createElement(Fragment, null, createElement(VoiceCallService), createElement(FloatingNovaService))
+}
+
 export const plugin: LeafAppPlugin = {
   id: "nova",
   Page: NovaApp,
-  shellServices: { "leaf-voice": VoiceCallService, "floating-chat-controller": FloatingNovaService },
+  shellServices: { "floating-chat-controller": NovaShellServices },
   commands: getFloatingNovaSupport().supported ? [{
     id: FLOATING_NOVA_COMMAND_ID,
     label: "Float Nova",

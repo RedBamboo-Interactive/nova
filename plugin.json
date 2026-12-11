@@ -29,12 +29,8 @@
     "shell": {
       "services": [
         {
-          "id": "leaf-voice",
-          "description": "Owns the active Leaf Voice call and its controls across RedLeaf app navigation"
-        },
-        {
           "id": "floating-chat-controller",
-          "description": "Owns the desktop Document Picture-in-Picture Nova chat lifecycle across RedLeaf app navigation"
+          "description": "Owns Leaf Voice and desktop Float Nova across RedLeaf app navigation"
         }
       ],
       "surfaces": [
