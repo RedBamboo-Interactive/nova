@@ -152,7 +152,7 @@ function VoiceCallBar({ surface, inShell, onOpen }: {
       <aside className="nova-voice-call-bar" data-slot="leaf-voice-call-bar" data-state={call.phase} aria-label="Leaf Voice controls">
         {paused ? <VoiceCallIdentity call={call} /> : (
           <Button type="button" variant="ghost" className="nova-voice-call-bar__open"
-            aria-label="Open voice conversation" onClick={onOpen}>
+            aria-label="Open voice conversation" aria-description={call.origin?.discussionName} onClick={onOpen}>
             <VoiceCallIdentity call={call} />
             <i className="ph-bold ph-caret-up" aria-hidden="true" />
           </Button>

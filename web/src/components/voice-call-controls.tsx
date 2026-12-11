@@ -16,7 +16,7 @@ function callStatus(call: Call) {
   }
 }
 
-export function VoiceCallIdentity({ call, discussion = false }: { call: Call; discussion?: boolean }) {
+export function VoiceCallIdentity({ call }: { call: Call }) {
   if (!call.origin) return null
   return (
     <span className="nova-voice-call-identity">
@@ -25,7 +25,9 @@ export function VoiceCallIdentity({ call, discussion = false }: { call: Call; di
       )}
       <span className="nova-voice-call-identity__labels">
         <strong>{call.origin.agentName}</strong>
-        {discussion && <span className="nova-voice-call-identity__discussion">{call.origin.discussionName}</span>}
+        <span className="nova-voice-call-identity__discussion" title={call.origin.discussionName}>
+          {call.origin.discussionName}
+        </span>
         <span role="status" className="nova-voice-call-status" data-muted={call.muted || undefined} data-state={call.phase}>
           {callStatus(call)}
         </span>

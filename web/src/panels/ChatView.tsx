@@ -1184,7 +1184,7 @@ export function ChatView({
     voiceSurface?.open({
       discussionId: activeDiscussion.id,
       aiSessionId: activeDiscussion.sessionId,
-      discussionName: activeDisplayTitle || "Discussion",
+      discussionName: activeDisplayTitle || (activeDiscussion.type === "heartbeat" ? "Heartbeat" : "Untitled discussion"),
       agentName: activeAgent?.name ?? "Nova",
       avatarUrl: avatarSrc,
     })

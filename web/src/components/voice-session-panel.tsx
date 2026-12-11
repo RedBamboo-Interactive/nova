@@ -35,6 +35,7 @@ interface Props {
   transcriptAnnouncement?: string
   returnFocusRef: RefObject<HTMLButtonElement | null>
   discussionId?: string | null
+  discussionName?: string
   activeSelection?: VoiceCallSelection | null
   onApplyVoice?: (selection: VoiceCallSelection) => Promise<void>
   onStart: (selection?: VoiceCallSelection, avatarMode?: VoiceVisualMode) => void
@@ -52,6 +53,7 @@ export function voiceSessionPanelProps(call: ReturnType<typeof useVoiceSession>)
     agentName: call.origin?.agentName ?? "Nova",
     avatarUrl: call.origin?.avatarUrl,
     discussionId: call.origin?.discussionId,
+    discussionName: call.origin?.discussionName,
     phase: call.phase,
     muted: call.muted,
     startedAt: call.startedAt,
@@ -129,7 +131,7 @@ function useRecentActivity(value: string) {
 
 export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedAt, error,
   delegating, userCaption, assistantCaption, captionSpeaker, transcriptRows, transcriptLegacy, transcriptAnnouncement,
-  returnFocusRef, discussionId, activeSelection, toolDetails, loadTranscriptPayload,
+  returnFocusRef, discussionId, discussionName, activeSelection, toolDetails, loadTranscriptPayload,
   getTranscriptPayloadDownloadUrl, onApplyVoice, onStart, onMute, onEnd, onClose, onMinimize, onFloat,
   visualSurface, visualModes, visualError, floating, onOpenDiscussion }: Props) {
   const settings = useVoiceCallSettings(discussionId ?? null)
@@ -218,10 +220,18 @@ export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedA
     >
       {avatarUrl && <div className="nova-voice-stage__wash" aria-hidden="true"><img src={avatarUrl} alt="" /></div>}
       <header className="nova-voice-stage__header relative z-10 flex items-center justify-between gap-3">
-        <h2 className="flex items-center gap-2 text-sm font-semibold">
-          <i className="ph-bold ph-waveform text-muted-foreground" aria-hidden="true" /> Leaf Voice
-        </h2>
-        <div className="flex items-center gap-1">
+        <div className="flex min-w-0 items-center gap-2">
+          <i className="ph-bold ph-waveform shrink-0 text-muted-foreground" aria-hidden="true" />
+          <div className="min-w-0">
+            <h2 className="text-sm font-semibold">Leaf Voice</h2>
+            {discussionName && (
+              <p className="truncate text-xs text-muted-foreground" title={discussionName}>
+                Discussion · {discussionName}
+              </p>
+            )}
+          </div>
+        </div>
+        <div className="flex shrink-0 items-center gap-1">
           {discussionId && canConfigure && (
             <UiEnvironmentProvider document={ui.document} portalContainer={(immersive && settingsPortal) || ui.portalContainer}>
               <VoiceCallSettings key={discussionId} settings={settings} agentName={agentName} avatarUrl={avatarUrl}
