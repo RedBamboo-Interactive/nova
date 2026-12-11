@@ -12,6 +12,7 @@ import { VoiceCallControls, VoiceCallIdentity } from "./voice-call-controls"
 
 type Placement =
   | { kind: "bar" }
+  | { kind: "opening-float" }
   | { kind: "float" }
   | { kind: "panel"; pathname: string; returnOnMinimize: boolean }
 
@@ -34,10 +35,31 @@ export function VoiceCallService() {
   const inFloat = placement.kind === "float" && call.phase !== "paused"
   const microphoneReserved = call.phase === "ready" || hasVoiceTransport(call.phase)
 
-  const { open: openCall, stop } = call
+  const { open: openCall, getOpenOrigin, stop } = call
+  const getFloatOrigin = useCallback(() => support.supported ? getOpenOrigin() : null, [getOpenOrigin, support.supported])
   const open = useCallback((origin: VoiceCallOrigin) => {
-    if (openCall(origin)) setPlacement({ kind: "panel", pathname, returnOnMinimize: false })
-  }, [openCall, pathname])
+    if (!openCall(origin)) {
+      if (getVoiceCallSurface()?.inFloat) void runUiSurfaceAction("nova:floating-chat", "focus")
+      return
+    }
+    const fallback = () => {
+      if (getOpenOrigin() !== origin) return
+      if (window.location.pathname !== pathname) {
+        stop()
+        return
+      }
+      setPlacement({ kind: "panel", pathname, returnOnMinimize: false })
+    }
+    if (!support.supported) {
+      fallback()
+      return
+    }
+    setPlacement({ kind: "opening-float" })
+    // Request the window now, while Alt+V or the Voice menu still grants user activation.
+    void runUiSurfaceAction("nova:floating-chat", "open-call").then(result => {
+      if (!result.ok) fallback()
+    }, fallback)
+  }, [getOpenOrigin, openCall, pathname, stop, support.supported])
 
   const openConversation = useCallback(() => {
     if (!call.origin || call.phase === "paused" || call.phase === "closing") return
@@ -45,6 +67,16 @@ export function VoiceCallService() {
     setPlacement({ kind: "panel", pathname: target, returnOnMinimize: mobile && target !== pathname })
     if (target !== pathname) void navigate(target, { state: OPEN_CHAT_STATE })
   }, [call.origin, call.phase, mobile, navigate, pathname])
+
+  const reopen = useCallback(() => {
+    if (!canFloat) {
+      openConversation()
+      return
+    }
+    void runUiSurfaceAction("nova:floating-chat", "open-call").then(result => {
+      if (!result.ok) openConversation()
+    }, openConversation)
+  }, [canFloat, openConversation])
 
   const minimize = useCallback(() => {
     setPlacement(BAR)
@@ -60,11 +92,10 @@ export function VoiceCallService() {
   }, [toast])
 
   const showInFloat = useCallback((origin: VoiceCallOrigin) => {
-    const current = getVoiceCallSurface()
-    if (!current?.canFloat || current.call.origin !== origin) return false
+    if (getFloatOrigin() !== origin) return false
     setPlacement({ kind: "float" })
     return true
-  }, [])
+  }, [getFloatOrigin])
 
   const floatClosed = useCallback(() => {
     setPlacement(current => current.kind === "float" ? BAR : current)
@@ -85,7 +116,8 @@ export function VoiceCallService() {
 
   useLayoutEffect(() => {
     if (call.phase === "paused" || call.phase === "closed") setPlacement(BAR)
-  }, [call.phase])
+    if (placement.kind === "bar" && (call.phase === "ready" || call.phase === "error")) stop()
+  }, [call.phase, placement.kind, stop])
 
   useLayoutEffect(() => {
     if (lastUser.current === user?.id) return
@@ -95,7 +127,7 @@ export function VoiceCallService() {
 
   const surface: VoiceCallSurface = {
     call, showPanel, inFloat, canFloat, microphoneReserved,
-    open, openConversation, minimize, popOut, showInFloat, floatClosed, mountPanel,
+    open, openConversation, minimize, popOut, getFloatOrigin, showInFloat, floatClosed, mountPanel,
   }
   useLayoutEffect(() => { publishVoiceCallSurface(surface) })
   useLayoutEffect(() => () => { publishVoiceCallSurface(null) }, [])
@@ -105,11 +137,13 @@ export function VoiceCallService() {
 
   // The shell's flex column gives mobile the bottom row without covering another app's composer.
   const host = mobile ? document.querySelector<HTMLElement>('[data-slot="app-shell"]') : null
-  const bar = <VoiceCallBar surface={surface} inShell={!!host} />
+  const bar = <VoiceCallBar surface={surface} inShell={!!host} onOpen={reopen} />
   return host ? createPortal(bar, host) : bar
 }
 
-function VoiceCallBar({ surface, inShell }: { surface: VoiceCallSurface; inShell: boolean }) {
+function VoiceCallBar({ surface, inShell, onOpen }: {
+  surface: VoiceCallSurface; inShell: boolean; onOpen: () => void
+}) {
   const { call } = surface
   const paused = call.phase === "paused"
 
@@ -118,17 +152,13 @@ function VoiceCallBar({ surface, inShell }: { surface: VoiceCallSurface; inShell
       <aside className="nova-voice-call-bar" data-slot="leaf-voice-call-bar" data-state={call.phase} aria-label="Leaf Voice controls">
         {paused ? <VoiceCallIdentity call={call} /> : (
           <Button type="button" variant="ghost" className="nova-voice-call-bar__open"
-            aria-label="Open voice conversation" onClick={surface.openConversation}>
+            aria-label="Open voice conversation" onClick={onOpen}>
             <VoiceCallIdentity call={call} />
             <i className="ph-bold ph-caret-up" aria-hidden="true" />
           </Button>
         )}
         {paused && (
           <Button type="button" size="sm" onClick={call.resume}>Resume call</Button>
-        )}
-        {!paused && surface.canFloat && (
-          <Button type="button" size="icon" variant="ghost" onClick={surface.popOut}
-            aria-label="Pop out call" title="Pop out call"><i className="ph-bold ph-picture-in-picture" aria-hidden="true" /></Button>
         )}
         <VoiceCallControls call={call} onEnd={call.stop} compact />
       </aside>

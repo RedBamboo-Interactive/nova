@@ -58,24 +58,3 @@ export function VoiceCallControls({ call, onEnd, compact, children }: {
     </>
   )
 }
-
-export function FloatingVoiceCall({ call, onReturn, onEnd }: { call: Call; onReturn: () => void; onEnd: () => void }) {
-  const caption = call.captions.speaker === "user" ? call.captions.user : call.captions.assistant
-  return (
-    <section className="nova-float-voice" data-slot="floating-voice-call" aria-label="Leaf Voice in Float">
-      <VoiceCallIdentity call={call} discussion />
-      <div className="nova-float-voice__caption">
-        <h2><i className="ph-bold ph-closed-captioning" aria-hidden="true" /> Live captions</h2>
-        <p aria-live="polite">{caption || "Waiting for speech…"}</p>
-      </div>
-      {call.error && <p className="text-xs text-destructive" role="alert">{call.error}</p>}
-      <div className="nova-float-voice__actions">
-        <VoiceCallControls call={call} onEnd={onEnd}>
-          <Button type="button" variant="outline" size="sm" className="min-w-0 flex-1" onClick={onReturn}>
-            <i className="ph-bold ph-chat-circle" aria-hidden="true" /> Conversation
-          </Button>
-        </VoiceCallControls>
-      </div>
-    </section>
-  )
-}

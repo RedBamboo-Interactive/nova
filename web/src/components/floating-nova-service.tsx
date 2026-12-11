@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { useNavigate } from "react-router-dom"
-import { dispatchGlobalPushToTalk, usePushToTalkSettings } from "@redbamboo/chat"
+import { dispatchGlobalPushToTalk, fetchTranscriptPayload, usePushToTalkSettings, type TranscriptPayloadLoader, type TranscriptPayloadRef } from "@redbamboo/chat"
 import { ContextMenuHost, Toaster, UiEnvironmentProvider } from "@redbamboo/ui"
 import {
   notifyUiSurfaceChanged,
@@ -36,12 +36,15 @@ import {
 } from "../lib/floating-context"
 import { createFloatingNovaRoots, mirrorNovaCssTheme } from "../lib/floating-css-scope"
 import { getVoiceCallSurface, useVoiceCallSurface } from "../lib/voice-call-surface"
-import { FloatingVoiceCall } from "./voice-call-controls"
+import { VoiceSessionPanel, voiceSessionPanelProps } from "./voice-session-panel"
+import { useDiscussionToolFields } from "../hooks/use-discussion-tool-fields"
+import { OPEN_CHAT_STATE } from "../lib/new-discussion-draft"
 
 export const FLOATING_NOVA_SURFACE_ID = "nova:floating-chat"
 export const FLOATING_NOVA_COMMAND_ID = "nova:float-chat"
 export { FLOATING_NOVA_SHORTCUT }
 
+const VOICE_FLOAT_WIDTH = 368
 const SELECTED_DISCUSSION_KEY = "nova-floating:selected-discussion"
 const TRIGGER_SELECTOR = '[data-ui-surface="nova:floating-chat"][data-ui-action="open"]'
 
@@ -132,6 +135,7 @@ function FloatingNovaContent({
 export function FloatingNovaService() {
   const navigate = useNavigate()
   const voiceSurface = useVoiceCallSurface()
+  const windowOpenedForVoice = useRef(false)
   const microphoneReserved = voiceSurface?.microphoneReserved ?? false
   const support = useMemo(getFloatingNovaSupport, [])
   const { key: pushToTalkKey } = usePushToTalkSettings()
@@ -297,7 +301,8 @@ export function FloatingNovaService() {
     }
 
     const controller = (window as Window & FloatingNovaWindow).documentPictureInPicture!
-    const requestedBounds = forCall ? { width: 356, height: 268 } : readFloatingWindowBounds(localStorage)
+    const requestedBounds = forCall ? { width: VOICE_FLOAT_WIDTH, height: Math.round(VOICE_FLOAT_WIDTH * 16 / 9) }
+      : readFloatingWindowBounds(localStorage)
     stateRef.current = "opening"
     setSurfaceState("opening")
     notifyUiSurfaceChanged(FLOATING_NOVA_SURFACE_ID)
@@ -340,6 +345,7 @@ export function FloatingNovaService() {
       if (openingSelection && openingSelection !== selectedRef.current)
         updateSelectedDiscussion(openingSelection)
 
+      windowOpenedForVoice.current = forCall
       windowRef.current = openedWindow
       stateRef.current = "open"
       setPipWindow(openedWindow)
@@ -402,8 +408,8 @@ export function FloatingNovaService() {
         if (action === "open") return openSurface(discussionId)
         if (action === "open-call") {
           const voice = getVoiceCallSurface()
-          const origin = voice?.call.origin
-          if (!voice?.canFloat || !origin)
+          const origin = voice?.getFloatOrigin()
+          if (!voice || !origin)
             return { ok: false, state: stateRef.current, error: { code: "voice_call_required", message: "Start a voice call first." } }
           const alreadyOpen = !!windowRef.current && !windowRef.current.closed
           return openSurface(origin.discussionId, true).then(result => {
@@ -495,7 +501,7 @@ export function FloatingNovaService() {
 
   const showCall = voiceSurface?.inFloat && !!voiceSurface.call.origin
   useEffect(() => {
-    if (showCall && voiceSurface?.call.phase === "closing") closeSurface()
+    if (showCall && voiceSurface?.call.phase === "closing" && windowOpenedForVoice.current) closeSurface()
   }, [closeSurface, showCall, voiceSurface?.call.phase])
 
   if (!pipWindow || !portalRoot || !overlayRoot) return null
@@ -508,12 +514,12 @@ export function FloatingNovaService() {
       <Toaster />
       {showCall && voiceSurface ? (
         <FloatingVoiceCall call={voiceSurface.call}
-          onReturn={() => {
+          onOpenDiscussion={() => {
+            const discussionId = voiceSurface.call.origin?.discussionId
+            if (!discussionId) return
             window.focus()
-            voiceSurface.openConversation()
-            closeSurface()
-          }}
-          onEnd={voiceSurface.call.stop} />
+            void navigate("/apps/nova/chat/" + encodeURIComponent(discussionId), { state: OPEN_CHAT_STATE })
+          }} />
       ) : (
         <NovaRuntimeProvider>
           <FloatingNovaContent
@@ -527,5 +533,32 @@ export function FloatingNovaService() {
       )}
     </UiEnvironmentProvider>,
     portalRoot,
+  )
+}
+
+function FloatingVoiceCall({ call, onOpenDiscussion }: {
+  call: NonNullable<ReturnType<typeof useVoiceCallSurface>>["call"]
+  onOpenDiscussion: () => void
+}) {
+  const returnFocusRef = useRef<HTMLButtonElement>(null)
+  const discussionId = call.origin?.discussionId ?? null
+  const epoch = call.transcript.rows.findLast(row =>
+    row.role === "activity" && row.activity?.records.some(record => !!record.epoch))
+  const toolEpoch = epoch?.role === "activity" ? epoch.activity?.records.find(record => !!record.epoch)?.epoch : null
+  const toolDetails = useDiscussionToolFields(discussionId, call.origin?.aiSessionId ?? null, toolEpoch ?? undefined)
+  const payloadUrl = discussionId ? "/api/apps/nova/discussions/" + encodeURIComponent(discussionId) + "/messages/" : null
+  const loadTranscriptPayload = useCallback<TranscriptPayloadLoader>((ref, range, signal) => {
+    if (!payloadUrl) return Promise.reject(new Error("This call has no discussion"))
+    return fetchTranscriptPayload(payloadUrl + ref.recordId + "/output", ref, range, signal)
+  }, [payloadUrl])
+  const getTranscriptPayloadDownloadUrl = useCallback((ref: TranscriptPayloadRef) =>
+    payloadUrl ? payloadUrl + ref.recordId + "/output?download=true" : "#", [payloadUrl])
+
+  return (
+    <section className="nova-float-voice" data-slot="floating-voice-call" aria-label="Leaf Voice in Float">
+      <VoiceSessionPanel {...voiceSessionPanelProps(call)} floating returnFocusRef={returnFocusRef}
+        onOpenDiscussion={onOpenDiscussion} toolDetails={toolDetails}
+        loadTranscriptPayload={loadTranscriptPayload} getTranscriptPayloadDownloadUrl={getTranscriptPayloadDownloadUrl} />
+    </section>
   )
 }

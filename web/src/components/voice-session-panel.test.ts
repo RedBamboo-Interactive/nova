@@ -12,10 +12,10 @@ const callServiceSource = readFileSync(new URL("./voice-call-service.tsx", impor
 
 test("voice mode has a docked pane and an immersive modal with the active Agent portrait", () => {
   assert.match(panelSource, /fixed inset-0/)
-  assert.match(panelSource, /role=\{docked \? "complementary" : "dialog"\}/)
-  assert.match(panelSource, /aria-modal=\{docked \? undefined : true\}/)
+  assert.match(panelSource, /role=\{immersive \? "dialog" : "complementary"\}/)
+  assert.match(panelSource, /aria-modal=\{immersive \|\| undefined\}/)
   assert.match(chatViewSource, /data-slot="nova-discussion-pane"[\s\S]*\{voicePane\}/)
-  assert.match(panelSource, /data-presentation=\{docked \? "pane" : "focus"\}/)
+  assert.match(panelSource, /data-presentation=\{floating \? "float" : docked \? "pane" : "focus"\}/)
   assert.doesNotMatch(panelSource, /fullscreen|Show full screen/i)
   assert.match(panelSource, /aria-label="Minimize call"/)
   assert.match(panelSource, /nova-voice-stage__portrait/)
@@ -59,7 +59,7 @@ test("the call transcript uses Leaf chat without feed-through from canonical dis
   assert.match(panelSource, /persistQueue=\{false\}/)
   assert.match(panelSource, /hideComposer/)
   assert.doesNotMatch(panelSource, /fetch\(|useChatStream|WebSocket/)
-  assert.match(chatViewSource, /<VoiceSessionPanel[\s\S]*transcriptRows=\{voiceSession.transcript.rows\}/)
+  assert.match(chatViewSource, /<VoiceSessionPanel\s+\{\.\.\.voiceSessionPanelProps\(voiceSession\)\}/)
   assert.match(panelSource, /projectVoiceMessages\(transcriptRows, rebuildBlocks\)/)
   assert.match(panelSource, /renderEventDetails=\{renderVoiceEventDetails\}/)
   assert.match(panelSource, /aria-live="polite"/)

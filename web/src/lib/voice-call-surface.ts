@@ -11,6 +11,7 @@ export interface VoiceCallSurface {
   openConversation: () => void
   minimize: () => void
   popOut: () => void
+  getFloatOrigin: () => VoiceCallOrigin | null
   showInFloat: (origin: VoiceCallOrigin) => boolean
   floatClosed: () => void
   mountPanel: () => () => void

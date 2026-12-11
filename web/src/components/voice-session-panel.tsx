@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type RefObject } from "react"
 import { ChatPanel, MarkdownRenderer, rebuildBlocks, type RenderEventDetails, type ToolDetailProps, type TranscriptPayloadLoader, type TranscriptPayloadRef } from "@redbamboo/chat"
 import { Button, DialogHeader, DialogTitle, UiEnvironmentProvider, useUiEnvironment } from "@redbamboo/ui"
-import type { VoiceSessionPhase } from "../hooks/use-voice-session"
+import type { useVoiceSession, VoiceSessionPhase } from "../hooks/use-voice-session"
 import {
   resolveVoiceSessionVisualState,
   voiceSessionStatusLabel,
@@ -43,6 +43,36 @@ interface Props {
   onEnd: () => void
   onMinimize?: () => void
   onFloat?: () => void
+  floating?: boolean
+  onOpenDiscussion?: () => void
+}
+
+export function voiceSessionPanelProps(call: ReturnType<typeof useVoiceSession>) {
+  return {
+    agentName: call.origin?.agentName ?? "Nova",
+    avatarUrl: call.origin?.avatarUrl,
+    discussionId: call.origin?.discussionId,
+    discussionName: call.origin?.discussionName,
+    phase: call.phase,
+    muted: call.muted,
+    startedAt: call.startedAt,
+    delegating: call.delegating,
+    error: call.error,
+    userCaption: call.captions.user,
+    assistantCaption: call.captions.assistant,
+    captionSpeaker: call.captions.speaker,
+    transcriptRows: call.transcript.rows,
+    transcriptLegacy: call.transcript.legacy,
+    transcriptAnnouncement: call.transcript.announcement,
+    activeSelection: call.activeSelection,
+    visualSurface: call.visualSurface,
+    visualModes: call.visualModes,
+    visualError: call.visualError,
+    onApplyVoice: call.applyVoice,
+    onStart: (selection?: VoiceCallSelection, avatarMode?: VoiceVisualMode) => void call.start(selection, false, avatarMode),
+    onMute: call.toggleMute,
+    onEnd: call.stop,
+  }
 }
 
 function formatElapsed(startedAt: number | null, now: number) {
@@ -101,12 +131,14 @@ export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedA
   delegating, userCaption, assistantCaption, captionSpeaker, transcriptRows, transcriptLegacy, transcriptAnnouncement,
   returnFocusRef, discussionId, discussionName, activeSelection, toolDetails, loadTranscriptPayload,
   getTranscriptPayloadDownloadUrl, onApplyVoice, onStart, onMute, onEnd, onMinimize, onFloat,
-  visualSurface, visualModes, visualError }: Props) {
+  visualSurface, visualModes, visualError, floating, onOpenDiscussion }: Props) {
   const settings = useVoiceCallSettings(discussionId ?? null)
   const [now, setNow] = useState(Date.now())
   const ui = useUiEnvironment()
   const [settingsPortal, setSettingsPortal] = useState<HTMLDivElement | null>(null)
-  const docked = useVoicePaneViewport()
+  const wide = useVoicePaneViewport()
+  const docked = wide && !floating
+  const immersive = !docked && !floating
   const panelRef = useRef<HTMLDivElement>(null)
   const endRef = useRef<HTMLButtonElement>(null)
   const assistantActive = useRecentActivity(assistantCaption)
@@ -119,7 +151,7 @@ export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedA
   }, [startedAt])
 
   useEffect(() => {
-    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    const previousFocus = panelRef.current?.ownerDocument.activeElement as HTMLElement | null
     const focusTarget = endRef.current?.disabled ? panelRef.current : endRef.current
     focusTarget?.focus({ preventScroll: true })
     return () => {
@@ -151,12 +183,12 @@ export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedA
       onEnd()
       return
     }
-    if (docked || event.key !== "Tab") return
+    if (!immersive || event.key !== "Tab") return
     const controls = Array.from(panelRef.current?.querySelectorAll<HTMLElement>(
       'a[href], summary, button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
     ) ?? []).filter(control => control.getAttribute("aria-hidden") !== "true" && control.getClientRects().length > 0)
     if (controls.length === 0) return
-    const currentIndex = controls.indexOf(document.activeElement as HTMLButtonElement)
+    const currentIndex = controls.indexOf(panelRef.current?.ownerDocument.activeElement as HTMLElement)
     const nextIndex = event.shiftKey
       ? (currentIndex <= 0 ? controls.length - 1 : currentIndex - 1)
       : (currentIndex < 0 || currentIndex === controls.length - 1 ? 0 : currentIndex + 1)
@@ -170,16 +202,16 @@ export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedA
       tabIndex={-1}
       className={[
         "nova-voice-mode nova-voice-stage isolate flex min-h-0 flex-col overflow-hidden text-foreground",
-        docked ? "relative shrink-0" : "fixed inset-0 z-[80]",
+        floating ? "relative size-full" : docked ? "relative shrink-0" : "fixed inset-0 z-[80]",
       ].join(" ")}
       data-slot="voice-session-panel"
       data-state={phase}
       data-visual-state={visualState}
       data-pre-call={preCall}
       data-compact={compact}
-      data-presentation={docked ? "pane" : "focus"}
-      role={docked ? "complementary" : "dialog"}
-      aria-modal={docked ? undefined : true}
+      data-presentation={floating ? "float" : docked ? "pane" : "focus"}
+      role={immersive ? "dialog" : "complementary"}
+      aria-modal={immersive || undefined}
       aria-label={`Voice conversation with ${agentName}`}
       onKeyDown={handleKeyDown}
     >
@@ -190,11 +222,17 @@ export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedA
         </h2>
         <div className="flex items-center gap-1">
           {discussionId && canConfigure && (
-            <UiEnvironmentProvider document={ui.document} portalContainer={(!docked && settingsPortal) || ui.portalContainer}>
+            <UiEnvironmentProvider document={ui.document} portalContainer={(immersive && settingsPortal) || ui.portalContainer}>
               <VoiceCallSettings key={discussionId} settings={settings} agentName={agentName} avatarUrl={avatarUrl}
                 discussionName={discussionName} ready={canStart} disabled={connecting} active={activeSelection} onApply={onApplyVoice}
                 visualModes={visualModes} />
             </UiEnvironmentProvider>
+          )}
+          {onOpenDiscussion && (
+            <Button type="button" variant="ghost" size="icon-sm" onClick={onOpenDiscussion}
+              aria-label="Open call discussion" title="Open call discussion">
+              <i className="ph-bold ph-chat-circle text-base" aria-hidden="true" />
+            </Button>
           )}
           {onFloat && (
             <Button type="button" variant="ghost" size="icon-sm" onClick={onFloat}

@@ -16,6 +16,7 @@ export type VoiceSessionPhase = "idle" | "ready" | "starting" | "connected" | "d
 
 export interface VoiceCallOrigin {
   discussionId: string
+  aiSessionId?: string | null
   discussionName: string
   agentName: string
   avatarUrl?: string | null
@@ -146,6 +147,12 @@ export function useVoiceSession() {
     setPhase("ready")
     return true
   }, [setPhase])
+
+  // The Float request runs in the initiating gesture, before React publishes the new call state.
+  const getOpenOrigin = useCallback(() => {
+    const phase = phaseRef.current
+    return phase === "closing" || phase === "closed" || phase === "paused" ? null : originRef.current
+  }, [])
 
   const disconnect = useCallback((pause: boolean) => {
     const current = phaseRef.current
@@ -508,6 +515,6 @@ export function useVoiceSession() {
   }, [releaseMedia])
 
   return { origin, phase, sessionId, muted, startedAt, delegating, error, transcript,
-    captions: transcript.captions, activeSelection, open, start, stop, resume, toggleMute, applyVoice,
+    captions: transcript.captions, activeSelection, open, getOpenOrigin, start, stop, resume, toggleMute, applyVoice,
     visualSurface, visualModes, visualError }
 }

@@ -83,7 +83,7 @@ import { describeAgentNote, type NoteOriginDiscussion } from "../lib/agent-note-
 import { HELD_EVENT_LABEL } from "../lib/held-events"
 import { formatOwningApp } from "../lib/discussion-owner"
 import { useVoiceCallSurface } from "../lib/voice-call-surface"
-import { VoiceSessionPanel } from "../components/voice-session-panel"
+import { VoiceSessionPanel, voiceSessionPanelProps } from "../components/voice-session-panel"
 import { useCardHost } from "../hooks/use-card-host"
 
 const nodeSettingsClient = createSessionNodeSettingsClient(api)
@@ -1183,6 +1183,7 @@ export function ChatView({
     setMobileTab(1)
     voiceSurface?.open({
       discussionId: activeDiscussion.id,
+      aiSessionId: activeDiscussion.sessionId,
       discussionName: activeDisplayTitle || "Discussion",
       agentName: activeAgent?.name ?? "Nova",
       avatarUrl: avatarSrc,
@@ -2122,35 +2123,13 @@ export function ChatView({
 
   const voicePane = showVoicePanel && voiceSurface && voiceSession && voiceOrigin && (
     <VoiceSessionPanel
-      agentName={voiceOrigin.agentName}
-      avatarUrl={voiceOrigin.avatarUrl}
-      phase={voiceSession.phase}
-      muted={voiceSession.muted}
-      startedAt={voiceSession.startedAt}
-      delegating={voiceSession.delegating}
-      error={voiceSession.error}
-      userCaption={voiceSession.captions.user}
-      assistantCaption={voiceSession.captions.assistant}
-      captionSpeaker={voiceSession.captions.speaker}
-      transcriptRows={voiceSession.transcript.rows}
+      {...voiceSessionPanelProps(voiceSession)}
       toolDetails={toolDetails}
       loadTranscriptPayload={loadTranscriptPayload}
       getTranscriptPayloadDownloadUrl={getTranscriptPayloadDownloadUrl}
-      transcriptLegacy={voiceSession.transcript.legacy}
-      transcriptAnnouncement={voiceSession.transcript.announcement}
       returnFocusRef={voiceSessionTriggerRef}
-      discussionId={voiceOrigin.discussionId}
-      discussionName={voiceOrigin.discussionName}
-      activeSelection={voiceSession.activeSelection}
-      visualSurface={voiceSession.visualSurface}
-      visualModes={voiceSession.visualModes}
-      visualError={voiceSession.visualError}
       onMinimize={voiceSession.phase === "ready" || voiceSession.phase === "closing" ? undefined : voiceSurface.minimize}
       onFloat={voiceSurface.canFloat ? voiceSurface.popOut : undefined}
-      onApplyVoice={voiceSession.applyVoice}
-      onStart={(selection, avatarMode) => void voiceSession.start(selection, false, avatarMode)}
-      onMute={voiceSession.toggleMute}
-      onEnd={voiceSession.stop}
     />
   )
   const chatArea = activeDiscussion && !discussionSelectionPending ? (

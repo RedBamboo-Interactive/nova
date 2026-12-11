@@ -27,17 +27,20 @@ replay audio. Live captions use the same WebRTC events in every surface.
 
 ## Desktop
 
-Nova opens its docked portrait and transcript pane. On a narrow screen the
-call already fills the view. Both layouts use Nova chat inside the call surface. The portrait fills the panel
-until the call connects, then slides up to reveal the transcript. The left status
-and right Call/Cancel control hold their positions while connecting. The compact
-portrait contributes a softly blurred wash behind the transcript. The **Pop out call**
-button asks the existing Float service for a compact Document Picture-in-Picture
-window in the trusted click. Float shows the Agent, discussion, captions, Mute,
-End and **Conversation**. Closing the window puts the controls back in the shell.
-Conversation returns to the originating Nova discussion. A desktop without
-Document PiP uses the shell bar. Regular Float chat remains available through
-the established command and keeps its own placement and discussion selection.
+On a desktop with Float support, **Alt+V** and the discussion's **Voice**
+action open the call panel directly in the always-on-top Float window.
+**Call** starts the session from that panel. Float uses the same settings,
+portrait, transcript, activity details and call controls as the in-app panel.
+A supported call remains in Float as the user navigates RedLeaf. **Open call
+discussion** opens the original chat with the call still in Float. Closing
+an active call's window puts its controls in the shell bar. Reopening from
+the bar returns the same call to Float when available.
+
+When the browser lacks Document Picture-in-Picture or denies opening the
+window, Nova uses its docked panel. On a narrow screen the in-app panel fills
+the view. The portrait fills the panel through connection, then slides up
+to reveal the shared Nova chat transcript. Regular Float chat keeps its own
+shortcut, placement and discussion selection.
 
 Switching tabs or desktop apps does not end a healthy call while its owning
 RedLeaf document is alive. Closing, reloading or discarding that document ends
