@@ -80,8 +80,10 @@ call keeps already displayed rows and follows only activity from the new leg.
 
 ## Lifecycle and recovery
 
-- An explicit end, page exit, logout or shell service disposal releases media.
-  End in the portrait pane allows the existing short visual exit.
+- **End call** releases the active transport and keeps the transcript, activity
+  and written replies in the same view. **Close voice mode** dismisses the view.
+  A new Call from the retained view uses a fresh transport in the original
+  discussion. Page exit, logout and service disposal release media.
 - An interrupted pending admission cannot attach its peer or revive a call.
   If its response arrives late, Nova closes that exact admitted ID. A subsequent
   admission waits for any previous local close or admission cleanup. Server

@@ -7,12 +7,12 @@ import { api, ApiError } from "../lib/api"
 import { getSettings } from "../lib/settings-store"
 import { acquireVoiceInput, applyVoiceOutputDevice } from "../lib/voice-audio-devices"
 import { shouldCloseVoiceWhenHidden } from "../lib/voice-session-lifecycle"
-import { applyVoiceActivity, openVoiceTranscript, recordVoiceEvent, type VoiceDelegationActivity } from "./voice-session-events"
+import { applyVoiceActivity, endVoiceTranscript, openVoiceTranscript, recordVoiceEvent, type VoiceDelegationActivity } from "./voice-session-events"
 import { useScreenWakeLock } from "./use-screen-wake-lock"
 import type { VoiceCallSelection } from "../lib/voice-call-options"
 import { isRemoteVoiceOrigin, voiceRelayConfig, waitForIceGathering, type VoiceRelayPreflight } from "../lib/voice-relay"
 
-export type VoiceSessionPhase = "idle" | "ready" | "starting" | "connected" | "degraded" | "paused" | "closing" | "closed" | "error"
+export type VoiceSessionPhase = "idle" | "ready" | "starting" | "connected" | "degraded" | "paused" | "ended" | "closing" | "closed" | "error"
 
 export interface VoiceCallOrigin {
   discussionId: string
@@ -154,11 +154,13 @@ export function useVoiceSession() {
     return phase === "closing" || phase === "closed" || phase === "paused" ? null : originRef.current
   }, [])
 
-  const disconnect = useCallback((pause: boolean) => {
+  const disconnect = useCallback((mode: "pause" | "end" | "close") => {
     const current = phaseRef.current
-    if (current === "idle" || current === "closed" || current === "closing" || (pause && current === "paused")) return
-    const resumable = pause && (current === "starting" || current === "connected" || current === "degraded")
-    startAttemptRef.current++
+    if (current === "idle" || current === "closed" || current === "closing") return
+    if (mode === "pause" && (current === "paused" || current === "ended")) return
+    if (mode === "end" && current === "ended") return
+    const resumable = mode === "pause" && (current === "starting" || current === "connected" || current === "degraded")
+    const transport = ++startAttemptRef.current
     startingRef.current = null
     gatheringRef.current?.abort()
     releaseMedia()
@@ -166,25 +168,36 @@ export function useVoiceSession() {
     const currentSession = sessionRef.current
     sessionRef.current = null
     if (currentDiscussion && currentSession) closeRef.current = closeVoiceSession(currentDiscussion, currentSession)
-    if (resumable) {
+    if (resumable || mode === "end") {
       setSessionId(null)
       setStartedAt(null)
       setDelegating(false)
       setError(null)
-      setPhase("paused")
+      if (mode === "end") {
+        mutedRef.current = false
+        setMuted(false)
+        setActiveSelection(null)
+        setVisualError(null)
+        setTranscript(previous => endVoiceTranscript(previous, transport))
+        setPhase("ended")
+      } else {
+        setPhase("paused")
+      }
     } else {
       setPhase("closing")
       finishCloseAfterTransition()
     }
   }, [finishCloseAfterTransition, releaseMedia, setPhase])
 
-  const stop = useCallback(() => disconnect(false), [disconnect])
+  const end = useCallback(() => disconnect("end"), [disconnect])
+  const stop = useCallback(() => disconnect("close"), [disconnect])
 
   const start = useCallback(async (selection?: VoiceCallSelection, reconnect = false, avatarMode: VoiceVisualMode = "portrait") => {
     const discussionId = originRef.current?.discussionId
     const current = phaseRef.current
     const resuming = current === "paused"
-    const canStart = reconnect ? current === "connected" || current === "degraded" : current === "ready" || current === "error" || resuming
+    const preserveTranscript = reconnect || resuming || current === "ended"
+    const canStart = reconnect ? current === "connected" || current === "degraded" : current === "ready" || current === "error" || resuming || current === "ended"
     if (!discussionId || !canStart || startingRef.current !== null || document.visibilityState === "hidden") return
     if (!reconnect) selectionRef.current = selection
     if (closeTimerRef.current !== null) {
@@ -287,7 +300,7 @@ export function useVoiceSession() {
       pendingStream = null
       peerRef.current = pc
       pendingPeer = null
-      setTranscript(previous => openVoiceTranscript(attempt, reconnect || resuming ? previous : undefined))
+      setTranscript(previous => openVoiceTranscript(attempt, preserveTranscript ? previous : undefined))
 
       const audio = new Audio()
       audio.autoplay = true
@@ -493,7 +506,7 @@ export function useVoiceSession() {
   }, [])
   useEffect(() => {
     const closeWhenBackgrounded = () => {
-      if (shouldCloseVoiceWhenHidden(document.visibilityState)) disconnect(true)
+      if (shouldCloseVoiceWhenHidden(document.visibilityState)) disconnect("pause")
     }
     const closeWhenPageLeaves = () => stop()
     document.addEventListener("visibilitychange", closeWhenBackgrounded)
@@ -515,6 +528,6 @@ export function useVoiceSession() {
   }, [releaseMedia])
 
   return { origin, phase, sessionId, muted, startedAt, delegating, error, transcript,
-    captions: transcript.captions, activeSelection, open, getOpenOrigin, start, stop, resume, toggleMute, applyVoice,
+    captions: transcript.captions, activeSelection, open, getOpenOrigin, start, end, stop, resume, toggleMute, applyVoice,
     visualSurface, visualModes, visualError }
 }

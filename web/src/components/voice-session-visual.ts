@@ -9,6 +9,7 @@ export type VoiceSessionVisualState =
   | "muted"
   | "interrupted"
   | "error"
+  | "ended"
   | "ending"
 
 interface VoiceSessionVisualInput {
@@ -27,6 +28,7 @@ export function resolveVoiceSessionVisualState({
   userActive,
 }: VoiceSessionVisualInput): VoiceSessionVisualState {
   if (phase === "ready" || phase === "idle") return "ready"
+  if (phase === "ended") return "ended"
   if (phase === "closing" || phase === "closed") return "ending"
   if (phase === "error") return "error"
   if (phase === "degraded" || phase === "paused") return "interrupted"
@@ -48,6 +50,7 @@ export function voiceSessionStatusLabel(state: VoiceSessionVisualState): string 
     case "muted": return "Microphone muted"
     case "interrupted": return "Connection interrupted"
     case "error": return "Could not connect"
+    case "ended": return "Call ended"
     case "ending": return "Ending"
   }
 }

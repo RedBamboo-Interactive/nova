@@ -10,6 +10,7 @@ function callStatus(call: Call) {
     case "starting": return "Connecting"
     case "degraded": return "Connection interrupted"
     case "error": return "Could not connect"
+    case "ended": return "Call ended"
     case "closing": return "Ending"
     default: return call.muted ? "Muted" : "On call"
   }

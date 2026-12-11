@@ -41,6 +41,7 @@ interface Props {
   onStart: (selection?: VoiceCallSelection, avatarMode?: VoiceVisualMode) => void
   onMute: () => void
   onEnd: () => void
+  onClose: () => void
   onMinimize?: () => void
   onFloat?: () => void
   floating?: boolean
@@ -71,7 +72,8 @@ export function voiceSessionPanelProps(call: ReturnType<typeof useVoiceSession>)
     onApplyVoice: call.applyVoice,
     onStart: (selection?: VoiceCallSelection, avatarMode?: VoiceVisualMode) => void call.start(selection, false, avatarMode),
     onMute: call.toggleMute,
-    onEnd: call.stop,
+    onEnd: call.end,
+    onClose: call.stop,
   }
 }
 
@@ -130,7 +132,7 @@ function useRecentActivity(value: string) {
 export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedAt, error,
   delegating, userCaption, assistantCaption, captionSpeaker, transcriptRows, transcriptLegacy, transcriptAnnouncement,
   returnFocusRef, discussionId, discussionName, activeSelection, toolDetails, loadTranscriptPayload,
-  getTranscriptPayloadDownloadUrl, onApplyVoice, onStart, onMute, onEnd, onMinimize, onFloat,
+  getTranscriptPayloadDownloadUrl, onApplyVoice, onStart, onMute, onEnd, onClose, onMinimize, onFloat,
   visualSurface, visualModes, visualError, floating, onOpenDiscussion }: Props) {
   const settings = useVoiceCallSettings(discussionId ?? null)
   const [now, setNow] = useState(Date.now())
@@ -161,10 +163,11 @@ export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedA
   }, [returnFocusRef])
 
   const connected = phase === "connected"
-  const canStart = phase === "ready" || phase === "error"
+  const ended = phase === "ended"
+  const canStart = phase === "ready" || phase === "error" || ended
   const connecting = phase === "starting"
   const preCall = canStart || connecting
-  const compact = !preCall && (connected || phase === "degraded" || startedAt !== null)
+  const compact = ended || (!preCall && (connected || phase === "degraded" || startedAt !== null))
   const canConfigure = preCall || connected || phase === "degraded"
   const callAction = canStart ? "Start voice call" : connecting ? "Cancel call" : "End voice session"
   const visualState = resolveVoiceSessionVisualState({ phase, muted, delegating, assistantActive, userActive })
@@ -180,7 +183,7 @@ export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedA
     if (!panelRef.current?.contains(target) || settingsPortal?.contains(target)) return
     if (event.key === "Escape") {
       event.preventDefault()
-      onEnd()
+      onClose()
       return
     }
     if (!immersive || event.key !== "Tab") return
@@ -248,7 +251,7 @@ export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedA
             </Button>
           )}
           {preCall && (
-            <Button type="button" variant="ghost" size="icon-sm" onClick={onEnd}
+            <Button type="button" variant="ghost" size="icon-sm" onClick={onClose}
               aria-label="Close voice mode" title="Close voice mode">
               <i className="ph-bold ph-x text-base" aria-hidden="true" />
             </Button>
@@ -274,7 +277,7 @@ export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedA
               </div>
             </div>
             <div className="nova-voice-stage__controls">
-              {compact && (
+              {compact && !ended && (
                 <Button type="button" variant="outline" size="icon-lg" onClick={onMute} disabled={!connected}
                   className="nova-voice-mode__control nova-voice-mode__control--mute rounded-full"
                   data-active={muted || undefined} aria-pressed={muted} aria-label={muted ? "Unmute microphone" : "Mute microphone"}
@@ -287,7 +290,7 @@ export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedA
                 type="button"
                 variant={canStart ? "default" : connecting ? "outline" : "destructive"}
                 size={preCall ? "sm" : "icon-lg"}
-                onClick={canStart ? () => onStart(settings.selection, settings.avatarMode) : onEnd}
+                onClick={canStart ? () => onStart(settings.selection, settings.avatarMode) : connecting ? onClose : onEnd}
                 disabled={canStart && !!discussionId && !settings.canCall}
                 className={`nova-voice-mode__control nova-voice-mode__control--${canStart ? "call" : connecting ? "cancel" : "end"} rounded-full`}
                 aria-label={callAction}
@@ -300,7 +303,7 @@ export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedA
           </div>
         </section>
 
-        {(!canStart || displayMessages.length > 0) && (
+        {(ended || !canStart || displayMessages.length > 0) && (
           <section className="nova-voice-stage__transcript" aria-label="Live transcript" data-slot="voice-session-transcript">
             {displayMessages.length > 0 ? (
               <div className="nova-voice-stage__history" tabIndex={0} aria-label="Spoken messages">
@@ -320,7 +323,7 @@ export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedA
                 />
               </div>
             ) : !(transcriptLegacy && assistiveCaption) && (
-              <p className="nova-voice-stage__empty">Waiting for speech…</p>
+              <p className="nova-voice-stage__empty">{ended ? "No transcript for this call" : "Waiting for speech…"}</p>
             )}
             {transcriptLegacy && assistiveCaption && (
               <p className="nova-voice-stage__caption" aria-live="polite">{assistiveCaption}</p>

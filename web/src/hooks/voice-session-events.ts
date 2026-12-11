@@ -70,6 +70,11 @@ export function openVoiceTranscript(transport = 0, previous?: VoiceTranscriptSta
   }
 }
 
+export function endVoiceTranscript(state: VoiceTranscriptState, transport: number): VoiceTranscriptState {
+  const retained = openVoiceTranscript(transport, state)
+  return { ...retained, captions: state.captions, legacy: state.legacy }
+}
+
 function field(event: Record<string, unknown>, key: string) {
   const value = event[key]
   return typeof value === "string" && value ? value : undefined

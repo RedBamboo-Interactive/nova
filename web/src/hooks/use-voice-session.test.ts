@@ -1,6 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { applyVoiceActivity, applyVoiceEvent, openVoiceTranscript, recordVoiceEvent } from "./voice-session-events.ts"
+import { applyVoiceActivity, applyVoiceEvent, endVoiceTranscript, openVoiceTranscript, recordVoiceEvent } from "./voice-session-events.ts"
 
 test("voice captions preserve exact delta spacing and switch speakers", () => {
   let state = { speaker: null as "user" | "assistant" | null, user: "", assistant: "" }
@@ -73,4 +73,30 @@ test("delegation activity follows an observed handoff and stays on its transport
   assert.ok(oldRow.role === "activity" && newRow.role === "activity")
   assert.equal(oldRow.activity?.written, activity.written)
   assert.equal(newRow.activity?.written, "New transport")
+})
+test("ending retains committed call rows and bars stale transport activity", () => {
+  const now = "2026-12-11T18:00:00Z"
+  let state = openVoiceTranscript(1)
+  state = recordVoiceEvent(state, { type: "session.input_transcript.committed",
+    utterance_id: "spoken", delta: "Keep this.", caption_final: true }, 1, now)
+  state = recordVoiceEvent(state, { type: "session.delegation.created", delegation_id: "delegation" }, 1, now)
+  state = recordVoiceEvent(state, { type: "session.input_transcript.preview",
+    utterance_id: "preview", delta: "Discard this preview." }, 1, now)
+  const ended = endVoiceTranscript(state, 2)
+  assert.deepEqual(ended.rows.map(row => row.role), ["user", "activity"])
+  assert.ok(ended.rows[0].role === "user" && ended.rows[0].text === "Keep this." && ended.rows[0].final)
+  assert.equal(recordVoiceEvent(ended, { type: "session.output_transcript.delta",
+    caption_id: "late", delta: "Late" }, 1, now), ended)
+  assert.equal(applyVoiceActivity(ended, 1, []), ended)
+  assert.deepEqual(openVoiceTranscript(3, ended).rows, ended.rows)
+})
+
+test("ending keeps the last visible legacy caption", () => {
+  const now = "2026-12-11T18:00:00Z"
+  const state = recordVoiceEvent(openVoiceTranscript(1), {
+    type: "session.output_transcript.delta", delta: "A legacy caption.",
+  }, 1, now)
+  const ended = endVoiceTranscript(state, 2)
+  assert.equal(ended.legacy, true)
+  assert.equal(ended.captions.assistant, "A legacy caption.")
 })

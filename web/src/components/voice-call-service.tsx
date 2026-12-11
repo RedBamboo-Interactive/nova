@@ -30,7 +30,7 @@ export function VoiceCallService() {
   const lastUser = useRef(user?.id)
   const mobile = useMemo(() => isMobileClient(), [])
   const support = useMemo(getFloatingNovaSupport, [])
-  const canFloat = support.supported && hasVoiceTransport(call.phase)
+  const canFloat = support.supported && (hasVoiceTransport(call.phase) || call.phase === "ended")
   const showPanel = placement.kind === "panel" && pathname === placement.pathname && call.phase !== "paused"
   const inFloat = placement.kind === "float" && call.phase !== "paused"
   const microphoneReserved = call.phase === "ready" || hasVoiceTransport(call.phase)
@@ -160,7 +160,14 @@ function VoiceCallBar({ surface, inShell, onOpen }: {
         {paused && (
           <Button type="button" size="sm" onClick={call.resume}>Resume call</Button>
         )}
-        <VoiceCallControls call={call} onEnd={call.stop} compact />
+        {call.phase === "ended" ? (
+          <Button type="button" variant="ghost" size="icon" onClick={call.stop}
+            aria-label="Close voice transcript" title="Close voice transcript">
+            <i className="ph-bold ph-x" aria-hidden="true" />
+          </Button>
+        ) : (
+          <VoiceCallControls call={call} onEnd={call.end} compact />
+        )}
       </aside>
     </div>
   )
