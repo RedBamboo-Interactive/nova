@@ -17,6 +17,7 @@ export interface DiscussionGroupingView {
   groupOrder: string[]
   updatedAt: string | null
   retryAfterSeconds: number
+  attemptFailed?: boolean | null
 }
 export interface DiscussionSection { name: string | null; icon: string; thumbnailDiscussionId?: string; thumbnailTarget?: string; items: DiscussionInfo[] }
 type NamedDiscussionSection = DiscussionSection & { name: string }

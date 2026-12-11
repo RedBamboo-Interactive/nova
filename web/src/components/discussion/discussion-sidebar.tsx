@@ -99,6 +99,7 @@ interface Props {
   useThumbnails: boolean
   groupingLoading?: boolean
   groupingUnavailable?: boolean
+  groupingRetryPending?: boolean
   onRetryGrouping?: () => void
   collapsedGroups: readonly (string | null)[]
   onToggleGroup: (group: string | null) => void
@@ -114,7 +115,7 @@ interface Props {
 
 const NO_HEARTBEATS: ReadonlySet<string | null> = new Set()
 
-export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, offlineSessionNodes, loadState, onRetryLoad, delegationActivity, backgroundTasks, awaitingAnswer = {}, summaryViews, activeDiscussionId, onSelect, onArchive, onRotate, onDismiss, onRowAction, onUpdateTitle, onFloat, onStop, getAgent, heartbeatAgents = NO_HEARTBEATS, showAvatars = true, grouping = null, groupingEnabled = false, refineTitles, useThumbnails, groupingLoading = false, groupingUnavailable = false, onRetryGrouping, collapsedGroups, onToggleGroup, groupSort, onReorderGroups, archiveMode = false, archiveQuery = "", archiveHasMore = false, onArchiveQueryChange, onExitArchiveMode, onLoadMoreArchived }: Props) {
+export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, offlineSessionNodes, loadState, onRetryLoad, delegationActivity, backgroundTasks, awaitingAnswer = {}, summaryViews, activeDiscussionId, onSelect, onArchive, onRotate, onDismiss, onRowAction, onUpdateTitle, onFloat, onStop, getAgent, heartbeatAgents = NO_HEARTBEATS, showAvatars = true, grouping = null, groupingEnabled = false, refineTitles, useThumbnails, groupingLoading = false, groupingUnavailable = false, groupingRetryPending = false, onRetryGrouping, collapsedGroups, onToggleGroup, groupSort, onReorderGroups, archiveMode = false, archiveQuery = "", archiveHasMore = false, onArchiveQueryChange, onExitArchiveMode, onLoadMoreArchived }: Props) {
   const sidebarSelectionId = resolveLiveSidebarSelection(discussions, activeDiscussionId)
   const { live, chat } = useMemo(() => {
     const live: DiscussionInfo[] = []
@@ -450,8 +451,11 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
           groupingEnabled ? (
             <ScrollArea data-slot="item-list" className="h-full" data-discussion-grouping="true">
               <div className={hasNamedSections ? "flex flex-col gap-2 p-2" : "flex flex-col"}>
-                {groupingLoading && !grouping?.assignments.length && <p role="status" className="px-4 py-2 text-[11px] text-text-muted">Organizing discussions…</p>}
-                {groupingUnavailable && <div className="flex items-center justify-between gap-2 px-4 py-2 text-[11px] text-text-muted"><span>Project grouping is unavailable</span><button type="button" className="hover:text-contrast" onClick={onRetryGrouping}>Retry</button></div>}
+                {groupingLoading && !groupingUnavailable && !grouping?.assignments.length && <p role="status" className="px-4 py-2 text-[11px] text-text-muted">Organizing discussions…</p>}
+                {groupingUnavailable && <div className="flex items-center justify-between gap-2 px-4 py-2 text-[11px] text-text-muted">
+                  <span role="status">{groupingLoading ? "Organizing discussions…" : groupingRetryPending ? "Retry scheduled" : "Project grouping is unavailable"}</span>
+                  <button type="button" className="hover:text-contrast" onClick={onRetryGrouping} disabled={groupingLoading || groupingRetryPending}>Retry</button>
+                </div>}
                 {sections.map((section, index) => {
                   const name = section.name
                   const heading = name ?? (hasNamedSections ? "Ungrouped" : null)

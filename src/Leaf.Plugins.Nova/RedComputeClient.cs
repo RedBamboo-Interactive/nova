@@ -281,8 +281,13 @@ public sealed class RedComputeClient(IComputeGateway gateway)
     public sealed record ExecuteResult(
         bool Success, string? Text, string? Error, string? SessionId, Guid? JobId);
 
+    public enum GenerateFailureOrigin { None, Http, Response, Cancelled, Transport, Local }
+
     public sealed record GenerateResult(
-        bool Success, string? Text, string? Error, Guid? JobId, int StatusCode);
+        bool Success, string? Text, string? Error, Guid? JobId, int StatusCode)
+    {
+        public GenerateFailureOrigin FailureOrigin { get; init; }
+    }
 
     /// <summary>RedCompute's answer to a session title generation; <c>ErrorCode</c> is its machine-readable error.</summary>
     public sealed record SessionTitleResult(
@@ -398,24 +403,28 @@ public sealed class RedComputeClient(IComputeGateway gateway)
                 error = response.IsSuccessStatusCode
                     ? "RedCompute returned an invalid generation response"
                     : $"RedCompute HTTP {(int)response.StatusCode}";
-            return new(success, text, error, jobId, (int)response.StatusCode);
+            return new(success, text, error, jobId, (int)response.StatusCode)
+            {
+                FailureOrigin = success ? GenerateFailureOrigin.None
+                    : response.IsSuccessStatusCode ? GenerateFailureOrigin.Response : GenerateFailureOrigin.Http,
+            };
         }
         catch (Exception ex) when (ex.GetType().Name.Equals(
             "ExecutionIdentityValidationException", StringComparison.Ordinal))
         {
-            return new(false, null, ex.Message, null, 403);
+            return new(false, null, ex.Message, null, 403) { FailureOrigin = GenerateFailureOrigin.Local };
         }
-        catch (TaskCanceledException ex)
+        catch (OperationCanceledException ex)
         {
-            return new(false, null, ex.Message, null, 504);
+            return new(false, null, ex.Message, null, 504) { FailureOrigin = GenerateFailureOrigin.Cancelled };
         }
         catch (HttpRequestException ex)
         {
-            return new(false, null, ex.Message, null, 502);
+            return new(false, null, ex.Message, null, 502) { FailureOrigin = GenerateFailureOrigin.Transport };
         }
         catch (Exception ex)
         {
-            return new(false, null, ex.Message, null, 500);
+            return new(false, null, ex.Message, null, 500) { FailureOrigin = GenerateFailureOrigin.Local };
         }
     }
 

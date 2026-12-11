@@ -6,6 +6,7 @@ using System.Text.Json.Nodes;
 using Leaf.Sdk;
 using Leaf.Sdk.Services;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Logging;
 using Xunit;
 
 namespace Leaf.Plugins.Nova.Tests;
@@ -672,6 +673,134 @@ public sealed class DiscussionGroupingTests
         Assert.Empty(none.GroupOrder);
         Assert.Equal(1, world.Gateway.Calls);
     }
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_full_grouping_pass_uses_the_callers_lifetime(bool cancel)
+    {
+        var world = new World();
+        for (var index = 0; index < 61; index++)
+            world.Add($"row-{index}", $"Topic {index}");
+        world.Gateway.Output = JsonSerializer.Serialize(new
+        {
+            assignments = new[] { "a", "b" }.Concat(Enumerable.Range(0, 61).Select(index => $"row-{index}"))
+                .Select(id => new { discussionId = id, group = "Project", label = id, icon = "layout" }),
+        });
+
+        var clock = new GroupingClock();
+        var log = new GroupingLog();
+        var admitted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        world.Gateway.WaitForResponse = async ct =>
+        {
+            admitted.TrySetResult();
+            await completed.Task.WaitAsync(ct);
+        };
+
+        var service = world.Service(clock, log);
+        using var caller = new CancellationTokenSource();
+        var refresh = service.RefreshAsync("owner", Human(), caller.Token);
+        await admitted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var request = JsonNode.Parse(world.Gateway.Body)!;
+        Assert.True(request["callerManagedDeadline"]!.GetValue<bool>());
+        Assert.Null(request["timeout"]);
+        Assert.NotNull(world.Gateway.Provenance!.Trace.CorrelationId);
+        clock.Advance(TimeSpan.FromMinutes(12));
+        Assert.False(refresh.IsCompleted);
+
+        if (cancel)
+        {
+            caller.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => refresh.WaitAsync(TimeSpan.FromSeconds(5)));
+            var cached = await service.ReadAsync("owner", Human(), default);
+            Assert.Null(cached.SourceFingerprint);
+            Assert.Equal(0, cached.RetryAfterSeconds);
+            Assert.Empty(log.Warnings);
+            Assert.Equal(1, world.Gateway.Calls);
+            Assert.Empty(world.Records.Rows);
+        }
+        else
+        {
+            completed.SetResult();
+            var result = await refresh.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(63, result.Assignments.Length);
+            Assert.Equal(result.Fingerprint, result.SourceFingerprint);
+            Assert.Empty(log.Warnings);
+            Assert.Single(world.Records.Rows);
+        }
+    }
+
+    [Fact]
+    public async Task A_wire_504_is_logged_separately_and_retry_after_cooldown_can_recover()
+    {
+        var world = new World();
+        var clock = new GroupingClock();
+        var log = new GroupingLog();
+        var service = world.Service(clock, log);
+        world.Gateway.Status = HttpStatusCode.GatewayTimeout;
+        world.Gateway.Output = "Sensitive synthetic model text";
+        var failed = await service.RefreshAsync("owner", Human(), default);
+        Assert.True(failed.AttemptFailed);
+        Assert.Equal(120, failed.RetryAfterSeconds);
+        Assert.Empty(world.Records.Rows);
+        var warning = Assert.Single(log.Warnings);
+        Assert.Contains("compute_http_failure", warning);
+        Assert.Contains("HTTP 504", warning);
+        Assert.DoesNotContain(world.Gateway.Output, warning);
+
+        Assert.False((await service.RefreshAsync("owner", Human(), default)).AttemptFailed);
+        Assert.Equal(1, world.Gateway.Calls);
+        clock.Advance(TimeSpan.FromSeconds(120));
+        world.Gateway.Status = HttpStatusCode.OK;
+        world.Gateway.Output = Output;
+        var recovered = await service.RefreshAsync("owner", Human(), default);
+        Assert.Equal(recovered.Fingerprint, recovered.SourceFingerprint);
+        Assert.Equal(2, world.Gateway.Calls);
+        Assert.Single(world.Records.Rows);
+    }
+
+    [Fact]
+    public async Task A_failed_refresh_rechecks_access_before_returning_previous_groups()
+    {
+        var world = new World();
+        var saved = await world.Refresh();
+        Assert.Equal(2, saved.Assignments.Length);
+        world.Add("new", "An unrelated fixture");
+        world.Gateway.Status = HttpStatusCode.GatewayTimeout;
+        world.Gateway.BeforeReturn = () =>
+            world.Entities.Items.Single(e => e.Slug == DiscussionStore.Slug("b")).Data["confidential"] = true;
+
+        var failed = await world.Refresh();
+
+        Assert.True(failed.AttemptFailed);
+        Assert.Null(failed.SourceFingerprint);
+        Assert.Empty(failed.Assignments);
+        Assert.Empty(failed.GroupOrder);
+        Assert.Single(world.Records.Rows);
+    }
+
+    private sealed class GroupingClock : TimeProvider
+    {
+        private DateTimeOffset _now = Now;
+        public override DateTimeOffset GetUtcNow() => _now;
+        public void Advance(TimeSpan elapsed) => _now += elapsed;
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+            => throw new InvalidOperationException("Grouping must not arm a provider wall-clock deadline");
+    }
+
+    private sealed class GroupingLog : ILogger<DiscussionGrouping>
+    {
+        public List<string> Warnings { get; } = [];
+        public bool IsEnabled(LogLevel level) => level == LogLevel.Warning;
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public void Log<TState>(LogLevel level, EventId id, TState state, Exception? exception,
+            Func<TState, Exception?, string> format)
+        {
+            if (IsEnabled(level)) Warnings.Add(format(state, exception));
+        }
+    }
+
     private sealed class World
     {
         public Entities Entities { get; } = new();
@@ -708,8 +837,9 @@ public sealed class DiscussionGroupingTests
             Entities.Items.Add(new(Guid.NewGuid(), "ai-session", sessionId, sessionId,
                 new JsonObject { ["session_id"] = sessionId, ["confidential"] = confidential }, Now, Now, null));
         }
-        public DiscussionGrouping Service() => new(new DiscussionStore(Entities, Messages), Records,
-            Agents, new RedComputeClient(Gateway), Entities, Messages);
+        public DiscussionGrouping Service(TimeProvider? time = null, ILogger<DiscussionGrouping>? logger = null)
+            => new(new DiscussionStore(Entities, Messages), Records,
+                Agents, new RedComputeClient(Gateway), Entities, Messages, time: time, logger: logger);
         private AgentDirectory? _agents;
         private AgentDirectory Agents => _agents ??= new AgentDirectory(Entities, new Events());
         public Task<DiscussionGroupingView> Read() => _service.ReadAsync("owner", Human(), default);
@@ -720,6 +850,8 @@ public sealed class DiscussionGroupingTests
     {
         public int Calls; public string Body = ""; public string Output = DiscussionGroupingTests.Output;
         public Action? BeforeReturn; public ComputeProvenance? Provenance;
+        public HttpStatusCode Status = HttpStatusCode.OK;
+        public Func<CancellationToken, Task>? WaitForResponse;
         public SessionMessage[] Transcript = [];
         public List<string> TranscriptReads { get; } = [];
         public async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, ComputeProvenance? provenance = null, CancellationToken ct = default)
@@ -739,7 +871,8 @@ public sealed class DiscussionGroupingTests
             }
             Calls++; Body = await request.Content!.ReadAsStringAsync(ct); Provenance = provenance;
             await Task.Yield(); BeforeReturn?.Invoke();
-            return new(HttpStatusCode.OK) { Content = new StringContent(JsonSerializer.Serialize(new { success = true, text = Output }), Encoding.UTF8, "application/json") };
+            if (WaitForResponse is not null) await WaitForResponse(ct);
+            return new(Status) { Content = new StringContent(JsonSerializer.Serialize(new { success = true, text = Output }), Encoding.UTF8, "application/json") };
         }
     }
     private sealed class Records : IRecordStreams

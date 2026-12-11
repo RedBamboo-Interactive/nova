@@ -2404,6 +2404,7 @@ export function ChatView({
                   useThumbnails={settings.useDiscussionThumbnails}
                   groupingLoading={grouping.loading}
                   groupingUnavailable={grouping.unavailable}
+                  groupingRetryPending={grouping.retryPending}
                   onRetryGrouping={grouping.retry}
                   collapsedGroups={collapsedDiscussionGroups}
                   onToggleGroup={toggleDiscussionGroup}
