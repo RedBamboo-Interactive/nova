@@ -216,6 +216,21 @@
   transition: none !important;
 }
 
+:scope[data-cozy] [data-slot="floating-nova-content"] {
+  padding: min(var(--cozy-margin), 12px);
+  background: transparent;
+}
+
+:scope[data-cozy] [data-slot="floating-surface-root"] {
+  overflow: hidden;
+  border: 1px solid var(--cozy-glass-line);
+  border-radius: var(--cozy-radius);
+  background: var(--cozy-glass);
+  -webkit-backdrop-filter: var(--cozy-glass-filter);
+  backdrop-filter: var(--cozy-glass-filter);
+  box-shadow: var(--cozy-shadow);
+}
+
 :scope[data-cozy] :is([data-slot="owned-discussion-bar"], [data-slot="archived-discussion-bar"]) {
   background: transparent;
 }

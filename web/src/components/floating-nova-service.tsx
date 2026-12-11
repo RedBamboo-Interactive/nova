@@ -55,7 +55,8 @@ function copyDocumentPresentation(target: Document, scopeRoots: readonly HTMLEle
   viewport.content = "width=device-width, initial-scale=1"
   target.head.appendChild(viewport)
 
-  for (const source of document.querySelectorAll<HTMLLinkElement | HTMLStyleElement>('link[rel="stylesheet"], style')) {
+  // Styles rendered by a shell layer are mounted again inside the float.
+  for (const source of document.head.querySelectorAll<HTMLLinkElement | HTMLStyleElement>('link[rel="stylesheet"], style')) {
     const clone = source.cloneNode(true) as HTMLLinkElement | HTMLStyleElement
     if (source instanceof HTMLLinkElement && clone instanceof HTMLLinkElement) clone.href = source.href
     target.head.appendChild(clone)
@@ -112,6 +113,7 @@ function FloatingNovaContent({
   return (
     <div
       className="relative isolate h-full min-h-0 overflow-hidden bg-background text-foreground"
+      data-slot="floating-nova-content"
       data-global-push-to-talk={globalInputState}
       data-push-to-talk-key={pushToTalkKey}
     >

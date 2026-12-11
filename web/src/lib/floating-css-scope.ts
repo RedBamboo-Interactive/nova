@@ -36,6 +36,8 @@ export function mirrorNovaCssTheme(element: ScopeElement, source: ThemeSource): 
   element.classList.toggle("dark", source.classList.contains("dark"))
   if (source.dataset.contrast) element.dataset.contrast = source.dataset.contrast
   else delete element.dataset.contrast
+  if (source.dataset.cozy !== undefined) element.dataset.cozy = ""
+  else delete element.dataset.cozy
 }
 
 /** Replace the floating document's body with a Nova-scoped render root and portal root. */
