@@ -7,6 +7,7 @@ import {
   voiceSessionStatusLabel,
 } from "./voice-session-visual"
 import { projectVoiceMessages } from "./voice-session-messages"
+import { useVoiceCaptionReveal } from "./use-voice-caption-reveal"
 import type { VoiceCaptionState, VoiceTranscriptRow } from "../hooks/voice-session-events"
 import { VoiceCallSettings, useVoiceCallSettings } from "./voice-call-settings"
 import type { VoiceCallSelection } from "../lib/voice-call-options"
@@ -172,7 +173,8 @@ export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedA
   const callAction = canStart ? "Start voice call" : connecting ? "Cancel call" : "End voice session"
   const visualState = resolveVoiceSessionVisualState({ phase, muted, delegating, assistantActive, userActive })
   const status = voiceSessionStatusLabel(visualState)
-  const displayMessages = useMemo(() => projectVoiceMessages(transcriptRows, rebuildBlocks), [transcriptRows])
+  const visibleRows = useVoiceCaptionReveal(transcriptRows, ui.window, ended)
+  const displayMessages = useMemo(() => projectVoiceMessages(visibleRows, rebuildBlocks), [visibleRows])
   const assistiveCaption = captionSpeaker === "assistant" ? assistantCaption : captionSpeaker === "user" ? userCaption : ""
 
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
