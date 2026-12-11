@@ -6,7 +6,7 @@
   "whatYouGet": [
     "Un écran Nova avec le Chat, où tu discutes avec tes Agents.",
     "Un onglet Journal pour lire les notes et fichiers de mémoire de tes Agents.",
-    "La dictée et les appels vocaux qui te suivent quand tu navigues dans Leaf. Sur les ordinateurs compatibles, tu peux détacher l’appel dans la fenêtre Float, toujours visible."
+    "La dictée et les appels vocaux te suivent dans Leaf. Sur les ordinateurs compatibles, Float garde les commandes visibles."
   ],
   "cost": {
     "note": "Nova est gratuit. Le service d'IA utilisé par tes Agents peut avoir son propre coût."
@@ -57,7 +57,7 @@
   "limitations": [
     "Nova sert à discuter, ce n'est pas l'IA elle-même : les réponses dépendent du service d'IA derrière chaque Agent.",
     "Float Nova demande un ordinateur de bureau et ne marche pas sur téléphone ni tablette.",
-    "La page principale de Leaf doit rester ouverte pour utiliser Float Nova. Sur mobile, quitter Leaf ou verrouiller le téléphone suspend le micro. Si la page est toujours ouverte à ton retour, tu peux reprendre l’appel."
+    "La page Leaf doit rester ouverte pour Float. Sur mobile, quitter Leaf ou verrouiller le téléphone suspend le micro. Reprends l’appel à ton retour si la page est toujours ouverte."
   ],
   "troubleshooting": {
     "no-float": {
