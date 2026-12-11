@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type RefObject } from "react"
-import { ChatPanel } from "@redbamboo/chat"
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type RefObject } from "react"
+import { ChatPanel, type ResolveAgentInfo } from "@redbamboo/chat"
 import { Button, UiEnvironmentProvider, useUiEnvironment } from "@redbamboo/ui"
 import type { VoiceSessionPhase } from "../hooks/use-voice-session"
 import {
@@ -79,12 +79,8 @@ export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedA
   const [now, setNow] = useState(Date.now())
   const ui = useUiEnvironment()
   const [settingsPortal, setSettingsPortal] = useState<HTMLDivElement | null>(null)
-  const [fullscreen, setFullscreen] = useState(false)
-  const wide = useVoicePaneViewport()
-  const docked = wide && !fullscreen
-  const fullscreenLabel = fullscreen ? "Exit full screen" : "Show full screen"
+  const docked = useVoicePaneViewport()
   const panelRef = useRef<HTMLDivElement>(null)
-  const fullscreenRef = useRef<HTMLButtonElement>(null)
   const endRef = useRef<HTMLButtonElement>(null)
   const assistantActive = useRecentActivity(assistantCaption)
   const userActive = useRecentActivity(userCaption)
@@ -111,6 +107,10 @@ export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedA
   const visualState = resolveVoiceSessionVisualState({ phase, muted, delegating, assistantActive, userActive })
   const status = voiceSessionStatusLabel(visualState)
   const displayMessages = useMemo(() => projectVoiceMessages(transcriptRows), [transcriptRows])
+  const resolveSpeaker = useCallback<ResolveAgentInfo>(speaker => {
+    if (speaker === "user") return { name: "You", avatarUrl: "" }
+    if (speaker === "assistant") return { name: agentName, avatarUrl: avatarUrl ?? "" }
+  }, [agentName, avatarUrl])
   const assistiveCaption = captionSpeaker === "assistant" ? assistantCaption : captionSpeaker === "user" ? userCaption : ""
   const callActive = !canStart
 
@@ -122,12 +122,7 @@ export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedA
     if (!panelRef.current?.contains(target) || settingsPortal?.contains(target)) return
     if (event.key === "Escape") {
       event.preventDefault()
-      if (fullscreen) {
-        setFullscreen(false)
-        fullscreenRef.current?.focus()
-      } else {
-        onEnd()
-      }
+      onEnd()
       return
     }
     if (docked || event.key !== "Tab") return
@@ -154,24 +149,15 @@ export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedA
       data-slot="voice-session-panel"
       data-state={phase}
       data-visual-state={visualState}
-      data-presentation={fullscreen ? "fullscreen" : docked ? "pane" : "focus"}
+      data-presentation={docked ? "pane" : "focus"}
       role={docked ? "complementary" : "dialog"}
       aria-modal={docked ? undefined : true}
       aria-label={`Voice conversation with ${agentName}`}
       onKeyDown={handleKeyDown}
     >
-      {fullscreen && (
-        <div className="nova-voice-mode__backdrop" aria-hidden="true">
-          {avatarUrl && <img src={avatarUrl} alt="" className="nova-voice-mode__backdrop-image" />}
-          <div className="nova-voice-mode__backdrop-wash" />
-          <div className="nova-voice-mode__backdrop-vignette" />
-          <div className="nova-voice-mode__backdrop-grain" />
-        </div>
-      )}
-
       <header className="nova-voice-stage__header relative z-10 flex items-center justify-between gap-3">
         <h2 className="flex items-center gap-2 text-sm font-semibold">
-          <i className="ph ph-waveform text-muted-foreground" aria-hidden="true" /> Voice
+          <i className="ph-bold ph-waveform text-muted-foreground" aria-hidden="true" /> Leaf Voice
         </h2>
         <div className="flex items-center gap-1">
           {discussionId && canConfigure && (
@@ -187,15 +173,12 @@ export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedA
             </Button>
           )}
           {onMinimize && (
-            <Button type="button" variant="ghost" size="icon-sm" onClick={onMinimize}
-              aria-label="Minimize call" title="Minimize call">
-              <i className="ph-bold ph-caret-down text-base" aria-hidden="true" />
+            <Button type="button" variant="ghost" size="sm" onClick={onMinimize}
+              className="nova-voice-stage__minimize" aria-label="Minimize call" title="Minimize call">
+              <i className="ph-bold ph-caret-down" aria-hidden="true" />
+              {!docked && <span>Minimize</span>}
             </Button>
           )}
-          <Button ref={fullscreenRef} type="button" variant="ghost" size="icon-sm"
-            onClick={() => setFullscreen(value => !value)} aria-label={fullscreenLabel} title={fullscreenLabel}>
-            <i className={fullscreen ? "ph-bold ph-arrows-in text-base" : "ph-bold ph-arrows-out text-base"} aria-hidden="true" />
-          </Button>
           {canStart && (
             <Button type="button" variant="ghost" size="icon-sm" onClick={onEnd}
               aria-label="Close voice mode" title="Close voice mode">
@@ -253,19 +236,23 @@ export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedA
             <h3 className="nova-voice-stage__transcript-title">
               <i className="ph ph-closed-captioning text-muted-foreground" aria-hidden="true" /> Live transcript
             </h3>
-            <div className="nova-voice-stage__history" tabIndex={0} aria-label="Spoken messages">
-              <ChatPanel
-                className="nova-voice-stage__chat"
-                messages={displayMessages}
-                isStreaming={false}
-                sessionId={null}
-                persistQueue={false}
-                hideComposer
-                disabled
-                assistantAvatar={avatarUrl ?? undefined}
-                placeholder=""
-              />
-            </div>
+            {displayMessages.length > 0 ? (
+              <div className="nova-voice-stage__history" tabIndex={0} aria-label="Spoken messages">
+                <ChatPanel
+                  className="nova-voice-stage__chat"
+                  messages={displayMessages}
+                  isStreaming={false}
+                  sessionId={null}
+                  persistQueue={false}
+                  hideComposer
+                  disabled
+                  resolveAgentInfo={resolveSpeaker}
+                  placeholder=""
+                />
+              </div>
+            ) : !(transcriptLegacy && assistiveCaption) && (
+              <p className="nova-voice-stage__empty">Waiting for speech…</p>
+            )}
             {transcriptLegacy && assistiveCaption && (
               <p className="nova-voice-stage__caption" aria-live="polite">{assistiveCaption}</p>
             )}

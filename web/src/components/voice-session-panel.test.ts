@@ -10,12 +10,14 @@ const cssSource = readFileSync(new URL("../plugin.css", import.meta.url), "utf8"
 const chatViewSource = readFileSync(new URL("../panels/ChatView.tsx", import.meta.url), "utf8")
 const callServiceSource = readFileSync(new URL("./voice-call-service.tsx", import.meta.url), "utf8")
 
-test("voice mode has a docked pane and an immersive modal backed by the active Agent portrait", () => {
+test("voice mode has a docked pane and an immersive modal with the active Agent portrait", () => {
   assert.match(panelSource, /fixed inset-0/)
   assert.match(panelSource, /role=\{docked \? "complementary" : "dialog"\}/)
   assert.match(panelSource, /aria-modal=\{docked \? undefined : true\}/)
   assert.match(chatViewSource, /data-slot="nova-discussion-pane"[\s\S]*\{voicePane\}/)
-  assert.match(panelSource, /nova-voice-mode__backdrop-image/)
+  assert.match(panelSource, /data-presentation=\{docked \? "pane" : "focus"\}/)
+  assert.doesNotMatch(panelSource, /fullscreen|Show full screen/i)
+  assert.match(panelSource, /aria-label="Minimize call"/)
   assert.match(panelSource, /nova-voice-stage__portrait/)
   assert.match(panelSource, /data-visual-state=\{visualState\}/)
   assert.match(panelSource, /if \(event\.key === "Escape"\)/)
@@ -33,7 +35,7 @@ test("voice controls and surfaces use the Leaf design language", () => {
   assert.match(panelSource, /canStart \? "ph-phone" : "ph-phone-disconnect"/)
   assert.doesNotMatch(panelSource, /ph-fill ph-phone-disconnect/)
   assert.match(cssSource, /--nova-voice-accent: var\(--primary\)/)
-  assert.match(cssSource, /background: rgb\(from var\(--popover\)/)
+  assert.match(cssSource, /background: color-mix\(in srgb, var\(--card\) 90%, var\(--background\)\)/)
   assert.match(cssSource, /border-radius: 999px/)
   assert.match(cssSource, /nova-voice-mode-enter 220ms cubic-bezier\(0\.16, 1, 0\.3, 1\)/)
 })
@@ -50,7 +52,7 @@ test("opening voice mode is free and only the green Call control starts admissio
 })
 
 test("the call transcript uses Leaf chat without feed-through from canonical discussion rows", () => {
-  assert.match(panelSource, /import { ChatPanel } from "@redbamboo\/chat"/)
+  assert.match(panelSource, /import \{[^}]*\bChatPanel\b[^}]*\} from "@redbamboo\/chat"/)
   assert.match(panelSource, /data-slot="voice-session-transcript"/)
   assert.match(panelSource, /<ChatPanel[\s\S]*messages=\{displayMessages\}/)
   assert.match(panelSource, /sessionId=\{null\}/)
@@ -59,6 +61,7 @@ test("the call transcript uses Leaf chat without feed-through from canonical dis
   assert.doesNotMatch(panelSource, /fetch\(|useChatStream|WebSocket/)
   assert.match(chatViewSource, /<VoiceSessionPanel[\s\S]*transcriptRows=\{voiceSession.transcript.rows\}/)
   assert.match(panelSource, /projectVoiceMessages\(transcriptRows\)/)
+  assert.match(panelSource, /resolveAgentInfo=\{resolveSpeaker\}/)
   assert.match(panelSource, /aria-live="polite"/)
 })
 

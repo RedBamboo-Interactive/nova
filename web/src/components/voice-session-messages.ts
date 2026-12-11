@@ -16,7 +16,8 @@ export function projectVoiceMessages(rows: VoiceTranscriptRow[]): MessageBlock[]
       }
     }
     return {
-      id: row.id, role: row.role, timestamp: row.timestamp,
+      // The call panel resolves these local speaker keys for display only.
+      id: row.id, role: row.role, timestamp: row.timestamp, senderAgentId: row.role,
       parts: [{ type: "text", content: row.text, isPartial: !row.final }],
     }
   })

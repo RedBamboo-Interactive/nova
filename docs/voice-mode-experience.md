@@ -27,7 +27,9 @@ replay audio. Live captions use the same WebRTC events in every surface.
 
 ## Desktop
 
-Nova opens its existing portrait and transcript pane. The **Pop out call**
+Nova opens its docked portrait and transcript pane. On a narrow screen the
+call already fills the view. Both layouts prioritize the readable, speaker-labeled
+transcript, with the portrait and call controls above it. The **Pop out call**
 button asks the existing Float service for a compact Document Picture-in-Picture
 window in the trusted click. Float shows the Agent, discussion, captions, Mute,
 End and **Conversation**. Closing the window puts the controls back in the shell.

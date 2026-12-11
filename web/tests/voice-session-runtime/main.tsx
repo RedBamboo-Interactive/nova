@@ -57,6 +57,7 @@ function Fixture() {
           setPhase("starting")
         }}
         onMute={() => setMuted(value => !value)}
+        onMinimize={() => setStartCount(value => value + 1)}
         onEnd={() => {
           setAwake(false)
           setEndCount(value => value + 1)
