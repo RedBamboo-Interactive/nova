@@ -264,8 +264,11 @@
   --voice-stage-radius: 12px;
 }
 .nova-voice-stage[data-presentation="pane"] {
+  align-self: flex-start;
   border-inline-start: 1px solid var(--voice-stage-line);
   width: clamp(18.5rem, 25vw, 23rem);
+  aspect-ratio: 9 / 16;
+  max-block-size: 100%;
 }
 :scope[data-cozy] [data-slot="nova-voice-layout"]:has(> [data-presentation="pane"]) {
   gap: var(--cozy-gap);
@@ -312,18 +315,6 @@
   border-radius: var(--voice-stage-radius);
   background: var(--color-surface-deep);
   color: #faf7f2;
-}
-.nova-voice-stage[data-presentation="pane"][data-pre-call="true"] .nova-voice-stage__content {
-  container-type: size;
-}
-.nova-voice-stage[data-presentation="pane"][data-pre-call="true"] .nova-voice-stage__portrait {
-  align-self: center;
-  flex-basis: auto;
-  aspect-ratio: 9 / 16;
-  inline-size: min(100%, 100cqh * 9 / 16);
-  /* Keep the call controls within reach even when the window is very short. */
-  min-inline-size: min(100%, 14rem);
-  max-block-size: 100cqh;
 }
 .nova-voice-stage[data-compact="true"] .nova-voice-stage__portrait {
   flex-basis: min(calc(100% - 3rem), clamp(7.5rem, 18dvh, 12rem));
