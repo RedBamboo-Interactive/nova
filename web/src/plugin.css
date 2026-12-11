@@ -221,7 +221,10 @@
   background: transparent;
 }
 
-:scope[data-cozy] [data-slot="floating-surface-root"] {
+:scope[data-cozy] :is(
+  [data-slot="floating-surface-root"],
+  .nova-voice-stage:is([data-presentation="pane"], [data-presentation="float"])
+) {
   overflow: hidden;
   border: 1px solid var(--cozy-glass-line);
   border-radius: var(--cozy-radius);
@@ -291,12 +294,7 @@
   max-width: calc(var(--cozy-reading-width, 980px) + 24rem + var(--cozy-gap));
   margin-inline: auto;
 }
-:scope[data-cozy] .nova-voice-stage[data-presentation="pane"] {
-  border: 1px solid var(--cozy-glass-line);
-  border-radius: var(--cozy-radius);
-  background: var(--cozy-glass);
-  backdrop-filter: var(--cozy-glass-filter);
-  box-shadow: var(--cozy-shadow);
+:scope[data-cozy] .nova-voice-stage:is([data-presentation="pane"], [data-presentation="float"]) {
   --voice-stage-line: var(--cozy-glass-line);
   --voice-stage-radius: calc(var(--cozy-radius) - 7px);
 }
@@ -614,5 +612,4 @@
 .nova-float-voice {
   height: 100%;
   min-height: 0;
-  overflow: hidden;
 }
