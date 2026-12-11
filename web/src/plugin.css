@@ -321,14 +321,14 @@
 }
 .nova-voice-stage__wash {
   position: absolute;
-  inset: 2.25rem -2rem auto;
-  height: 27rem;
+  inset: 0 -2rem auto;
+  height: 29.25rem;
   z-index: 0;
   overflow: hidden;
   pointer-events: none;
   opacity: 0;
   transition: opacity 450ms ease;
-  mask-image: linear-gradient(to bottom, #000 36%, #0009 67%, transparent);
+  mask-image: linear-gradient(to bottom, #000 41%, #0009 70%, transparent);
 }
 .nova-voice-stage__wash img {
   width: 100%;
