@@ -221,7 +221,7 @@ function VoicePreferencesForm({ scope, draft, catalog, update, retry, avatarMode
       <section className="nova-voice-settings__group" aria-label="Language">
         <h3><i className="ph ph-translate" aria-hidden="true" />Language</h3>
         <SettingRow label={languageLabel} hint={isDiscussion
-          ? "Used for replies in chat and calls." : "Used by discussions that follow this agentÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢s defaults."}>
+          ? "Used for replies in chat and calls." : "Used by discussions that follow this agent’s defaults."}>
           <LanguageField label={languageLabel} items={replyLanguages} value={values.language}
             inherited={inheritedLanguage} onChange={language => set({ language })} />
         </SettingRow>
@@ -421,7 +421,7 @@ export function VoiceCallSettings({ settings, agentName, avatarUrl, discussionNa
     } finally { setWorking(false) }
   }
 
-  const catalogStatus = settings.loading ? <p role="status">Loading Voice settingsÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦</p> : settings.error ? (
+  const catalogStatus = settings.loading ? <p role="status">Loading Voice settings…</p> : settings.error ? (
     <div>
       <p role="status">{settings.legacy ? "Voice settings require a newer Nova build." : settings.error}</p>
       {!settings.legacy && <Button variant="ghost" size="sm" onClick={settings.retry}>Reload options</Button>}
@@ -455,7 +455,7 @@ export function VoiceCallSettings({ settings, agentName, avatarUrl, discussionNa
                   retry={settings.retry} avatarModes={avatarModes} legacyAvatar={legacyAvatar} />
               </TabsContent>
               <TabsContent value="agent">
-                <p className="nova-voice-settings__scope">Used when a discussion follows {agentName}Ã¢â‚¬â„¢s defaults.</p>
+                <p className="nova-voice-settings__scope">Used when a discussion follows {agentName}’s defaults.</p>
                 <VoicePreferencesForm scope="agent" draft={draft} catalog={catalog} update={update}
                   retry={settings.retry} avatarModes={avatarModes} legacyAvatar={legacyAvatar} />
               </TabsContent>
