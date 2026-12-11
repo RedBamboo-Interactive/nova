@@ -369,7 +369,7 @@ export function useVoiceSession() {
             if (notice?.code === "work_failed" || notice?.code === "answer_in_chat") setDelegating(false)
           }
           if (event.type === "session.delegation.created") setDelegating(true)
-          else if (event.type === "session.output_transcript.delta" &&
+          else if ((event.type === "session.output_transcript.delta" || event.type === "session.output_transcript.preview") &&
             event.caption_reason !== "acknowledgment" && event.caption_reason !== "progress") {
             setDelegating(false)
             if (event.delegation_id) setError(null)

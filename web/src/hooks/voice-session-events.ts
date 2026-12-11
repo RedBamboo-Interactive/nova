@@ -36,7 +36,7 @@ export function applyVoiceEvent(captions: VoiceCaptionState, event: Record<strin
 }
 
 export type VoiceTranscriptRow =
-  | { id: string; timestamp: string; role: "user" | "assistant"; text: string; final: boolean; provisional?: boolean }
+  | { id: string; timestamp: string; role: "user" | "assistant"; text: string; final: boolean; provisional?: boolean; spoken?: string }
   | { id: string; timestamp: string; role: "interruption" }
   | {
       id: string; timestamp: string; role: "activity"; delegationId: string; transport: number
@@ -90,7 +90,8 @@ export function recordVoiceEvent(
   const isUser = event.type === "session.input_transcript.delta" || event.type === "session.input_transcript.committed"
   const preview = event.type === "session.input_transcript.preview"
   const previewEnded = event.type === "session.input_transcript.preview_ended"
-  const isOutput = event.type === "session.output_transcript.delta"
+  const isOutputPreview = event.type === "session.output_transcript.preview"
+  const isOutput = event.type === "session.output_transcript.delta" || isOutputPreview
   const outputEnded = event.type === "session.output_transcript.ended"
   const delegationCancelled = event.type === "session.delegation.cancelled"
   const delegationCreated = event.type === "session.delegation.created"
@@ -164,6 +165,7 @@ export function recordVoiceEvent(
     }
   }
 
+  if (isOutputPreview && !captionId) return state
   if (!captionId && !(isUser && userKey)) {
     const captions = applyVoiceEvent(state.captions, event)
     return { ...state, captions, seen, legacy: true, announcement: "" }
@@ -176,9 +178,13 @@ export function recordVoiceEvent(
   if (state.ended.has(id) || (isOutput && rawDelegationId && state.ended.has(`delegation:${rawDelegationId}`))) return state
   const existing = state.rows.find(row => row.id === id)
   if (existing && existing.role !== "user" && existing.role !== "assistant") return state
-  const final = event.caption_final === true
+  const final = !isOutputPreview && event.caption_final === true
+  // Each preview replaces the current sentence while completed sentences keep their exact text.
+  const committed = existing?.spoken ?? (existing?.provisional ? "" : existing?.text ?? "")
+  const text = committed + delta
   const row = {
-    id, role, timestamp: existing?.timestamp ?? timestamp, text: (existing?.provisional ? "" : existing?.text ?? "") + delta, final,
+    id, role, timestamp: existing?.timestamp ?? timestamp, text, final,
+    ...(isOutputPreview ? { spoken: committed } : existing?.spoken !== undefined ? { spoken: text } : {}),
   } as const
   return {
     ...state,

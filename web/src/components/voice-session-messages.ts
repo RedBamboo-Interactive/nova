@@ -28,7 +28,7 @@ export function projectVoiceMessages(
     }
     return {
       id: row.id, role: row.role, timestamp: row.timestamp,
-      parts: [{ type: "text", content: row.text, isPartial: !row.final }],
+      parts: [{ type: "text", content: row.text, isPartial: !row.final && row.spoken === undefined }],
     }
   })
 }

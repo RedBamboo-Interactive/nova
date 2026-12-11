@@ -52,3 +52,26 @@ test("a replacement preserves the visible transcript, rejects the old transport 
   assert.deepEqual(projectVoiceMessages(legacy.rows, () => []).map(block => block.parts[0]?.content), ["Prior"])
   assert.equal(legacy.rows[0]?.role === "assistant" && legacy.rows[0].final, true)
 })
+
+
+test("replies follow audio preview revisions and settle once without a second reveal", () => {
+  let state = openVoiceTranscript(1)
+  const apply = (type: string, delta: string, extra = {}) => {
+    state = recordVoiceEvent(state, { type, caption_id: "speech", delta, ...extra }, 1, timestamp)
+  }
+  const preview = "session.output_transcript.preview"
+  apply(preview, "Hel")
+  apply(preview, "Hello")
+  assert.equal(state.announcement, "")
+  let parts = projectVoiceMessages(state.rows, () => [])[0].parts
+  assert.deepEqual(parts, [{ type: "text", content: "Hello", isPartial: false }])
+
+  apply(output, "Hello. ")
+  apply(preview, "Second")
+  assert.equal(state.captions.assistant, "Hello. Second")
+  apply(output, "Second sentence.", { caption_final: true })
+  apply(preview, "Late packet")
+  assert.equal(state.rows.length, 1)
+  assert.equal(state.announcement, "Hello. Second sentence.")
+  assert.equal(projectVoiceMessages(state.rows, () => [])[0].parts[0].content, "Hello. Second sentence.")
+})
