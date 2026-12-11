@@ -220,7 +220,10 @@ public sealed class VoiceBackendForwarder(ILogger<VoiceBackendForwarder>? logger
     private async Task DeliverAsync(Tracked tracked, BackendFinal final, string mode, CancellationToken ct)
     {
         var sender = _sender;
-        var content = mode == Speak ? PrepareSpokenContent(final.Content) : PrepareContextContent(final.Content);
+        // Leaf Voice projects the original Markdown before Luna composes the delivery.
+        var content = mode != Speak ? PrepareContextContent(final.Content)
+            : tracked.ExactVoiceTurns ? Bound(final.Content.Trim(), 3_800)
+            : PrepareSpokenContent(final.Content);
         var delivered = false;
         if (sender is not null && content.Length > 0)
         {

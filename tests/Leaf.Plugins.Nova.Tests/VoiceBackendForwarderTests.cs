@@ -26,6 +26,20 @@ public sealed class VoiceBackendForwarderTests
     }
 
     [Fact]
+    public async Task Leaf_voice_gets_the_markdown_needed_to_identify_standalone_citations()
+    {
+        const string linked = "Blue Cinema lists a preview. [Listings](https://example.org/showtimes)";
+        var forwarder = new VoiceBackendForwarder();
+        var sent = new List<VoiceBackendUpdate>();
+        forwarder.AttachSender((update, _) => { sent.Add(update); return Task.FromResult(true); });
+        forwarder.Open(Voice, Discussion, AiSession, Snapshot("Idle"), exactVoiceTurns: true);
+
+        await forwarder.OnDirectAssistantMessageAsync(Discussion, "a1", linked);
+
+        Assert.Equal(linked, Assert.Single(sent).Content);
+    }
+
+    [Fact]
     public async Task A_silent_settle_is_never_spoken()
     {
         var (forwarder, sent) = Open(Snapshot("Idle", Assistant(1, "a1", "Ready.")));
