@@ -58,9 +58,12 @@ public sealed class VoiceBackendForwarder(ILogger<VoiceBackendForwarder>? logger
 
     private readonly ConcurrentDictionary<string, Tracked> _sessions = new(StringComparer.Ordinal);
     private Func<VoiceBackendUpdate, CancellationToken, Task<bool>>? _sender;
+    private Action<string>? _onVoiceBackendSettled;
 
     public void AttachSender(Func<VoiceBackendUpdate, CancellationToken, Task<bool>> sender)
         => _sender = sender;
+
+    internal void AttachSettledListener(Action<string> listener) => _onVoiceBackendSettled = listener;
 
     /// <param name="initial">The snapshot the voice session's initial history came from.</param>
     public void Open(string voiceSessionId, string discussionId, string aiSessionId,
@@ -172,7 +175,10 @@ public sealed class VoiceBackendForwarder(ILogger<VoiceBackendForwarder>? logger
             snapshot = contextual;
         }
         foreach (var tracked in trackedSessions)
+        {
             await ForwardSettledAsync(tracked, snapshot, ct);
+            if (tracked.ExactVoiceTurns) _onVoiceBackendSettled?.Invoke(tracked.VoiceSessionId);
+        }
     }
 
     private async Task ForwardSettledAsync(Tracked tracked, SessionSnapshot? snapshot, CancellationToken ct)

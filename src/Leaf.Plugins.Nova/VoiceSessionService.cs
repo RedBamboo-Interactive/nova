@@ -54,8 +54,9 @@ public sealed partial class VoiceSessionService(
         public List<VoiceCausalTurn> CausalTurns { get; } = [];
         public HashSet<string> CausalMessageUids { get; } = new(StringComparer.Ordinal);
         public long CausalOrdinal { get; set; }
-        public long FollowedOrdinal { get; set; }
-        public int Following;
+        public long FollowedOrdinal;
+        public long FollowThrough;
+        public int Following, FollowRequested;
         public FollowInput? PendingFollow { get; set; }
         public bool EndRecorded { get; set; }
         public TaskCompletionSource<bool> Closed { get; } =
@@ -256,6 +257,7 @@ public sealed partial class VoiceSessionService(
                         }
                         // From here on, what Nova says on her own reaches the voice too.
                         backendForwarder.AttachSender(SendBackendUpdateAsync);
+                        backendForwarder.AttachSettledListener(OnVoiceBackendSettled);
                         backendForwarder.Open(voiceSessionId, discussion.Id, sessionId, historySnapshot,
                             exactVoiceTurns: binding.UsesExactTurnResults);
                     }
@@ -517,7 +519,10 @@ public sealed partial class VoiceSessionService(
                         ["messageUid"] = messageUid, ["timestamp"] = DateTimeOffset.UtcNow.ToString("O"),
                         ["conversationRevision"] = revised?.ConversationRevision ?? discussion.ConversationRevision });
         if (assistantCreated && follow && binding.UsesExactTurnResults)
+        {
+            Volatile.Write(ref binding.FollowThrough, binding.CausalOrdinal);
             StartFollowing(binding);
+        }
         return true;
     }
 
@@ -589,6 +594,7 @@ public sealed partial class VoiceSessionService(
                             .Select(turn => turn.MessageUid)
                             .ToList();
                         binding.CausalTurns.RemoveAll(turn => turn.Ordinal <= causalCutoff);
+                        binding.FollowedOrdinal = Math.Max(binding.FollowedOrdinal, causalCutoff);
                         foreach (var uid in consumed) binding.CausalMessageUids.Remove(uid);
                     }
                     finally { binding.CausalGate.Release(); }
@@ -677,7 +683,11 @@ public sealed partial class VoiceSessionService(
                 && outcome.SessionId == binding.AiSessionId)
                 await InterruptVoiceInputAsync(binding, discussion, itemId,
                     binding.UsesExactTurnResults ? outcome.MessageUid ?? utterance.MessageUid : utterance.MessageUid);
-            if (binding.UsesExactTurnResults) await backendForwarder.ReplayDeferredAsync(binding.VoiceSessionId);
+            if (binding.UsesExactTurnResults)
+            {
+                await backendForwarder.ReplayDeferredAsync(binding.VoiceSessionId);
+                StartFollowing(binding);
+            }
         }
     }
 
@@ -721,8 +731,16 @@ public sealed partial class VoiceSessionService(
         }
     }
 
+    private void OnVoiceBackendSettled(string voiceSessionId)
+    {
+        if (_bindings.TryGetValue(voiceSessionId, out var binding)) StartFollowing(binding);
+    }
+
     private void StartFollowing(Binding binding)
     {
+        if (binding.Retired.IsCancellationRequested
+            || Volatile.Read(ref binding.FollowThrough) <= Volatile.Read(ref binding.FollowedOrdinal)) return;
+        Volatile.Write(ref binding.FollowRequested, 1);
         if (Interlocked.CompareExchange(ref binding.Following, 1, 0) == 0)
             _ = FollowConversationAsync(binding);
     }
@@ -730,77 +748,54 @@ public sealed partial class VoiceSessionService(
     private async Task FollowConversationAsync(Binding binding)
     {
         var ct = binding.Retired.Token;
-        var retry = true;
         try
         {
-            while (!ct.IsCancellationRequested)
+            // Coalesce nearby casual turns once. A busy backend will notify us on settlement.
+            await Task.Delay(TimeSpan.FromSeconds(3), ct);
+            Volatile.Write(ref binding.FollowRequested, 0);
+            await binding.DelegationAdmissionGate.WaitAsync(ct);
+            try
             {
-                // Coalesce a stretch of lightweight conversation and yield to delegated work.
-                await Task.Delay(TimeSpan.FromSeconds(3), ct);
-                await binding.DelegationAdmissionGate.WaitAsync(ct);
-                try
-                {
-                    if (!binding.RunningDelegations.IsEmpty) continue;
-                    var discussion = await store.GetAsync(binding.DiscussionId, ct);
-                    if (discussion is null || discussion.SessionId != binding.AiSessionId || !Owns(discussion, binding.VoiceSessionId)
-                        || DiscussionApplicationOwner.IsForeign(discussion))
-                    {
-                        retry = false;
-                        return;
-                    }
-                    VoiceCausalTurn[] turns;
-                    await binding.CausalGate.WaitAsync(ct);
-                    try { turns = binding.CausalTurns.Where(turn => turn.Ordinal > binding.FollowedOrdinal).ToArray(); }
-                    finally { binding.CausalGate.Release(); }
-                    if (turns.Length == 0) return;
+                if (!binding.RunningDelegations.IsEmpty) return;
+                var discussion = await store.GetAsync(binding.DiscussionId, ct);
+                if (discussion is null || discussion.SessionId != binding.AiSessionId || !Owns(discussion, binding.VoiceSessionId)
+                    || DiscussionApplicationOwner.IsForeign(discussion)) return;
 
-                    var probe = await redCompute.ProbeSessionAsync(binding.AiSessionId, ct);
-                    if (!probe.Reachable || probe.Status is null or "Stopped")
-                    {
-                        retry = false;
-                        return;
-                    }
-                    if (probe.Status != "Idle" || !binding.RunningDelegations.IsEmpty) continue;
+                VoiceCausalTurn[] turns;
+                await binding.CausalGate.WaitAsync(ct);
+                try { turns = binding.CausalTurns.Where(turn => turn.Ordinal > binding.FollowedOrdinal).ToArray(); }
+                finally { binding.CausalGate.Release(); }
+                if (turns.Length == 0) return;
 
-                    binding.PendingFollow = null; // The previous internal turn is settled.
-                    var through = turns[^1].Ordinal;
-                    var uid = $"voice-follow:{binding.VoiceSessionId}:{through}";
-                    ct.ThrowIfCancellationRequested();
-                    // Retain the admission identity if the call is closed during the send.
-                    var outcome = await pipeline.SendVoiceFollowAsync(discussion, binding.AiSessionId,
-                        BuildVoiceFollowContent(turns), uid, CancellationToken.None);
-                    if (outcome.SessionId == binding.AiSessionId && outcome.MessageUid == uid
-                        && outcome.QueueItemId is { Length: > 0 } itemId)
-                        binding.PendingFollow = new(itemId, uid);
-                    if (!outcome.Success)
-                    {
-                        retry = false;
-                        return;
-                    }
-                    await binding.CausalGate.WaitAsync(ct);
-                    try { binding.FollowedOrdinal = through; }
-                    finally { binding.CausalGate.Release(); }
-                }
-                finally { binding.DelegationAdmissionGate.Release(); }
+                var probe = await redCompute.ProbeSessionAsync(binding.AiSessionId, ct);
+                if (!probe.Reachable || probe.Status != "Idle" || !binding.RunningDelegations.IsEmpty) return;
+
+                binding.PendingFollow = null; // The previous internal turn is settled.
+                var through = turns[^1].Ordinal;
+                var uid = $"voice-follow:{binding.VoiceSessionId}:{through}";
+                ct.ThrowIfCancellationRequested();
+                // Retain the admission identity if the call is closed during the send.
+                var outcome = await pipeline.SendVoiceFollowAsync(discussion, binding.AiSessionId,
+                    BuildVoiceFollowContent(turns), uid, CancellationToken.None);
+                if (outcome.SessionId == binding.AiSessionId && outcome.MessageUid == uid
+                    && outcome.QueueItemId is { Length: > 0 } itemId)
+                    binding.PendingFollow = new(itemId, uid);
+                if (!outcome.Success) return;
+                await binding.CausalGate.WaitAsync(ct);
+                try { binding.FollowedOrdinal = through; }
+                finally { binding.CausalGate.Release(); }
             }
+            finally { binding.DelegationAdmissionGate.Release(); }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
         catch (Exception ex)
         {
-            retry = false;
             logger.LogWarning(ex, "Could not synchronize conversation for Leaf Voice session {VoiceSessionId}", binding.VoiceSessionId);
         }
         finally
         {
             Volatile.Write(ref binding.Following, 0);
-            if (retry && !ct.IsCancellationRequested)
-            {
-                await binding.CausalGate.WaitAsync(CancellationToken.None);
-                bool remaining;
-                try { remaining = binding.CausalTurns.Any(turn => turn.Ordinal > binding.FollowedOrdinal); }
-                finally { binding.CausalGate.Release(); }
-                if (remaining) StartFollowing(binding);
-            }
+            if (Volatile.Read(ref binding.FollowRequested) != 0) StartFollowing(binding);
         }
     }
 

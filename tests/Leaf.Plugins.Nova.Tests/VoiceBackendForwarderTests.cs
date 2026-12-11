@@ -40,6 +40,21 @@ public sealed class VoiceBackendForwarderTests
     }
 
     [Fact]
+    public async Task Sol_follow_is_notified_only_by_a_settled_backend_for_the_exact_call()
+    {
+        var forwarder = new VoiceBackendForwarder();
+        var settled = new List<string>();
+        forwarder.AttachSettledListener(settled.Add);
+        forwarder.Open(Voice, Discussion, AiSession, Snapshot("Idle"), exactVoiceTurns: true);
+        await forwarder.OnSettledAsync(Discussion, AiSession, Snapshot("Active"));
+        await forwarder.OnSettledAsync(Discussion, "another-session", Snapshot("Idle"));
+        Assert.Empty(settled);
+
+        await forwarder.OnSettledAsync(Discussion, AiSession, Snapshot("Idle"));
+        Assert.Equal([Voice], settled);
+    }
+
+    [Fact]
     public async Task A_silent_settle_is_never_spoken()
     {
         var (forwarder, sent) = Open(Snapshot("Idle", Assistant(1, "a1", "Ready.")));
