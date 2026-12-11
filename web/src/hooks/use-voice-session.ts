@@ -9,7 +9,14 @@ import { useScreenWakeLock } from "./use-screen-wake-lock"
 import type { VoiceCallSelection } from "../lib/voice-call-options"
 import { isRemoteVoiceOrigin, voiceRelayConfig, waitForIceGathering, type VoiceRelayPreflight } from "../lib/voice-relay"
 
-export type VoiceSessionPhase = "idle" | "ready" | "starting" | "connected" | "degraded" | "closing" | "closed" | "error"
+export type VoiceSessionPhase = "idle" | "ready" | "starting" | "connected" | "degraded" | "paused" | "closing" | "closed" | "error"
+
+export interface VoiceCallOrigin {
+  discussionId: string
+  discussionName: string
+  agentName: string
+  avatarUrl?: string | null
+}
 
 const VOICE_MODE_EXIT_MS = 160
 
@@ -22,8 +29,19 @@ interface VoiceSessionAdmission {
   answerSdp: string
 }
 
-export function useVoiceSession(discussionId: string | null) {
-  const [phase, setPhase] = useState<VoiceSessionPhase>("idle")
+function closeVoiceSession(discussionId: string, sessionId: string) {
+  return api.postKeepAlive(`/api/apps/nova/discussions/${encodeURIComponent(discussionId)}/voice-sessions/${encodeURIComponent(sessionId)}/close`)
+    .catch(() => undefined)
+}
+
+export function useVoiceSession() {
+  const [phase, updatePhase] = useState<VoiceSessionPhase>("idle")
+  const phaseRef = useRef<VoiceSessionPhase>("idle")
+  const setPhase = useCallback((next: VoiceSessionPhase) => {
+    phaseRef.current = next
+    updatePhase(next)
+  }, [])
+  const [origin, setOrigin] = useState<VoiceCallOrigin | null>(null)
   const [sessionId, setSessionId] = useState<string | null>(null)
   const [activeSelection, setActiveSelection] = useState<VoiceCallSelection | null>(null)
   const [muted, setMuted] = useState(false)
@@ -36,7 +54,11 @@ export function useVoiceSession(discussionId: string | null) {
   const streamRef = useRef<MediaStream | null>(null)
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const sessionRef = useRef<string | null>(null)
-  const discussionRef = useRef<string | null>(null)
+  const originRef = useRef<VoiceCallOrigin | null>(null)
+  const selectionRef = useRef<VoiceCallSelection | undefined>(undefined)
+  const mutedRef = useRef(false)
+  const admissionRef = useRef<Promise<VoiceSessionAdmission | null> | null>(null)
+  const closeRef = useRef<ReturnType<typeof closeVoiceSession> | null>(null)
   const closeTimerRef = useRef<number | null>(null)
   const startAttemptRef = useRef(0)
   const startingRef = useRef<number | null>(null)
@@ -65,7 +87,10 @@ export function useVoiceSession(discussionId: string | null) {
     closeTimerRef.current = window.setTimeout(() => {
       closeTimerRef.current = null
       sessionRef.current = null
-      discussionRef.current = null
+      originRef.current = null
+      selectionRef.current = undefined
+      mutedRef.current = false
+      setOrigin(null)
       setSessionId(null)
       setActiveSelection(null)
       setStartedAt(null)
@@ -74,16 +99,17 @@ export function useVoiceSession(discussionId: string | null) {
       setTranscript(openVoiceTranscript())
       setPhase("closed")
     }, VOICE_MODE_EXIT_MS)
-  }, [])
+  }, [setPhase])
 
-  const open = useCallback(() => {
-    if (!discussionId || (phase !== "idle" && phase !== "closed")) return
+  const open = useCallback((callOrigin: VoiceCallOrigin) => {
+    if (originRef.current) return false
     if (closeTimerRef.current !== null) {
       window.clearTimeout(closeTimerRef.current)
       closeTimerRef.current = null
     }
     startAttemptRef.current++
-    discussionRef.current = discussionId
+    originRef.current = callOrigin
+    setOrigin(callOrigin)
     setSessionId(null)
     setStartedAt(null)
     setMuted(false)
@@ -91,28 +117,42 @@ export function useVoiceSession(discussionId: string | null) {
     setError(null)
     setTranscript(openVoiceTranscript())
     setPhase("ready")
-  }, [discussionId, phase])
+    return true
+  }, [setPhase])
 
-  const stop = useCallback(async () => {
-    if (phase === "idle" || phase === "closed" || phase === "closing") return
+  const disconnect = useCallback((pause: boolean) => {
+    const current = phaseRef.current
+    if (current === "idle" || current === "closed" || current === "closing" || (pause && current === "paused")) return
+    const resumable = pause && (current === "starting" || current === "connected" || current === "degraded")
     startAttemptRef.current++
-    const currentDiscussion = discussionRef.current
-    const currentSession = sessionRef.current
     startingRef.current = null
     gatheringRef.current?.abort()
-    setPhase("closing")
     releaseMedia()
-    finishCloseAfterTransition()
-    if (currentDiscussion && currentSession) {
-      try {
-        await api.post(`/api/apps/nova/discussions/${encodeURIComponent(currentDiscussion)}/voice-sessions/${encodeURIComponent(currentSession)}/close`)
-      } catch { /* transport is already closed locally */ }
+    const currentDiscussion = originRef.current?.discussionId
+    const currentSession = sessionRef.current
+    sessionRef.current = null
+    if (currentDiscussion && currentSession) closeRef.current = closeVoiceSession(currentDiscussion, currentSession)
+    if (resumable) {
+      setSessionId(null)
+      setStartedAt(null)
+      setDelegating(false)
+      setError(null)
+      setPhase("paused")
+    } else {
+      setPhase("closing")
+      finishCloseAfterTransition()
     }
-  }, [finishCloseAfterTransition, phase, releaseMedia])
+  }, [finishCloseAfterTransition, releaseMedia, setPhase])
+
+  const stop = useCallback(() => disconnect(false), [disconnect])
 
   const start = useCallback(async (selection?: VoiceCallSelection, reconnect = false) => {
-    const canStart = reconnect ? phase === "connected" || phase === "degraded" : phase === "ready" || phase === "error"
-    if (!discussionId || !canStart || startingRef.current !== null) return
+    const discussionId = originRef.current?.discussionId
+    const current = phaseRef.current
+    const resuming = current === "paused"
+    const canStart = reconnect ? current === "connected" || current === "degraded" : current === "ready" || current === "error" || resuming
+    if (!discussionId || !canStart || startingRef.current !== null || document.visibilityState === "hidden") return
+    if (!reconnect) selectionRef.current = selection
     if (closeTimerRef.current !== null) {
       window.clearTimeout(closeTimerRef.current)
       closeTimerRef.current = null
@@ -130,7 +170,13 @@ export function useVoiceSession(discussionId: string | null) {
     let pendingPeer: RTCPeerConnection | null = null
     let pendingStream: MediaStream | null = null
     let switchedTransport = false
-    discussionRef.current = discussionId
+    const discardPendingMedia = () => {
+      pendingPeer?.close()
+      pendingPeer = null
+      pendingStream?.getTracks().forEach(track => track.stop())
+      pendingStream = null
+    }
+    gathering.signal.addEventListener("abort", discardPendingMedia, { once: true })
     setError(null)
     try {
       let relay: VoiceRelayPreflight | undefined
@@ -162,7 +208,7 @@ export function useVoiceSession(discussionId: string | null) {
       }
       if (input.notice) setError(input.notice)
       if (!retainedStream) pendingStream = stream
-      stream.getAudioTracks().forEach(track => { track.enabled = !muted })
+      stream.getAudioTracks().forEach(track => { track.enabled = !mutedRef.current })
       const pc = new RTCPeerConnection(config)
       pendingPeer = pc
       stream.getAudioTracks().forEach(track => pc.addTrack(track, stream))
@@ -175,6 +221,12 @@ export function useVoiceSession(discussionId: string | null) {
       if (attempt !== startAttemptRef.current) return
       if (config) voiceRelayConfig(relay!)
 
+      // An old admission may have completed after the user paused or ended.
+      // Wait for its exact close before replacing the server's discussion binding.
+      await admissionRef.current?.catch(() => undefined)
+      await closeRef.current
+      if (attempt !== startAttemptRef.current) return
+
       if (reconnect) {
         streamRef.current = null
         releaseMedia()
@@ -186,7 +238,7 @@ export function useVoiceSession(discussionId: string | null) {
       pendingStream = null
       peerRef.current = pc
       pendingPeer = null
-      setTranscript(current => openVoiceTranscript(attempt, reconnect ? current : undefined))
+      setTranscript(previous => openVoiceTranscript(attempt, reconnect || resuming ? previous : undefined))
 
       const audio = new Audio()
       audio.autoplay = true
@@ -239,6 +291,7 @@ export function useVoiceSession(discussionId: string | null) {
             ++startAttemptRef.current
             startingRef.current = null
             gatheringRef.current?.abort()
+            sessionRef.current = null
             setPhase("closing")
             releaseMedia()
             finishCloseAfterTransition()
@@ -248,16 +301,27 @@ export function useVoiceSession(discussionId: string | null) {
         } catch { /* ignore unknown provider events */ }
       }
 
-      const admission = await api.post<VoiceSessionAdmission>(base, { offerSdp, selection, relayTicket: relay?.relayTicket })
+      const pendingAdmission = api.post<VoiceSessionAdmission>(base, { offerSdp, selection, relayTicket: relay?.relayTicket })
+        .then(async admission => {
+          if (attempt === startAttemptRef.current) return admission
+          await closeVoiceSession(discussionId, admission.id)
+          return null
+        })
+      admissionRef.current = pendingAdmission
+      const admission = await pendingAdmission.finally(() => {
+        if (admissionRef.current === pendingAdmission) admissionRef.current = null
+      })
+      if (!admission) return
       replacementSession = admission.id
       if (attempt !== startAttemptRef.current) {
-        await api.post(`${base}/${encodeURIComponent(admission.id)}/close`).catch(() => undefined)
+        closeRef.current = closeVoiceSession(discussionId, admission.id)
         return
       }
       sessionRef.current = admission.id
-      discussionRef.current = discussionId
       setSessionId(admission.id)
-      setActiveSelection(selection ?? { provider: admission.provider, voice: admission.voice })
+      const applied = selection ?? { provider: admission.provider, voice: admission.voice }
+      selectionRef.current = applied
+      setActiveSelection(applied)
       await pc.setRemoteDescription({ type: "answer", sdp: admission.answerSdp })
     } catch (caught) {
       if (attempt !== startAttemptRef.current) return
@@ -272,16 +336,21 @@ export function useVoiceSession(discussionId: string | null) {
       setActiveSelection(null)
       setPhase("error")
       const abandoned = replacementSession ?? previousSession
-      if (abandoned) void api.post(`${base}/${encodeURIComponent(abandoned)}/close`).catch(() => undefined)
+      if (abandoned) closeRef.current = closeVoiceSession(discussionId, abandoned)
     } finally {
-      pendingPeer?.close()
-      pendingStream?.getTracks().forEach(track => track.stop())
+      gathering.signal.removeEventListener("abort", discardPendingMedia)
+      discardPendingMedia()
       if (gatheringRef.current === gathering) gatheringRef.current = null
       if (startingRef.current === attempt) startingRef.current = null
     }
-  }, [discussionId, finishCloseAfterTransition, muted, phase, releaseMedia])
+  }, [finishCloseAfterTransition, releaseMedia, setPhase])
+
+  const resume = useCallback(() => {
+    if (phaseRef.current === "paused") void start(selectionRef.current)
+  }, [start])
 
   const applyVoice = useCallback(async (selection: VoiceCallSelection) => {
+    const discussionId = originRef.current?.discussionId
     if (!discussionId || !sessionRef.current || !activeSelection) return
     const change = voiceChange(activeSelection, selection)
     if (change === "unchanged") return
@@ -292,41 +361,41 @@ export function useVoiceSession(discussionId: string | null) {
     const session = sessionRef.current
     const route = `/api/apps/nova/discussions/${encodeURIComponent(discussionId)}/voice-sessions/${encodeURIComponent(session)}/voice`
     await api.post(route, { voice: selection.voice })
-    if (sessionRef.current === session) setActiveSelection(selection)
-  }, [activeSelection, discussionId, start])
+    if (sessionRef.current === session) {
+      selectionRef.current = selection
+      setActiveSelection(selection)
+    }
+  }, [activeSelection, start])
 
   const toggleMute = useCallback(() => {
-    const next = !muted
+    if (phaseRef.current !== "connected" && phaseRef.current !== "degraded") return
+    const next = !mutedRef.current
+    mutedRef.current = next
     streamRef.current?.getAudioTracks().forEach(track => { track.enabled = !next })
     setMuted(next)
-  }, [muted])
-
-  useEffect(() => {
-    if (discussionRef.current && discussionRef.current !== discussionId) void stop()
-  }, [discussionId, stop])
+  }, [])
   useEffect(() => {
     const closeWhenBackgrounded = () => {
-      if (shouldCloseVoiceWhenHidden(document.visibilityState)) void stop()
+      if (shouldCloseVoiceWhenHidden(document.visibilityState)) disconnect(true)
     }
-    const closeWhenPageLeaves = () => { void stop() }
+    const closeWhenPageLeaves = () => stop()
     document.addEventListener("visibilitychange", closeWhenBackgrounded)
     window.addEventListener("pagehide", closeWhenPageLeaves)
     return () => {
       document.removeEventListener("visibilitychange", closeWhenBackgrounded)
       window.removeEventListener("pagehide", closeWhenPageLeaves)
     }
-  }, [stop])
+  }, [disconnect, stop])
   useEffect(() => () => {
     startAttemptRef.current++
     gatheringRef.current?.abort()
     if (closeTimerRef.current !== null) window.clearTimeout(closeTimerRef.current)
-    const currentDiscussion = discussionRef.current
+    const currentDiscussion = originRef.current?.discussionId
     const currentSession = sessionRef.current
+    sessionRef.current = null
     releaseMedia()
-    if (currentDiscussion && currentSession) {
-      void api.post(`/api/apps/nova/discussions/${encodeURIComponent(currentDiscussion)}/voice-sessions/${encodeURIComponent(currentSession)}/close`).catch(() => undefined)
-    }
+    if (currentDiscussion && currentSession) void closeVoiceSession(currentDiscussion, currentSession)
   }, [releaseMedia])
 
-  return { phase, sessionId, muted, startedAt, delegating, error, transcript, captions: transcript.captions, activeSelection, open, start, stop, toggleMute, applyVoice }
+  return { origin, phase, sessionId, muted, startedAt, delegating, error, transcript, captions: transcript.captions, activeSelection, open, start, stop, resume, toggleMute, applyVoice }
 }

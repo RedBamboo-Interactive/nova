@@ -6,7 +6,7 @@
   "whatYouGet": [
     "Un écran Nova avec le Chat, où tu discutes avec tes Agents.",
     "Un onglet Journal pour lire les notes et fichiers de mémoire de tes Agents.",
-    "La voix : maintiens une touche pour parler, plus une petite fenêtre de chat toujours visible (Float Nova, Ctrl+Alt+N sur PC)."
+    "La dictée et les appels vocaux qui te suivent quand tu navigues dans Leaf. Sur les ordinateurs compatibles, tu peux détacher l’appel dans la fenêtre Float, toujours visible."
   ],
   "cost": {
     "note": "Nova est gratuit. Le service d'IA utilisé par tes Agents peut avoir son propre coût."
@@ -28,8 +28,8 @@
       "body": "Appuie sur le bouton de nouvelle discussion, choisis l'Agent à qui tu veux parler, puis écris dans le champ de message."
     },
     "try-voice": {
-      "title": "Essaie la voix (facultatif)",
-      "body": "Dans les réglages de Nova, tu peux choisir ton micro et la touche à maintenir pour parler. Maintiens-la, parle, puis relâche."
+      "title": "Lance un appel vocal",
+      "body": "Ouvre le menu de la discussion, choisis la voix, puis lance l’appel. Tu peux continuer à naviguer dans Leaf pendant que tu parles. Sur ordinateur, détache l’appel dans Float. Sur mobile, réduis-le dans la barre d’appel. Pour dicter un message, maintiens la touche de dictée, parle, puis relâche-la."
     }
   },
   "useCases": {
@@ -57,7 +57,7 @@
   "limitations": [
     "Nova sert à discuter, ce n'est pas l'IA elle-même : les réponses dépendent du service d'IA derrière chaque Agent.",
     "Float Nova demande un ordinateur de bureau et ne marche pas sur téléphone ni tablette.",
-    "Float Nova a besoin que la page principale de Leaf reste ouverte en arrière-plan."
+    "La page principale de Leaf doit rester ouverte pour utiliser Float Nova. Sur mobile, quitter Leaf ou verrouiller le téléphone suspend le micro. Si la page est toujours ouverte à ton retour, tu peux reprendre l’appel."
   ],
   "troubleshooting": {
     "no-float": {
@@ -70,7 +70,7 @@
     },
     "float-closed": {
       "symptom": "Float Nova s'est fermé tout seul",
-      "fix": "Il dépend de la page principale de Leaf, qui doit rester ouverte. Garde Leaf ouvert dans sa propre fenêtre, puis rouvre Float Nova avec Ctrl+Alt+N."
+      "fix": "Si tu étais en appel et que la page principale est toujours ouverte, retrouve la barre d’appel dans Leaf. Tu peux détacher l’appel à nouveau. Pour rouvrir le chat flottant, utilise Ctrl+Alt+N."
     }
   }
 }

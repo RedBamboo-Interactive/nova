@@ -1,5 +1,6 @@
 import type { LeafAppPlugin } from "@redbamboo/utility"
 import { NovaApp } from "./App"
+import { VoiceCallService } from "./components/voice-call-service"
 import { NovaSettingsPanel } from "./components/NovaSettingsPanel"
 import {
   FLOATING_NOVA_COMMAND_ID,
@@ -14,7 +15,7 @@ import { ASK_NOVA_PROVIDERS } from "./lib/ask-nova-actions"
 export const plugin: LeafAppPlugin = {
   id: "nova",
   Page: NovaApp,
-  shellServices: { "floating-chat-controller": FloatingNovaService },
+  shellServices: { "leaf-voice": VoiceCallService, "floating-chat-controller": FloatingNovaService },
   commands: getFloatingNovaSupport().supported ? [{
     id: FLOATING_NOVA_COMMAND_ID,
     label: "Float Nova",

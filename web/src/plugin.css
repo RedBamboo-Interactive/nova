@@ -558,3 +558,129 @@
   .nova-voice-settings__tabs [data-slot="tabs-trigger"] { padding-inline: 9px; }
 }
 .nova-voice-settings__flag { width: 18px; height: 12px; flex: none; border-radius: 2px; }
+
+/* The call bar sits in the shell's mobile flex column or floats above the desktop work area. */
+.nova-voice-call-bar-scope {
+  position: fixed;
+  z-index: 45;
+  inset: auto 1rem max(1rem, env(safe-area-inset-bottom)) auto;
+  width: min(22rem, calc(100vw - 2rem));
+}
+.nova-voice-call-bar-scope[data-in-shell] {
+  position: relative;
+  inset: auto;
+  width: 100%;
+  flex: none;
+  padding: 0.5rem max(0.625rem, env(safe-area-inset-right))
+    max(0.5rem, env(safe-area-inset-bottom)) max(0.625rem, env(safe-area-inset-left));
+}
+.nova-voice-call-bar {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.375rem;
+  color: var(--foreground);
+  background: color-mix(in srgb, var(--popover) 91%, var(--primary));
+  border: 1px solid color-mix(in srgb, var(--border) 65%, var(--primary));
+  border-radius: 0.75rem;
+  box-shadow: 0 0.375rem 1.25rem rgb(0 0 0 / 0.18);
+}
+.nova-voice-call-bar[data-state="paused"],
+.nova-voice-call-bar[data-state="error"] {
+  background: var(--popover);
+  border-color: var(--border);
+}
+.nova-voice-call-bar > button:not(.nova-voice-call-bar__open) { flex: none; }
+.nova-voice-call-bar-scope[data-in-shell] .nova-voice-call-bar > button {
+  min-height: 2.75rem;
+}
+.nova-voice-call-bar-scope[data-in-shell] .nova-voice-call-bar > button[data-size="icon"] {
+  min-width: 2.75rem;
+}
+.nova-voice-call-bar .nova-voice-call-bar__open {
+  flex: 1;
+  min-width: 0;
+  height: auto;
+  justify-content: space-between;
+  color: inherit;
+  padding: 0.25rem 0.375rem;
+  text-align: start;
+}
+.nova-voice-call-identity {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.nova-voice-call-identity img,
+.nova-voice-call-identity__placeholder {
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  flex: none;
+  object-fit: cover;
+  border-radius: 0.5rem;
+  background: var(--muted);
+}
+.nova-voice-call-identity__labels { display: grid; gap: 0.125rem; min-width: 0; }
+.nova-voice-call-identity__labels strong,
+.nova-voice-call-identity__discussion { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nova-voice-call-identity__labels strong { font-size: 0.8125rem; }
+.nova-voice-call-identity__discussion { font-size: 0.75rem; color: var(--muted-foreground); }
+.nova-voice-call-status {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  font-size: 0.6875rem;
+  line-height: 1.15;
+  color: var(--muted-foreground);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.nova-voice-call-status::before {
+  content: "";
+  width: 0.375rem;
+  height: 0.375rem;
+  flex: none;
+  border-radius: 50%;
+  background: currentColor;
+}
+.nova-voice-call-status[data-state="connected"] { color: var(--primary); }
+.nova-voice-call-status[data-state="connected"][data-muted],
+.nova-voice-call-status[data-state="degraded"] { color: var(--color-accent-gold, var(--muted-foreground)); }
+.nova-float-voice {
+  display: flex;
+  height: 100%;
+  flex-direction: column;
+  gap: 0.625rem;
+  padding: 0.75rem;
+  color: var(--foreground);
+  background: var(--popover);
+  overflow-y: auto;
+}
+.nova-float-voice > .nova-voice-call-identity { flex: none; }
+.nova-float-voice__caption {
+  padding: 0.5rem 0.625rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  background: var(--background);
+}
+.nova-float-voice__caption h2 {
+  margin: 0 0 0.25rem;
+  color: var(--primary);
+  font-size: 0.6875rem;
+  font-weight: 600;
+}
+.nova-float-voice__caption p {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  overflow-wrap: anywhere;
+  font-size: 0.8125rem;
+}
+.nova-float-voice__actions { display: flex; align-items: center; gap: 0.375rem; margin-top: auto; }
+.nova-float-voice__actions > button { flex-shrink: 0; }

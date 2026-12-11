@@ -8,7 +8,7 @@
   "whatYouGet": [
     "A Nova screen with Chat, where you hold discussions with your Agents.",
     "A Journal tab to read the notes and memory files your Agents keep.",
-    "Voice: hold a key to talk, plus an optional small always-on-top chat window (Float Nova, Ctrl+Alt+N on desktop)."
+    "Voice dictation and live calls that stay with you as you move around Leaf. On supported desktops, pop a call into the always-on-top Float window."
   ],
   "runsWhere": "hybrid",
   "cost": {
@@ -41,8 +41,8 @@
     },
     {
       "id": "try-voice",
-      "title": "Try your voice (optional)",
-      "body": "In Nova's settings you can choose your microphone and the key you hold to talk. Hold that key, speak, then let go."
+      "title": "Start a live call",
+      "body": "Open the conversation actions, choose Voice, then Call. You can move around Leaf while talking. Use Pop out call on desktop or minimize to the call bar on mobile. To dictate a message instead, hold your talk key, speak, then let go."
     }
   ],
   "useCases": [
@@ -74,7 +74,7 @@
   "limitations": [
     "Nova is the place to talk, not the AI itself: answers depend on the AI service behind each Agent.",
     "Float Nova needs a desktop computer and does not work on phones or tablets.",
-    "Float Nova needs the main Leaf page to stay open in the background."
+    "Float Nova needs the main Leaf page to stay open. On mobile, leaving Leaf or locking the phone pauses capture. If the page is still open when you return, choose Resume call."
   ],
   "troubleshooting": [
     {
@@ -90,7 +90,7 @@
     {
       "id": "float-closed",
       "symptom": "Float Nova closed by itself",
-      "fix": "It depends on the main Leaf page staying open. Keep Leaf open in its own window, then open Float Nova again with Ctrl+Alt+N."
+      "fix": "If you were on a call and the main Leaf page is still open, look for its call bar there. You can pop the call out again. To reopen Float chat, use Ctrl+Alt+N."
     }
   ],
   "agent": {

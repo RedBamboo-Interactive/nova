@@ -8,6 +8,7 @@ const lifecycleSource = readFileSync(new URL("../lib/voice-session-lifecycle.ts"
 const wakeLockSource = readFileSync(new URL("../hooks/use-screen-wake-lock.ts", import.meta.url), "utf8")
 const cssSource = readFileSync(new URL("../plugin.css", import.meta.url), "utf8")
 const chatViewSource = readFileSync(new URL("../panels/ChatView.tsx", import.meta.url), "utf8")
+const callServiceSource = readFileSync(new URL("./voice-call-service.tsx", import.meta.url), "utf8")
 
 test("voice mode has a docked pane and an immersive modal backed by the active Agent portrait", () => {
   assert.match(panelSource, /fixed inset-0/)
@@ -38,9 +39,10 @@ test("voice controls and surfaces use the Leaf design language", () => {
 })
 
 test("opening voice mode is free and only the green Call control starts admission", () => {
-  assert.match(hookSource, /const open = useCallback\(\(\) => \{[\s\S]*setPhase\("ready"\)/)
-  assert.match(hookSource, /if \(discussionRef\.current && discussionRef\.current !== discussionId\) void stop\(\)/)
-  assert.match(chatViewSource, /const openVoice = useCallback\(\(\) => \{\s*setMobileTab\(1\)\s*voiceSession\.open\(\)/)
+  assert.match(hookSource, /const open = useCallback\(\(callOrigin: VoiceCallOrigin\) => \{[\s\S]*setPhase\("ready"\)/)
+  assert.match(callServiceSource, /const call = useVoiceSession\(\)/)
+  assert.doesNotMatch(chatViewSource, /useVoiceSession\(/)
+  assert.match(chatViewSource, /voiceSurface\?\.open\(\{\s*discussionId: activeDiscussion\.id/)
   assert.match(chatViewSource, /onVoice: owningApp \? undefined : openVoice,/)
   assert.match(panelSource, /onClick=\{canStart \? \(\) => onStart\(settings.selection\) : onEnd\}/)
   assert.match(cssSource, /--nova-voice-call: #22c55e/)
@@ -81,7 +83,7 @@ test("voice mode keeps the visible screen awake and preserves desktop multitaski
   assert.match(wakeLockSource, /navigator\.wakeLock/)
   assert.match(wakeLockSource, /request\("screen"\)/)
   assert.match(wakeLockSource, /generation !== this\.generation/)
-  assert.match(hookSource, /shouldCloseVoiceWhenHidden\(document\.visibilityState\)\) void stop\(\)/)
+  assert.match(hookSource, /shouldCloseVoiceWhenHidden\(document\.visibilityState\)\) disconnect\(true\)/)
   assert.match(lifecycleSource, /visibilityState === "hidden" && isMobileClient\(targetNavigator\)/)
   assert.match(hookSource, /window\.addEventListener\("pagehide", closeWhenPageLeaves\)/)
 })

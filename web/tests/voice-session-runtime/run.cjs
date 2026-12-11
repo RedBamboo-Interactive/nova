@@ -318,7 +318,7 @@ async function verifyRelay(browser, localUrl, remoteUrl) {
       "voice-sessions", "voice-relay-credentials", "voice-sessions",
     ])
     await click("Reconnect call")
-    await state("error", "Remote Local Voice relay is unavailable for this discussion or Nova server version.")
+    await state("error", "Leaf Voice relay is unavailable for this discussion or Nova server version.")
     await state("phase", "connected")
     await state("session", "call-2")
     assert.equal(admitted.length, 2)

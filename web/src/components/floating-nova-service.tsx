@@ -35,6 +35,8 @@ import {
   type FloatingNovaCaptureContextRequest,
 } from "../lib/floating-context"
 import { createFloatingNovaRoots, mirrorNovaCssTheme } from "../lib/floating-css-scope"
+import { getVoiceCallSurface, useVoiceCallSurface } from "../lib/voice-call-surface"
+import { FloatingVoiceCall } from "./voice-call-controls"
 
 export const FLOATING_NOVA_SURFACE_ID = "nova:floating-chat"
 export const FLOATING_NOVA_COMMAND_ID = "nova:float-chat"
@@ -129,6 +131,8 @@ function FloatingNovaContent({
 
 export function FloatingNovaService() {
   const navigate = useNavigate()
+  const voiceSurface = useVoiceCallSurface()
+  const microphoneReserved = voiceSurface?.microphoneReserved ?? false
   const support = useMemo(getFloatingNovaSupport, [])
   const { key: pushToTalkKey } = usePushToTalkSettings()
   const [surfaceState, setSurfaceState] = useState<UiSurfaceState>(support.supported ? "closed" : "unsupported")
@@ -156,13 +160,13 @@ export function FloatingNovaService() {
     const event = parseGlobalInputEvent(data)
     const lease = globalInputLeaseRef.current
     const target = windowRef.current?.document
-    if (!event || !lease || !target) return
+    if (!event || !lease || !target || getVoiceCallSurface()?.microphoneReserved) return
     if (event.key !== pushToTalkKey || !event.leaseIds.includes(lease.leaseId)) return
     dispatchGlobalPushToTalk(target, { key: event.key, pressed: event.pressed })
   })
 
   useEffect(() => {
-    if (!pipWindow) {
+    if (!pipWindow || microphoneReserved) {
       globalInputStateRef.current = "inactive"
       setGlobalInputState("inactive")
       return
@@ -230,7 +234,7 @@ export function FloatingNovaService() {
       globalInputLeaseRef.current = null
       releaseLease(lease)
     }
-  }, [pipWindow, pushToTalkKey])
+  }, [microphoneReserved, pipWindow, pushToTalkKey])
 
   const updateSelectedDiscussion = useCallback((id: string) => {
     selectedRef.current = id
@@ -253,7 +257,7 @@ export function FloatingNovaService() {
     navigate(id ? `/apps/nova/chat/${id}` : "/apps/nova/chat")
   }, [closeSurface, navigate])
 
-  const openSurface = useCallback((discussionId?: string): Promise<UiSurfaceActionResult> => {
+  const openSurface = useCallback((discussionId?: string, forCall = false): Promise<UiSurfaceActionResult> => {
     const existing = windowRef.current
     const alreadyOpen = Boolean(existing && !existing.closed)
     const alreadyOpening = Boolean(openingPromiseRef.current)
@@ -293,7 +297,7 @@ export function FloatingNovaService() {
     }
 
     const controller = (window as Window & FloatingNovaWindow).documentPictureInPicture!
-    const requestedBounds = readFloatingWindowBounds(localStorage)
+    const requestedBounds = forCall ? { width: 356, height: 268 } : readFloatingWindowBounds(localStorage)
     stateRef.current = "opening"
     setSurfaceState("opening")
     notifyUiSurfaceChanged(FLOATING_NOVA_SURFACE_ID)
@@ -302,7 +306,7 @@ export function FloatingNovaService() {
     const opening = controller.requestWindow({
       width: requestedBounds.width,
       height: requestedBounds.height,
-      preferInitialWindowPlacement: false,
+      preferInitialWindowPlacement: forCall,
     }).then((openedWindow) => {
       presentationCleanupRef.current?.()
       // RedLeaf scopes Nova's stylesheet to [data-plugin-css="nova"]; this window is
@@ -310,8 +314,11 @@ export function FloatingNovaService() {
       const { root, portalContainer } = createFloatingNovaRoots<HTMLDivElement>(openedWindow.document, document.documentElement)
       presentationCleanupRef.current = copyDocumentPresentation(openedWindow.document, [root, portalContainer])
 
-      const persistBounds = () => writeFloatingWindowBounds(localStorage, openedWindow)
+      const persistBounds = () => {
+        if (!forCall) writeFloatingWindowBounds(localStorage, openedWindow)
+      }
       const handleClosed = () => {
+        getVoiceCallSurface()?.floatClosed()
         persistBounds()
         openedWindow.removeEventListener("resize", persistBounds)
         presentationCleanupRef.current?.()
@@ -340,7 +347,7 @@ export function FloatingNovaService() {
       setOverlayRoot(portalContainer)
       setSurfaceState("open")
       notifyUiSurfaceChanged(FLOATING_NOVA_SURFACE_ID)
-      void api.post(`/api/ui/window-placements/${encodeURIComponent(FLOATING_NOVA_SURFACE_ID)}/attachments`, {
+      if (!forCall) void api.post(`/api/ui/window-placements/${encodeURIComponent(FLOATING_NOVA_SURFACE_ID)}/attachments`, {
         windowTitle: document.title,
       }).catch(() => {})
       return { ok: true, state: "open" as const }
@@ -369,7 +376,7 @@ export function FloatingNovaService() {
         id: FLOATING_NOVA_SURFACE_ID,
         owner: "nova",
         name: "Float Nova",
-        description: "Compact Nova discussions and chat in a desktop always-on-top window.",
+        description: "Compact Nova chat or active Leaf Voice controls in a desktop always-on-top window.",
         kind: "document-picture-in-picture",
         supported: support.supported,
         unavailableReason: support.reason,
@@ -378,7 +385,7 @@ export function FloatingNovaService() {
         commandId: FLOATING_NOVA_COMMAND_ID,
         shortcut: FLOATING_NOVA_SHORTCUT,
         selector: TRIGGER_SELECTOR,
-        actions: ["open", "focus", "close", "dock", "select-discussion", "capture-context", "show-discussions", "show-chat", "next-discussion", "previous-discussion", "new-discussion"],
+        actions: ["open", "open-call", "focus", "close", "dock", "select-discussion", "capture-context", "show-discussions", "show-chat", "next-discussion", "previous-discussion", "new-discussion"],
         selectedResource: selectedRef.current ? { type: "discussion", id: selectedRef.current } : null,
         inputCapabilities: [{
           id: "push-to-talk",
@@ -393,6 +400,18 @@ export function FloatingNovaService() {
       runAction: (action: string, args?: Readonly<Record<string, unknown>>): Promise<UiSurfaceActionResult> | UiSurfaceActionResult => {
         const discussionId = typeof args?.discussionId === "string" ? args.discussionId : undefined
         if (action === "open") return openSurface(discussionId)
+        if (action === "open-call") {
+          const voice = getVoiceCallSurface()
+          const origin = voice?.call.origin
+          if (!voice?.canFloat || !origin)
+            return { ok: false, state: stateRef.current, error: { code: "voice_call_required", message: "Start a voice call first." } }
+          const alreadyOpen = !!windowRef.current && !windowRef.current.closed
+          return openSurface(origin.discussionId, true).then(result => {
+            if (result.ok && windowRef.current && !windowRef.current.closed && !voice.showInFloat(origin) && !alreadyOpen)
+              closeSurface()
+            return result
+          })
+        }
         if (action === "focus") {
           const current = windowRef.current
           if (!current || current.closed) return { ok: false, state: stateRef.current, error: { code: "surface_closed", message: "Float Nova is not open." } }
@@ -405,7 +424,13 @@ export function FloatingNovaService() {
           return { ok: true, state: current && !current.closed ? "closing" : "closed" }
         }
         if (action === "dock") {
-          dockSurface()
+          const voice = getVoiceCallSurface()
+          if (voice?.inFloat) {
+            voice.openConversation()
+            closeSurface()
+          } else {
+            dockSurface()
+          }
           return { ok: true, state: "closing" }
         }
         if (action === "select-discussion" && discussionId) {
@@ -468,6 +493,11 @@ export function FloatingNovaService() {
     if (current && !current.closed) current.close()
   }, [])
 
+  const showCall = voiceSurface?.inFloat && !!voiceSurface.call.origin
+  useEffect(() => {
+    if (showCall && voiceSurface?.call.phase === "closing") closeSurface()
+  }, [closeSurface, showCall, voiceSurface?.call.phase])
+
   if (!pipWindow || !portalRoot || !overlayRoot) return null
 
   return createPortal(
@@ -476,15 +506,25 @@ export function FloatingNovaService() {
       <ContextMenuHost pageActions={false} />
       {/* Likewise its own toast stack: useToast() in this window addresses this document. */}
       <Toaster />
-      <NovaRuntimeProvider>
-        <FloatingNovaContent
-          selectedDiscussionId={selectedDiscussionId}
-          globalInputState={globalInputState}
-          pushToTalkKey={pushToTalkKey}
-          onSelectedDiscussionChange={updateSelectedDiscussion}
-          onDock={dockSurface}
-        />
-      </NovaRuntimeProvider>
+      {showCall && voiceSurface ? (
+        <FloatingVoiceCall call={voiceSurface.call}
+          onReturn={() => {
+            window.focus()
+            voiceSurface.openConversation()
+            closeSurface()
+          }}
+          onEnd={voiceSurface.call.stop} />
+      ) : (
+        <NovaRuntimeProvider>
+          <FloatingNovaContent
+            selectedDiscussionId={selectedDiscussionId}
+            globalInputState={globalInputState}
+            pushToTalkKey={pushToTalkKey}
+            onSelectedDiscussionChange={updateSelectedDiscussion}
+            onDock={dockSurface}
+          />
+        </NovaRuntimeProvider>
+      )}
     </UiEnvironmentProvider>,
     portalRoot,
   )

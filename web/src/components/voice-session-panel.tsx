@@ -33,6 +33,8 @@ interface Props {
   onStart: (selection?: VoiceCallSelection) => void
   onMute: () => void
   onEnd: () => void
+  onMinimize?: () => void
+  onFloat?: () => void
 }
 
 function formatElapsed(startedAt: number | null, now: number) {
@@ -72,7 +74,7 @@ function useRecentActivity(value: string) {
 
 export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedAt, error,
   delegating, userCaption, assistantCaption, captionSpeaker, transcriptRows, transcriptLegacy, transcriptAnnouncement,
-  returnFocusRef, discussionId, discussionName, activeSelection, onApplyVoice, onStart, onMute, onEnd }: Props) {
+  returnFocusRef, discussionId, discussionName, activeSelection, onApplyVoice, onStart, onMute, onEnd, onMinimize, onFloat }: Props) {
   const settings = useVoiceCallSettings(discussionId ?? null)
   const [now, setNow] = useState(Date.now())
   const ui = useUiEnvironment()
@@ -178,6 +180,18 @@ export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedA
                 discussionName={discussionName} ready={canStart} active={activeSelection} onApply={onApplyVoice} />
             </UiEnvironmentProvider>
           )}
+          {onFloat && (
+            <Button type="button" variant="ghost" size="icon-sm" onClick={onFloat}
+              aria-label="Pop out call" title="Pop out call">
+              <i className="ph-bold ph-picture-in-picture text-base" aria-hidden="true" />
+            </Button>
+          )}
+          {onMinimize && (
+            <Button type="button" variant="ghost" size="icon-sm" onClick={onMinimize}
+              aria-label="Minimize call" title="Minimize call">
+              <i className="ph-bold ph-caret-down text-base" aria-hidden="true" />
+            </Button>
+          )}
           <Button ref={fullscreenRef} type="button" variant="ghost" size="icon-sm"
             onClick={() => setFullscreen(value => !value)} aria-label={fullscreenLabel} title={fullscreenLabel}>
             <i className={fullscreen ? "ph-bold ph-arrows-in text-base" : "ph-bold ph-arrows-out text-base"} aria-hidden="true" />
@@ -211,7 +225,7 @@ export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedA
               {callActive && (
                 <Button type="button" variant="outline" size="icon-lg" onClick={onMute} disabled={!connected}
                   className="nova-voice-mode__control nova-voice-mode__control--mute rounded-full"
-                  data-active={muted || undefined} aria-label={muted ? "Unmute microphone" : "Mute microphone"}
+                  data-active={muted || undefined} aria-pressed={muted} aria-label={muted ? "Unmute microphone" : "Mute microphone"}
                   title={muted ? "Unmute" : "Mute"}>
                   <i className={`ph-bold ${muted ? "ph-microphone-slash" : "ph-microphone"} text-xl`} aria-hidden="true" />
                 </Button>

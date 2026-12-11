@@ -13,6 +13,11 @@ and contribute UI through the slot without becoming part of Nova itself.
 - `src/Leaf.Plugins.Nova/` — backend; references `Leaf.Sdk` only, never the kernel
 - `web/` — frontend package `@redbamboo/plugin-nova` (exports a `LeafAppPlugin`)
 
+## Leaf Voice
+
+[Call navigation and lifecycle](docs/voice-mode-experience.md) describes the
+shell call owner, desktop Float, mobile call bar, and verification.
+
 ## Building
 
 This repo is consumed directly through the machine-local Leaf workspace manifest.

@@ -68,10 +68,10 @@ function Fixture() {
 }
 
 function LifecycleFixture() {
-  const voice = useVoiceSession("lifecycle-fixture")
+  const voice = useVoiceSession()
   return (
     <main>
-      <button type="button" onClick={voice.open}>Open voice</button>
+      <button type="button" onClick={() => voice.open({ discussionId: "lifecycle-fixture", discussionName: "Lifecycle", agentName: "Nova" })}>Open voice</button>
       <output data-testid="voice-phase">{voice.phase}</output>
     </main>
   )
@@ -79,12 +79,12 @@ function LifecycleFixture() {
 
 function CallSettingsFixture() {
   const discussionId = "settings-fixture"
-  const voice = useVoiceSession(discussionId)
+  const voice = useVoiceSession()
   const triggerRef = useRef<HTMLButtonElement>(null)
   return (
     <div className="flex h-dvh">
       <section aria-label="Discussion" className="flex min-w-0 flex-1">
-        <button type="button" ref={triggerRef} onClick={voice.open}>Open voice</button>
+        <button type="button" ref={triggerRef} onClick={() => voice.open({ discussionId, discussionName: "Settings", agentName: "Nova" })}>Open voice</button>
       </section>
       {voice.phase !== "idle" && voice.phase !== "closed" && (
         <VoiceSessionPanel
@@ -103,9 +103,9 @@ function CallSettingsFixture() {
 }
 
 function RelayFixture() {
-  const voice = useVoiceSession("relay-fixture")
+  const voice = useVoiceSession()
   return <main>
-    <button onClick={voice.open}>Open call</button>
+    <button onClick={() => voice.open({ discussionId: "relay-fixture", discussionName: "Relay", agentName: "Nova" })}>Open call</button>
     <button onClick={() => void voice.start({ provider: "voice-pipeline" })}>Local Voice</button>
     <button onClick={() => void voice.start({ provider: "openai-live" })}>GPT-Live</button>
     <button onClick={() => void voice.start({ provider: "voice-pipeline" }, true)}>Reconnect call</button>

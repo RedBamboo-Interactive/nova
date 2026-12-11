@@ -1,99 +1,81 @@
-# Nova immersive voice mode
+# Leaf Voice and navigation
 
-## Product contract
+## Call ownership
 
-Voice mode is a temporary live-audio presentation of the discussion that is
-already open. It never creates a second Nova conversation, memory, transcript,
-Agent identity, permission scope, or tool ledger.
+The Nova `leaf-voice` shell service owns the browser call for the lifetime of one
+authenticated RedLeaf document. It mounts alongside the app routes and Float. It
+owns one microphone stream, one WebRTC peer and data channel, one audio sink,
+the wake lock, and one live caption projection. The call captures the authorized
+discussion ID, Agent display identity and portrait when the user opens Voice.
+Opening Voice is free. The **Call** button starts admission.
 
-The current discussion remains mounted beneath the immersive surface. Starting
-voice mode creates one ephemeral provider session bound to that discussion;
-ending it releases browser media immediately, requests the existing authorized
-server-side close, lets the visual surface finish a short exit, and returns to
-the unchanged discussion.
+The selected app, route and discussion can change without changing that binding.
+The discussion pane, shell call bar and Float are views over the service's
+in-memory call state. They address controls to the service and never acquire
+media. Nova composer dictation and Float's native push-to-talk lease yield while
+the call reserves its microphone.
 
-GPT-Live owns the immediate low-latency spoken flow. It handles greetings,
-acknowledgements and lightweight social conversation directly, and delegates when
-the turn needs Nova's identity, durable memory, active work, reasoning, current
-facts, tools, files, actions, commitments or safety decisions. Every direct or
-delegated input and output is persisted into the ongoing canonical discussion with
-signed provenance. If phone sleep or network loss requires a replacement transport,
-admission waits for the prior session to flush and close before it snapshots that
-complete discussion history.
+Nova's existing discussion-addressed endpoints authorize admission, voice
+changes and close. They keep call transcripts, events, Agent identity,
+delegation and signed provenance in the originating discussion and AI session.
+RedCompute owns the provider session, durable turn boundaries and provider
+expiry. Switching surfaces makes no admission or close request and does not
+replay audio. Live captions use the same WebRTC events in every surface.
 
-At admission Nova derives a bounded voice persona from the selected Agent's trusted
-description and identity. GPT-Live receives that compact role and speaking-style
-projection plus recent canonical history. It does not receive the Agent's output
-protocol, capabilities, Skills, tools, memory instructions or memory files; those
-remain behind the canonical Agent session and are reached through delegation. This
-keeps direct speech recognizably in character without duplicating memory authority
-or adding a backend round trip to lightweight turns.
+## Desktop
 
-Voice identity belongs to the active Agent. The Voice Session capability adds
-an optional provider-neutral Live Voice reference to Agent entities, and each
-provider contributes compatible Live Voice profiles. Nova resolves that current
-Agent value server-side when the call starts. The browser cannot override it.
-Agents without a selection use the provider's fixed compatibility fallback;
-configured but invalid references fail visibly rather than choosing another voice.
+Nova opens its existing portrait and transcript pane. The **Pop out call**
+button asks the existing Float service for a compact Document Picture-in-Picture
+window in the trusted click. Float shows the Agent, discussion, captions, Mute,
+End and **Conversation**. Closing the window puts the controls back in the shell.
+Conversation returns to the originating Nova discussion. A desktop without
+Document PiP uses the shell bar. Regular Float chat remains available through
+the established command and keeps its own placement and discussion selection.
 
-## Experience
+Switching tabs or desktop apps does not end a healthy call while its owning
+RedLeaf document is alive. Closing, reloading or discarding that document ends
+its media. Other browser documents cannot assume ownership of its transport.
 
-The transition should feel like entering a call rather than opening a utility
-panel:
+## Mobile PWA
 
-- the active Agent portrait fills the viewport as a softly blurred, darkened
-  background;
-- a crisp central portrait and audio orb carry connecting, listening,
-  speaking, working, muted, error, and ending states;
-- live captions remain readable in a restrained glass surface;
-- mute and end are the only controls, built from Leaf's shared Button primitive
-  with Phosphor icons and safe-area spacing on phones;
-- Escape ends the call, focus stays within the modal controls, and focus returns
-  to the initiating control after the mode closes;
-- surfaces, borders, text, state colours, radii, focus and composed motion come
-  from the Leaf design system while the portrait treatment remains Nova-owned;
-- reduced-motion users receive the same state changes without decorative
-  scaling, drifting, or pulsing.
+The call bar sits at the bottom of the RedLeaf shell, with safe-area padding.
+App and discussion navigation preserves one call. Tapping the bar reopens the
+portrait and live transcript in the originating discussion. **Minimize call**
+returns to the prior route when it was opened from elsewhere. Mute and End are
+always reachable in the bar.
 
-The visual speaking/listening state follows recent transcript delta activity.
-That signal is deliberately cosmetic. It does not finalize utterances or alter
-the canonical transcript boundaries owned by the voice-session coordinator.
+When a mobile document is hidden, Leaf Voice immediately stops capture and
+playback and requests the close of the exact provider leg. A still-loaded
+document shows **Resume call** on return. The tap uses the previous selection
+and mute state, acquires media again and starts one new leg in the same
+discussion. Committed spoken rows remain available to the call view.
+A reload or discarded document loses this in-memory resume affordance.
+The mobile PWA depends on foreground browser microphone access.
 
-## Lifecycle
+## Lifecycle and recovery
 
-```text
-idle
-  -> starting      immersive surface enters; microphone permission / SDP setup
-  -> connected     live audio; visual state derives from recent caption deltas
-  -> degraded      transport interrupted; controls remain available
-  -> error         admission or browser-media failure; error stays visible
-  -> closing       media stops immediately; surface performs bounded exit
-  -> closed/idle   surface unmounts; existing discussion is still current
-```
+- An explicit end, page exit, logout or shell service disposal releases media.
+  End in the portrait pane allows the existing short visual exit.
+- An interrupted pending admission cannot attach its peer or revive a call.
+  If its response arrives late, Nova closes that exact admitted ID. A subsequent
+  admission waits for any previous local close or admission cleanup. Server
+  admission also drains the existing discussion binding before reading history.
+- A provider close clears the local media. A connection failure or disruption
+  reports the degraded or error state instead of appearing healthy.
+- Browser visibility policy, audio output selection and wake lock apply only to
+  the shell owner. Provider and per-Agent voice choices continue through the
+  existing validated Leaf Voice settings and admission contracts.
+- The immersive view keeps focus within the call and retains the established
+  Escape behavior. It uses the shared Leaf controls and reduced-motion styles.
 
-Nova work is a connected sub-state, not a second session. It takes
-visual precedence over listening/speaking and returns to the live path when a
-spoken result arrives.
+## Verification
 
-## Acceptance
-
-- No discussion, AI-session, message UID, delegation, or transcript contract
-  changes.
-- One provider admission per start gesture and at most one close request for the
-  accepted session.
-- Concurrent close requests collapse into one provider drain; replacement admission
-  cannot read history until that drain and transcript flush have completed.
-- AI-session injection carries signed Agent/beneficiary/discussion provenance, and
-  callback retries remain idempotent by stable message UID.
-- Lightweight direct turns remain low latency, while memory-, state-, fact-, tool-
-  and action-dependent turns delegate to canonical Nova. Non-delegated turns are
-  still durably restored after reconnect.
-- The compact Live prompt includes the selected Agent's bounded identity/persona,
-  but excludes backend instructions, tools and durable memory.
-- The admitted provider and voice match the current Agent's validated Live Voice
-  profile; browser-supplied voice/provider values are ignored by contract.
-- Microphone tracks stop before the exit animation begins.
-- Phone and desktop have no horizontal overflow and preserve safe-area controls.
-- Opening and closing are smooth; reduced motion collapses decorative movement.
-- The real product route has no page or console errors under a mocked media and
-  provider boundary. A paid provider call is a separate acceptance gate.
+In a desktop and mobile browser run, start a call in discussion A and visit other
+apps, sections and discussions. Assert that the same peer, mic, audio sink and
+admission survive and that new speech is written once into A. Exercise desktop
+Float open, window close, repop and Conversation, including the unsupported
+fallback. Exercise phone minimize, visibility pause, resume, and explicit end.
+Check that a pending successful admission cleaned up after End cannot show
+controls or double-close the provider. Verify microphone release on shell
+unmount and page exit. Use real installed phones for the OS suspend and audio
+checks, independently of viewport emulation.

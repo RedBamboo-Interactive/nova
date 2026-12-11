@@ -82,7 +82,7 @@ import { DelegationExchange } from "../components/discussion/delegation-exchange
 import { describeAgentNote, type NoteOriginDiscussion } from "../lib/agent-note-presentation"
 import { HELD_EVENT_LABEL } from "../lib/held-events"
 import { formatOwningApp } from "../lib/discussion-owner"
-import { useVoiceSession } from "../hooks/use-voice-session"
+import { useVoiceCallSurface } from "../lib/voice-call-surface"
 import { VoiceSessionPanel } from "../components/voice-session-panel"
 import { useCardHost } from "../hooks/use-card-host"
 
@@ -388,7 +388,8 @@ export function ChatView({
     load: loadNovaMaintenanceStatus,
     refreshEvent: "nova:maintenance-refresh",
   })
-  const voiceSession = useVoiceSession(activeDiscussionId)
+  const voiceSurface = useVoiceCallSurface()
+  const voiceSession = voiceSurface?.call
   const conversationRollback = useMemo(() => activeDiscussionId
     ? {
         supported: supportsRollback,
@@ -1173,12 +1174,20 @@ export function ChatView({
   // Another app owns this discussion (a Storyboard campaign Agent thread): Nova shows
   // its transcript but never writes to it or sends into its session.
   const owningApp = activeDiscussion?.ownedBy ? formatOwningApp(activeDiscussion.ownedBy.app) : null
-  const voiceAvailable = !!activeDiscussion && !discussionClosed && !owningApp && activeDiscussion.status !== "stopped"
-    && (voiceSession.phase === "idle" || voiceSession.phase === "closed")
+  const voiceAvailable = !!voiceSurface && !!activeDiscussion && !discussionClosed && !owningApp
+    && activeDiscussion.status !== "stopped" && !voiceSession?.origin
+  const avatarBase = activeAgent ? activeAgent.avatarUrl : "/api/apps/nova/avatar"
+  const avatarSrc = versionedAvatarSrc(avatarBase, avatarRevision)
   const openVoice = useCallback(() => {
+    if (!activeDiscussion || !voiceAvailable) return
     setMobileTab(1)
-    voiceSession.open()
-  }, [voiceSession])
+    voiceSurface?.open({
+      discussionId: activeDiscussion.id,
+      discussionName: activeDisplayTitle || "Discussion",
+      agentName: activeAgent?.name ?? "Nova",
+      avatarUrl: avatarSrc,
+    })
+  }, [activeAgent?.name, activeDiscussion, activeDisplayTitle, avatarSrc, voiceAvailable, voiceSurface])
   const openSessionInfo = useCallback((tab: "overview" | "workspace" = "overview") => {
     void refreshDelegationActivity(true)
     setSessionInfoTab(tab)
@@ -2096,19 +2105,25 @@ export function ChatView({
   const { autoFocusMode } = useComposerFocusSettings()
   const showAvatar = !floating && avatarEnabled && !!activeDiscussion
   const showFloatingTabAvatar = floating && avatarEnabled && !!activeDiscussion
-  const avatarBase = activeAgent ? activeAgent.avatarUrl : "/api/apps/nova/avatar"
-  const avatarSrc = versionedAvatarSrc(avatarBase, avatarRevision)
-
   const historyPending = historyRenderPending || (isLoadingMessages && activeMessages.length === 0)
   const showDiscussionNotices = !journalOpen && !activeDiscussion?.ownedBy
   const showProviderRecovery = showDiscussionNotices && !discussionClosed
     && activeDiscussion?.type !== "heartbeat" && activeDiscussion?.status !== "thinking"
     && upstreamConnected && !historyPending && !isStreaming && !isInterrupting && !isResumePending && !pendingQuestion
-  const voicePane = activeDiscussion && !discussionSelectionPending && !journalOpen
-    && voiceSession.phase !== "idle" && voiceSession.phase !== "closed" && (
+  const voiceOrigin = voiceSession?.origin
+  const mountVoicePanel = voiceSurface?.mountPanel
+  const showVoicePanel = Boolean(!floating && voiceSurface?.showPanel && voiceOrigin
+    && activeDiscussion?.id === voiceOrigin.discussionId && !discussionSelectionPending && !journalOpen)
+  useLayoutEffect(() => {
+    if (!showVoicePanel) return
+    setMobileTab(1)
+    return mountVoicePanel?.()
+  }, [mountVoicePanel, showVoicePanel])
+
+  const voicePane = showVoicePanel && voiceSurface && voiceSession && voiceOrigin && (
     <VoiceSessionPanel
-      agentName={activeAgent?.name ?? "Nova"}
-      avatarUrl={avatarSrc}
+      agentName={voiceOrigin.agentName}
+      avatarUrl={voiceOrigin.avatarUrl}
       phase={voiceSession.phase}
       muted={voiceSession.muted}
       startedAt={voiceSession.startedAt}
@@ -2121,13 +2136,15 @@ export function ChatView({
       transcriptLegacy={voiceSession.transcript.legacy}
       transcriptAnnouncement={voiceSession.transcript.announcement}
       returnFocusRef={voiceSessionTriggerRef}
-      discussionId={activeDiscussionId}
-      discussionName={activeDiscussion.title}
+      discussionId={voiceOrigin.discussionId}
+      discussionName={voiceOrigin.discussionName}
       activeSelection={voiceSession.activeSelection}
+      onMinimize={voiceSession.phase === "ready" || voiceSession.phase === "closing" ? undefined : voiceSurface.minimize}
+      onFloat={voiceSurface.canFloat ? voiceSurface.popOut : undefined}
       onApplyVoice={voiceSession.applyVoice}
       onStart={selection => void voiceSession.start(selection)}
       onMute={voiceSession.toggleMute}
-      onEnd={() => void voiceSession.stop()}
+      onEnd={voiceSession.stop}
     />
   )
   const chatArea = activeDiscussion && !discussionSelectionPending ? (
@@ -2216,9 +2233,9 @@ export function ChatView({
             onFocusMessageResult={handleFocusMessageResult}
             placeholder={composerPlaceholder(activeAgent?.name, activeDiscussion.status, activeStopReason)}
             header={chatHeader}
-            speechBackend={speechBackend}
+            speechBackend={voiceSurface?.microphoneReserved ? undefined : speechBackend}
             pushToTalkKey={pushToTalk.key}
-            globalPushToTalk={floating}
+            globalPushToTalk={floating && !voiceSurface?.microphoneReserved}
             resolveImageSrc={resolveImageSrc}
             resolveFileLink={resolveFileLink}
             resolveEventLink={resolveEventLink}

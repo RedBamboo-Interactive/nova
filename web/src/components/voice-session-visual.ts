@@ -29,7 +29,7 @@ export function resolveVoiceSessionVisualState({
   if (phase === "ready" || phase === "idle") return "ready"
   if (phase === "closing" || phase === "closed") return "ending"
   if (phase === "error") return "error"
-  if (phase === "degraded") return "interrupted"
+  if (phase === "degraded" || phase === "paused") return "interrupted"
   if (phase === "starting") return "connecting"
   if (delegating) return "working"
   if (muted) return "muted"
