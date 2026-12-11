@@ -15,7 +15,7 @@ import {
 } from "../lib/voice-call-options"
 
 const emptyPreferences: VoicePreferenceScopes = { discussion: {}, agent: {} }
-const keys = ["language", "listeningLanguage", "provider", "speechProvider", "voice", "avatarMode"] as const
+const keys = ["language", "listeningLanguage", "provider", "speechProvider", "voice", "avatarMode", "talkQualityTier"] as const
 type PreferenceScope = keyof VoicePreferenceScopes
 
 function editablePreferences(data: VoicePreferenceScopes | undefined | null): VoicePreferenceScopes {
@@ -64,7 +64,9 @@ export function useVoiceCallSettings(discussionId: string | null) {
     const base = `/api/apps/nova/discussions/${encodeURIComponent(discussionId)}/voice-preferences`
     for (const scope of ["agent", "discussion"] as const) {
       if (preferencesEqual(preferences[scope], draft[scope])) continue
-      const body = Object.fromEntries(keys.filter(key => supportsAvatar || key !== "avatarMode").map(key => [key, draft[scope][key] ?? null]))
+      const supported = keys.filter(key => (supportsAvatar || key !== "avatarMode")
+        && (key !== "talkQualityTier" || Object.hasOwn(current?.catalog?.preferences?.agent ?? {}, key)))
+      const body = Object.fromEntries(supported.map(key => [key, draft[scope][key] ?? null]))
       const saved = await api.put<VoiceCallDraft>(`${base}/${scope}`, body)
       setLoaded(previous => {
         if (previous?.id !== discussionId || !previous.catalog) return previous
@@ -200,6 +202,12 @@ function VoicePreferencesForm({ scope, draft, catalog, update, retry, avatarMode
   const voiceIsDefault = isDiscussion && values.voice === undefined
     && (draft.agent.voice === voice || source?.agentVoice === voice)
   const set = (change: VoiceCallDraft) => update(scope, { ...values, ...change })
+  const qualityTiers = catalog.qualityTiers ?? []
+  const talkTiers = qualityTiers.filter(tier => provider?.talkQualityTiers?.includes(tier.slug))
+  const qualityLabel = (slug: string) => qualityTiers.find(tier => tier.slug === slug)?.label ?? slug
+  const discussionQuality = catalog.discussionQualityTier
+  const canSetTalkQuality = talkTiers.length > 0 || (provider?.talkQualityTiers != null && values.talkQualityTier != null)
+  const talkQuality = effective.talkQualityTier ?? (talkTiers.some(tier => tier.slug === "fast") ? "fast" : undefined)
 
   return (
     <div className="nova-voice-settings__groups">
@@ -251,6 +259,28 @@ function VoicePreferencesForm({ scope, draft, catalog, update, retry, avatarMode
           </>
         )}
       </section>
+      {((isDiscussion && discussionQuality) || canSetTalkQuality) && (
+        <section className="nova-voice-settings__group" aria-label="Inference quality">
+          <h3><i className="ph ph-brain" aria-hidden="true" />Inference quality</h3>
+          {isDiscussion && discussionQuality && (
+            <SettingRow label="Discussion quality" hint="Used when the discussion takes over a request.">
+              <Input aria-label="Discussion quality" className="nova-voice-settings__select"
+                value={qualityLabel(discussionQuality)} disabled />
+            </SettingRow>
+          )}
+          {canSetTalkQuality && (
+            <SettingRow label="Talk quality" hint="Used for direct spoken replies. Applies to the next call.">
+              <VoiceChoice label="Talk quality" checked={values.talkQualityTier ?? inheritOption}
+                selected={talkQuality ? qualityLabel(talkQuality) : "Provider default"}
+                items={[
+                  { value: inheritOption, content: "Use default" },
+                  ...talkTiers.map(tier => ({ value: tier.slug, content: tier.label })),
+                ]}
+                onChange={talkQualityTier => set({ talkQualityTier })} />
+            </SettingRow>
+          )}
+        </section>
+      )}
       {avatarModes && (
         <AvatarPreference value={values.avatarMode}
           inherited={isDiscussion ? draft.agent.avatarMode ?? legacyAvatar : undefined}

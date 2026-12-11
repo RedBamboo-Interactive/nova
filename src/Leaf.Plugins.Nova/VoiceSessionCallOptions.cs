@@ -18,11 +18,15 @@ internal sealed record VoiceCallSelection(string? Provider, string? SpeechProvid
 internal sealed record VoiceCallCatalog(string? DefaultProvider, CallProviderOption[] Providers)
 {
     public VoicePreferenceScopes? Preferences { get; init; }
+    public string? DefaultQualityTier { get; init; }
+    public string? DiscussionQualityTier { get; init; }
+    public CallQualityTier[]? QualityTiers { get; init; }
 }
 internal sealed record CallProviderOption(string Id, string Name, string? UnavailableReason, string DefaultVoice,
     string? DefaultSpeechProvider, SpeechProviderOption[]? SpeechProviders)
 {
     public string? DefaultListeningLanguage { get; init; }
+    public string[]? TalkQualityTiers { get; init; }
     public CallVoiceOption[] Voices { get; init; } = [];
     public string? EntityId { get; init; }
     public string? AgentVoice { get; init; }
@@ -34,6 +38,7 @@ internal sealed record SpeechProviderOption(string Id, string Name, string? Unav
     public string? AgentVoice { get; init; }
 }
 internal sealed record CallVoiceOption(string Id, string Name, string? EntityId = null);
+internal sealed record CallQualityTier(string Slug, string Label);
 
 internal static class VoiceSessionCallOptions
 {

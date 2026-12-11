@@ -20,7 +20,7 @@ public static class VoiceSessionEndpoints
             if (!DiscussionAccessPolicy.CanRead(discussion, ctx)) return AccessDenied(discussion);
             var result = await voice.GetOptionsAsync(discussion, ctx.RequestAborted);
             return Results.Content(result.Content, result.ContentType, statusCode: result.StatusCode);
-        }).WithSummary("Lists call providers, speech providers and voice choices for one discussion.");
+        }).WithSummary("Lists call providers, voices, discussion quality and supported Talk quality choices.");
 
         group.MapPut("/discussions/{id}/voice-preferences/{scope}", async (string id, string scope,
             HttpContext ctx, DiscussionStore store, [FromKeyedServices(NovaAppPlugin.PluginId)] IEntityStore entities) =>
@@ -36,7 +36,7 @@ public static class VoiceSessionEndpoints
                 return Results.Forbid();
 
             VoicePreferences? preferences;
-            bool writeAvatarMode;
+            bool writeAvatarMode, writeTalkQualityTier;
             try
             {
                 var body = await ctx.Request.ReadFromJsonAsync<JsonElement>(ct);
@@ -44,13 +44,14 @@ public static class VoiceSessionEndpoints
                     return Results.BadRequest(new { error = "invalid_voice_preferences" });
                 preferences = body.Deserialize<VoicePreferences>(JsonSerializerOptions.Web);
                 writeAvatarMode = body.EnumerateObject().Any(field => string.Equals(field.Name, "avatarMode", StringComparison.OrdinalIgnoreCase));
+                writeTalkQualityTier = body.EnumerateObject().Any(field => string.Equals(field.Name, "talkQualityTier", StringComparison.OrdinalIgnoreCase));
             }
             catch (JsonException) { return Results.BadRequest(new { error = "invalid_voice_preferences" }); }
             if (preferences is not { IsValid: true })
                 return Results.UnprocessableEntity(new { error = "invalid_voice_preferences", message = "Choose valid call settings." });
 
             if (scope == "discussion")
-                await store.PatchAsync(discussion.EntityId, preferences.Patch(writeAvatarMode), ct: ct);
+                await store.PatchAsync(discussion.EntityId, preferences.Patch(writeAvatarMode, writeTalkQualityTier), ct: ct);
             else if (scope == "agent")
             {
                 var agent = await VoicePreferences.FindAgentAsync(entities, discussion.AgentId, ct);
@@ -59,7 +60,7 @@ public static class VoiceSessionEndpoints
                 if (!DiscussionAccessPolicy.IsInstallOwnerOrAdministrator(ctx.User)
                     && (string.IsNullOrEmpty(subject) || !string.Equals(agent.CreatedBy, subject, StringComparison.OrdinalIgnoreCase)))
                     return Results.Forbid();
-                await entities.PatchAsync(agent.Id, preferences.Patch(writeAvatarMode), ct: ct);
+                await entities.PatchAsync(agent.Id, preferences.Patch(writeAvatarMode, writeTalkQualityTier), ct: ct);
             }
             else return Results.NotFound();
 

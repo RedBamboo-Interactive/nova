@@ -25,12 +25,15 @@ export interface CallProvider extends VoiceChoices {
   defaultListeningLanguage?: string | null
   defaultSpeechProvider?: string | null
   speechProviders?: VoiceChoices[] | null
+  talkQualityTiers?: string[] | null
 }
 
 export interface VoiceCallCatalog {
   defaultProvider?: string | null
   providers: CallProvider[]
   preferences?: VoicePreferenceScopes | null
+  discussionQualityTier?: string | null
+  qualityTiers?: { slug: string; label: string }[] | null
 }
 
 export interface VoiceCallDraft {
@@ -41,6 +44,7 @@ export interface VoiceCallDraft {
   language?: string
   listeningLanguage?: string
   avatarMode?: VoiceVisualMode
+  talkQualityTier?: string
 }
 
 export interface VoicePreferenceScopes {
@@ -60,6 +64,7 @@ export function inheritVoicePreferences(inherited: VoiceCallDraft, overrides: Vo
     voice: overrides.voice ?? (sameProvider && sameSpeech ? inherited.voice : undefined),
     customVoice: overrides.customVoice ?? (sameProvider && sameSpeech ? inherited.customVoice : undefined),
     ...(avatarMode && { avatarMode }),
+    talkQualityTier: overrides.talkQualityTier ?? inherited.talkQualityTier,
   }
 }
 

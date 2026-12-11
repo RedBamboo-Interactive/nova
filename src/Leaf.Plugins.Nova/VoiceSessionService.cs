@@ -78,7 +78,11 @@ public sealed partial class VoiceSessionService(
         if (options is null) return Json(502, new { error = "invalid_voice_options", message = "Could not read Voice options" });
         var catalog = await VoiceSessionCallOptions.WithAgentVoicesAsync(entities, agent, options, ct);
         var defaults = await VoicePreferences.ReadAgentAsync(entities, agent.Id, ct);
-        return Json(200, catalog with { Preferences = new(discussion.VoicePreferences ?? VoicePreferences.Empty, defaults) });
+        return Json(200, catalog with
+        {
+            Preferences = new(discussion.VoicePreferences ?? VoicePreferences.Empty, defaults),
+            DiscussionQualityTier = discussion.QualityTier ?? agent.QualityTier ?? catalog.DefaultQualityTier,
+        });
     }
 
     public Task<RedComputeClient.ProxyResult> StartAsync(DiscussionRead discussion,
@@ -202,7 +206,11 @@ public sealed partial class VoiceSessionService(
             };
             // When Compute chooses the default provider, it decides whether that provider can negotiate exact results.
             var acceptsExactTurnResults = provider is null or "voice-pipeline";
-            if (acceptsExactTurnResults) admission["acceptsExactTurnResults"] = true;
+            if (acceptsExactTurnResults)
+            {
+                admission["acceptsExactTurnResults"] = true;
+                admission["talkQualityTier"] = preferences.TalkQualityTier;
+            }
             if (computeTicket is not null) admission["relayTicket"] = computeTicket;
             var result = await redCompute.CreateVoiceSessionAsync(admission, provenance, ct);
             if (computeTicket is not null && result.StatusCode is < 200 or >= 300)

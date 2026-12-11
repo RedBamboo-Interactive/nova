@@ -7,10 +7,12 @@ namespace Leaf.Plugins.Nova;
 
 public sealed record VoicePreferences(
     string? Language = null, string? ListeningLanguage = null,
-    string? Provider = null, string? SpeechProvider = null, string? Voice = null, string? AvatarMode = null)
+    string? Provider = null, string? SpeechProvider = null, string? Voice = null, string? AvatarMode = null,
+    string? TalkQualityTier = null)
 {
     internal const string DataKey = "voice_preferences";
     internal const string AvatarModeKey = "voice_avatar_mode";
+    internal const string TalkQualityTierKey = "voice_talk_quality_tier";
     internal static readonly VoicePreferences Empty = new();
 
     internal bool IsValid =>
@@ -19,7 +21,8 @@ public sealed record VoicePreferences(
         && (Provider is null || VoiceCallSelection.ValidId(Provider))
         && (SpeechProvider is null || VoiceCallSelection.ValidId(SpeechProvider))
         && (Voice is null || VoiceCallSelection.ValidId(Voice))
-        && IsAvatarMode(AvatarMode);
+        && IsAvatarMode(AvatarMode)
+        && (TalkQualityTier is null || VoiceCallSelection.ValidId(TalkQualityTier));
 
     private static bool IsAvatarMode(string? mode) => mode is null or "portrait" or "liveportrait" or "locavatar";
 
@@ -43,28 +46,31 @@ public sealed record VoicePreferences(
             Provider ?? inherited.Provider,
             SpeechProvider ?? (sameProvider ? inherited.SpeechProvider : null),
             Voice ?? (sameProvider && sameSpeech ? inherited.Voice : null),
-            AvatarMode ?? inherited.AvatarMode);
+            AvatarMode ?? inherited.AvatarMode,
+            TalkQualityTier ?? inherited.TalkQualityTier);
     }
 
     internal static VoicePreferences Read(JsonObject data)
     {
         var avatar = data[AvatarModeKey] is JsonValue value && value.TryGetValue<string>(out var mode)
             && IsAvatarMode(mode) ? mode : null;
-        try
-        {
-            var audio = data[DataKey]?.Deserialize<VoicePreferences>(JsonSerializerOptions.Web);
-            return (audio is { IsValid: true } ? audio : Empty) with { AvatarMode = avatar };
-        }
-        catch (JsonException) { return Empty with { AvatarMode = avatar }; }
+        var talkTier = data[TalkQualityTierKey] is JsonValue talkValue && talkValue.TryGetValue<string>(out var tier)
+            && VoiceCallSelection.ValidId(tier) ? tier : null;
+        VoicePreferences? audio;
+        try { audio = data[DataKey]?.Deserialize<VoicePreferences>(JsonSerializerOptions.Web); }
+        catch (JsonException) { audio = null; }
+        return (audio is { IsValid: true } ? audio : Empty) with { AvatarMode = avatar, TalkQualityTier = talkTier };
     }
 
-    internal JsonObject Patch(bool writeAvatarMode = true)
+    internal JsonObject Patch(bool writeAvatarMode = true, bool writeTalkQualityTier = true)
     {
         var audio = JsonSerializer.SerializeToNode(this, JsonSerializerOptions.Web)!.AsObject();
         audio.Remove("avatarMode");
+        audio.Remove("talkQualityTier");
         var patch = new JsonObject { [DataKey] = audio };
-        // Keep avatar settings independent so an older client saving audio cannot erase them.
+        // Older clients may omit settings they do not know about.
         if (writeAvatarMode) patch[AvatarModeKey] = AvatarMode;
+        if (writeTalkQualityTier) patch[TalkQualityTierKey] = TalkQualityTier;
         return patch;
     }
 

@@ -47,6 +47,23 @@ public sealed class VoicePreferencesTests
     }
 
     [Fact]
+    public void Talk_quality_inherits_and_survives_older_clients_saving_audio()
+    {
+        var agent = new VoicePreferences(TalkQualityTier: "standard");
+        var discussion = new VoicePreferences(TalkQualityTier: "deep");
+        Assert.Equal("standard", VoicePreferences.Empty.Over(agent).TalkQualityTier);
+        Assert.Equal("deep", discussion.Over(agent).TalkQualityTier);
+        Assert.False(new VoicePreferences(TalkQualityTier: "invalid quality").IsValid);
+
+        var data = discussion.Patch();
+        foreach (var property in new VoicePreferences(Voice: "bella").Patch(writeTalkQualityTier: false))
+            data[property.Key] = property.Value?.DeepClone();
+        Assert.Equal("deep", VoicePreferences.Read(data).TalkQualityTier);
+        Assert.Equal("bella", VoicePreferences.Read(data).Voice);
+        Assert.Null(VoicePreferences.Read(VoicePreferences.Empty.Patch()).TalkQualityTier);
+    }
+
+    [Fact]
     public void Audio_only_patches_preserve_avatar_and_explicit_null_clears_it()
     {
         var saved = new VoicePreferences(AvatarMode: "locavatar").Patch();
