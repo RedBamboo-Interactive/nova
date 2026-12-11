@@ -281,6 +281,9 @@
   --voice-stage-line: var(--border);
   --voice-stage-radius: 12px;
 }
+.nova-voice-stage[data-presentation="float"]:focus {
+  outline: none;
+}
 .nova-voice-stage[data-presentation="pane"] {
   align-self: flex-start;
   border-inline-start: 1px solid var(--voice-stage-line);
