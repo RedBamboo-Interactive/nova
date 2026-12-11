@@ -1,12 +1,12 @@
 # Voice Live avatar modes
 
-Nova's shell owns the voice call, the selected visual mode and its renderer. The Voice panel and Float both display the current frame from that call. A device remembers its visual preference. Choose an **Avatar** mode in Voice settings before the call when a renderer is ready.
+Nova's shell owns the voice call, the selected visual mode and its renderer. The Voice panel and Float both display the current frame from that call. Voice settings stores the default avatar mode on the Agent. A discussion can use that default or override it. Each call uses the mode chosen at admission. If its renderer is unavailable, the call opens with Portrait.
 
 | Mode | Input | Presentation |
 | --- | --- | --- |
 | Portrait | Current Agent/outfit image | A static portrait with direct WebRTC audio |
 | LivePortrait stills | The same image and short slices of Nova's own spoken text | Fresh expressive portraits from local inference. Audio plays directly. |
-| LocAvatar video | The same image and the call's decoded assistant audio | Continuous 512 Ã— 512 video at 24 fps with a 2.1 s audio buffer |
+| LocAvatar video | The same image and the call's decoded assistant audio | Continuous 512 Ãƒâ€” 512 video at 24 fps with a 2.1 s audio buffer |
 
 ## Call ownership and transport
 

@@ -33,4 +33,31 @@ public sealed class VoicePreferencesTests
         Assert.Equal(VoicePreferences.Empty, VoicePreferences.Read(new VoicePreferences(Language: "auto").Patch()));
         Assert.False(new VoicePreferences(ListeningLanguage: "invalid").IsValid);
     }
+
+    [Fact]
+    public void Avatar_mode_inherits_independently_from_audio_provider()
+    {
+        var agent = new VoicePreferences(Provider: "voice-pipeline", AvatarMode: "liveportrait");
+        var discussion = new VoicePreferences(Provider: "openai-live");
+
+        Assert.Equal("liveportrait", discussion.Over(agent).AvatarMode);
+        Assert.Equal("portrait", (discussion with { AvatarMode = "portrait" }).Over(agent).AvatarMode);
+        Assert.Equal("locavatar", VoicePreferences.Read(new VoicePreferences(AvatarMode: "locavatar").Patch()).AvatarMode);
+        Assert.False(new VoicePreferences(AvatarMode: "unknown").IsValid);
+    }
+
+    [Fact]
+    public void Audio_only_patches_preserve_avatar_and_explicit_null_clears_it()
+    {
+        var saved = new VoicePreferences(AvatarMode: "locavatar").Patch();
+        var legacy = new VoicePreferences(Voice: "bella").Patch(writeAvatarMode: false);
+        foreach (var property in legacy)
+            saved[property.Key] = property.Value?.DeepClone();
+
+        var afterLegacySave = VoicePreferences.Read(saved);
+        Assert.Equal("locavatar", afterLegacySave.AvatarMode);
+        Assert.Equal("bella", afterLegacySave.Voice);
+        var reset = afterLegacySave with { AvatarMode = null };
+        Assert.Null(VoicePreferences.Read(reset.Patch()).AvatarMode);
+    }
 }

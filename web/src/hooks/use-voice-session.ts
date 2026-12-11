@@ -1,6 +1,6 @@
 import { voiceChange } from "../lib/voice-call-options"
 import {
-  VoiceVisualLeg, VoiceVisualSurface, isVisualMode, persistVisualMode, readVisualMode, type VoiceVisualMode,
+  VoiceVisualLeg, VoiceVisualSurface, isVisualMode, type VoiceVisualMode,
 } from "../lib/voice-visuals"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { api, ApiError } from "../lib/api"
@@ -45,7 +45,7 @@ export function useVoiceSession() {
     updatePhase(next)
   }, [])
   const [origin, setOrigin] = useState<VoiceCallOrigin | null>(null)
-  const [visualMode, setVisualMode] = useState(readVisualMode)
+  const callVisualMode = useRef<VoiceVisualMode>("portrait")
   const [visualModes, setVisualModes] = useState<VoiceVisualMode[]>([])
   const [visualError, setVisualError] = useState<string | null>(null)
   const [visualSurface] = useState(() => new VoiceVisualSurface())
@@ -63,11 +63,6 @@ export function useVoiceSession() {
     return () => controller.abort()
   }, [visualDiscussion, origin?.avatarUrl])
 
-  const chooseVisualMode = useCallback((mode: VoiceVisualMode) => {
-    if (phaseRef.current !== "ready" && phaseRef.current !== "error") return
-    setVisualMode(mode)
-    persistVisualMode(mode)
-  }, [])
   const [sessionId, setSessionId] = useState<string | null>(null)
   const [activeSelection, setActiveSelection] = useState<VoiceCallSelection | null>(null)
   const [muted, setMuted] = useState(false)
@@ -178,7 +173,7 @@ export function useVoiceSession() {
 
   const stop = useCallback(() => disconnect(false), [disconnect])
 
-  const start = useCallback(async (selection?: VoiceCallSelection, reconnect = false) => {
+  const start = useCallback(async (selection?: VoiceCallSelection, reconnect = false, avatarMode: VoiceVisualMode = "portrait") => {
     const discussionId = originRef.current?.discussionId
     const current = phaseRef.current
     const resuming = current === "paused"
@@ -198,7 +193,9 @@ export function useVoiceSession() {
     let replacementSession: string | null = null
     const discussionPath = `/api/apps/nova/discussions/${encodeURIComponent(discussionId)}`
     const base = `${discussionPath}/voice-sessions`
-    const chosenVisual = visualModes.includes(visualMode) ? visualMode : "portrait"
+    if (!reconnect && !resuming)
+      callVisualMode.current = visualModes.includes(avatarMode) ? avatarMode : "portrait"
+    const chosenVisual = callVisualMode.current
     let pendingClock: AudioContext | undefined
     if (chosenVisual === "locavatar") {
       try {
@@ -417,7 +414,7 @@ export function useVoiceSession() {
       if (gatheringRef.current === gathering) gatheringRef.current = null
       if (startingRef.current === attempt) startingRef.current = null
     }
-  }, [finishCloseAfterTransition, releaseMedia, setPhase, visualMode, visualModes, visualSurface])
+  }, [finishCloseAfterTransition, releaseMedia, setPhase, visualModes, visualSurface])
 
   const activityTransport = transcript.transport
   const activityDiscussion = origin?.discussionId
@@ -512,5 +509,5 @@ export function useVoiceSession() {
 
   return { origin, phase, sessionId, muted, startedAt, delegating, error, transcript,
     captions: transcript.captions, activeSelection, open, start, stop, resume, toggleMute, applyVoice,
-    visualSurface, visualMode, visualModes, chooseVisualMode, visualError }
+    visualSurface, visualModes, visualError }
 }

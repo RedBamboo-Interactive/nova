@@ -46,7 +46,7 @@ test("opening voice mode is free and only the green Call control starts admissio
   assert.doesNotMatch(chatViewSource, /useVoiceSession\(/)
   assert.match(chatViewSource, /voiceSurface\?\.open\(\{\s*discussionId: activeDiscussion\.id/)
   assert.match(chatViewSource, /onVoice: owningApp \? undefined : openVoice,/)
-  assert.match(panelSource, /onClick=\{canStart \? \(\) => onStart\(settings.selection\) : onEnd\}/)
+  assert.match(panelSource, /onClick=\{canStart \? \(\) => onStart\(settings.selection, settings.avatarMode\) : onEnd\}/)
   assert.match(cssSource, /--nova-voice-call: #22c55e/)
   assert.match(cssSource, /\.nova-voice-mode__control--call[\s\S]*background: var\(--nova-voice-call\)/)
 })

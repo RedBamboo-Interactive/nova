@@ -36,13 +36,21 @@ public static class VoiceSessionEndpoints
                 return Results.Forbid();
 
             VoicePreferences? preferences;
-            try { preferences = await ctx.Request.ReadFromJsonAsync<VoicePreferences>(ct); }
+            bool writeAvatarMode;
+            try
+            {
+                var body = await ctx.Request.ReadFromJsonAsync<JsonElement>(ct);
+                if (body.ValueKind != JsonValueKind.Object)
+                    return Results.BadRequest(new { error = "invalid_voice_preferences" });
+                preferences = body.Deserialize<VoicePreferences>(JsonSerializerOptions.Web);
+                writeAvatarMode = body.EnumerateObject().Any(field => string.Equals(field.Name, "avatarMode", StringComparison.OrdinalIgnoreCase));
+            }
             catch (JsonException) { return Results.BadRequest(new { error = "invalid_voice_preferences" }); }
             if (preferences is not { IsValid: true })
-                return Results.UnprocessableEntity(new { error = "invalid_voice_preferences", message = "Choose a valid language, provider and voice." });
+                return Results.UnprocessableEntity(new { error = "invalid_voice_preferences", message = "Choose valid call settings." });
 
             if (scope == "discussion")
-                await store.PatchAsync(discussion.EntityId, preferences.Patch(), ct: ct);
+                await store.PatchAsync(discussion.EntityId, preferences.Patch(writeAvatarMode), ct: ct);
             else if (scope == "agent")
             {
                 var agent = await VoicePreferences.FindAgentAsync(entities, discussion.AgentId, ct);
@@ -51,7 +59,7 @@ public static class VoiceSessionEndpoints
                 if (!DiscussionAccessPolicy.IsInstallOwnerOrAdministrator(ctx.User)
                     && (string.IsNullOrEmpty(subject) || !string.Equals(agent.CreatedBy, subject, StringComparison.OrdinalIgnoreCase)))
                     return Results.Forbid();
-                await entities.PatchAsync(agent.Id, preferences.Patch(), ct: ct);
+                await entities.PatchAsync(agent.Id, preferences.Patch(writeAvatarMode), ct: ct);
             }
             else return Results.NotFound();
 

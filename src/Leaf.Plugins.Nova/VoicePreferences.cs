@@ -7,9 +7,10 @@ namespace Leaf.Plugins.Nova;
 
 public sealed record VoicePreferences(
     string? Language = null, string? ListeningLanguage = null,
-    string? Provider = null, string? SpeechProvider = null, string? Voice = null)
+    string? Provider = null, string? SpeechProvider = null, string? Voice = null, string? AvatarMode = null)
 {
     internal const string DataKey = "voice_preferences";
+    internal const string AvatarModeKey = "voice_avatar_mode";
     internal static readonly VoicePreferences Empty = new();
 
     internal bool IsValid =>
@@ -17,7 +18,10 @@ public sealed record VoicePreferences(
         && (ListeningLanguage is null or "auto" || LanguageName(ListeningLanguage) is not null)
         && (Provider is null || VoiceCallSelection.ValidId(Provider))
         && (SpeechProvider is null || VoiceCallSelection.ValidId(SpeechProvider))
-        && (Voice is null || VoiceCallSelection.ValidId(Voice));
+        && (Voice is null || VoiceCallSelection.ValidId(Voice))
+        && IsAvatarMode(AvatarMode);
+
+    private static bool IsAvatarMode(string? mode) => mode is null or "portrait" or "liveportrait" or "locavatar";
 
     internal static string? LanguageName(string? value) => value switch
     {
@@ -38,23 +42,31 @@ public sealed record VoicePreferences(
             ListeningLanguage ?? inherited.ListeningLanguage,
             Provider ?? inherited.Provider,
             SpeechProvider ?? (sameProvider ? inherited.SpeechProvider : null),
-            Voice ?? (sameProvider && sameSpeech ? inherited.Voice : null));
+            Voice ?? (sameProvider && sameSpeech ? inherited.Voice : null),
+            AvatarMode ?? inherited.AvatarMode);
     }
 
     internal static VoicePreferences Read(JsonObject data)
     {
+        var avatar = data[AvatarModeKey] is JsonValue value && value.TryGetValue<string>(out var mode)
+            && IsAvatarMode(mode) ? mode : null;
         try
         {
-            return data[DataKey]?.Deserialize<VoicePreferences>(JsonSerializerOptions.Web) is { IsValid: true } settings
-                ? settings : Empty;
+            var audio = data[DataKey]?.Deserialize<VoicePreferences>(JsonSerializerOptions.Web);
+            return (audio is { IsValid: true } ? audio : Empty) with { AvatarMode = avatar };
         }
-        catch (JsonException) { return Empty; }
+        catch (JsonException) { return Empty with { AvatarMode = avatar }; }
     }
 
-    internal JsonObject Patch() => new()
+    internal JsonObject Patch(bool writeAvatarMode = true)
     {
-        [DataKey] = JsonSerializer.SerializeToNode(this, JsonSerializerOptions.Web),
-    };
+        var audio = JsonSerializer.SerializeToNode(this, JsonSerializerOptions.Web)!.AsObject();
+        audio.Remove("avatarMode");
+        var patch = new JsonObject { [DataKey] = audio };
+        // Keep avatar settings independent so an older client saving audio cannot erase them.
+        if (writeAvatarMode) patch[AvatarModeKey] = AvatarMode;
+        return patch;
+    }
 
     internal static Task<LeafEntity?> FindAgentAsync(IEntityStore entities, string? id, CancellationToken ct)
         => Guid.TryParse(id, out var guid) ? entities.GetAsync(guid, ct) : Task.FromResult<LeafEntity?>(null);

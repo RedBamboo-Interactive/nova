@@ -2143,14 +2143,12 @@ export function ChatView({
       discussionName={voiceOrigin.discussionName}
       activeSelection={voiceSession.activeSelection}
       visualSurface={voiceSession.visualSurface}
-      visualMode={voiceSession.visualMode}
       visualModes={voiceSession.visualModes}
       visualError={voiceSession.visualError}
-      onChooseVisualMode={voiceSession.chooseVisualMode}
       onMinimize={voiceSession.phase === "ready" || voiceSession.phase === "closing" ? undefined : voiceSurface.minimize}
       onFloat={voiceSurface.canFloat ? voiceSurface.popOut : undefined}
       onApplyVoice={voiceSession.applyVoice}
-      onStart={selection => void voiceSession.start(selection)}
+      onStart={(selection, avatarMode) => void voiceSession.start(selection, false, avatarMode)}
       onMute={voiceSession.toggleMute}
       onEnd={voiceSession.stop}
     />

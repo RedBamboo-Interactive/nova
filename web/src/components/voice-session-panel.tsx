@@ -20,10 +20,8 @@ interface Props {
   agentName: string
   avatarUrl?: string | null
   visualSurface?: VoiceVisualSurface
-  visualMode?: VoiceVisualMode
   visualModes?: VoiceVisualMode[]
   visualError?: string | null
-  onChooseVisualMode?: (mode: VoiceVisualMode) => void
   phase: VoiceSessionPhase
   muted: boolean
   startedAt: number | null
@@ -40,7 +38,7 @@ interface Props {
   discussionName?: string | null
   activeSelection?: VoiceCallSelection | null
   onApplyVoice?: (selection: VoiceCallSelection) => Promise<void>
-  onStart: (selection?: VoiceCallSelection) => void
+  onStart: (selection?: VoiceCallSelection, avatarMode?: VoiceVisualMode) => void
   onMute: () => void
   onEnd: () => void
   onMinimize?: () => void
@@ -103,7 +101,7 @@ export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedA
   delegating, userCaption, assistantCaption, captionSpeaker, transcriptRows, transcriptLegacy, transcriptAnnouncement,
   returnFocusRef, discussionId, discussionName, activeSelection, toolDetails, loadTranscriptPayload,
   getTranscriptPayloadDownloadUrl, onApplyVoice, onStart, onMute, onEnd, onMinimize, onFloat,
-  visualSurface, visualMode, visualModes, visualError, onChooseVisualMode }: Props) {
+  visualSurface, visualModes, visualError }: Props) {
   const settings = useVoiceCallSettings(discussionId ?? null)
   const [now, setNow] = useState(Date.now())
   const ui = useUiEnvironment()
@@ -195,7 +193,7 @@ export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedA
             <UiEnvironmentProvider document={ui.document} portalContainer={(!docked && settingsPortal) || ui.portalContainer}>
               <VoiceCallSettings key={discussionId} settings={settings} agentName={agentName} avatarUrl={avatarUrl}
                 discussionName={discussionName} ready={canStart} disabled={connecting} active={activeSelection} onApply={onApplyVoice}
-                visualMode={visualMode} visualModes={visualModes} onChooseVisualMode={onChooseVisualMode} />
+                visualModes={visualModes} />
             </UiEnvironmentProvider>
           )}
           {onFloat && (
@@ -251,7 +249,7 @@ export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedA
                 type="button"
                 variant={canStart ? "default" : connecting ? "outline" : "destructive"}
                 size={preCall ? "sm" : "icon-lg"}
-                onClick={canStart ? () => onStart(settings.selection) : onEnd}
+                onClick={canStart ? () => onStart(settings.selection, settings.avatarMode) : onEnd}
                 disabled={canStart && !!discussionId && !settings.canCall}
                 className={`nova-voice-mode__control nova-voice-mode__control--${canStart ? "call" : connecting ? "cancel" : "end"} rounded-full`}
                 aria-label={callAction}

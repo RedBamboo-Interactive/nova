@@ -22,10 +22,6 @@ export function readVisualMode(): VoiceVisualMode {
   } catch { return "portrait" }
 }
 
-export function persistVisualMode(mode: VoiceVisualMode) {
-  try { localStorage.setItem("nova:voice-visual-mode", mode) } catch { /* private storage */ }
-}
-
 function visualCue(event: Record<string, unknown>): FaceCue | null {
   if (event.type !== "session.avatar.cue") return null
   const supplied = event.controls

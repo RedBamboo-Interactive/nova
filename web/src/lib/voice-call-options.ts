@@ -1,3 +1,5 @@
+import type { VoiceVisualMode } from "./voice-visuals"
+
 export interface VoiceCallSelection {
   provider: string
   speechProvider?: string
@@ -38,6 +40,7 @@ export interface VoiceCallDraft {
   customVoice?: string
   language?: string
   listeningLanguage?: string
+  avatarMode?: VoiceVisualMode
 }
 
 export interface VoicePreferenceScopes {
@@ -48,6 +51,7 @@ export interface VoicePreferenceScopes {
 export function inheritVoicePreferences(inherited: VoiceCallDraft, overrides: VoiceCallDraft): VoiceCallDraft {
   const sameProvider = !overrides.provider || overrides.provider === inherited.provider
   const sameSpeech = !overrides.speechProvider || overrides.speechProvider === inherited.speechProvider
+  const avatarMode = overrides.avatarMode ?? inherited.avatarMode
   return {
     language: overrides.language ?? inherited.language,
     listeningLanguage: overrides.listeningLanguage ?? inherited.listeningLanguage,
@@ -55,6 +59,7 @@ export function inheritVoicePreferences(inherited: VoiceCallDraft, overrides: Vo
     speechProvider: overrides.speechProvider ?? (sameProvider ? inherited.speechProvider : undefined),
     voice: overrides.voice ?? (sameProvider && sameSpeech ? inherited.voice : undefined),
     customVoice: overrides.customVoice ?? (sameProvider && sameSpeech ? inherited.customVoice : undefined),
+    ...(avatarMode && { avatarMode }),
   }
 }
 
