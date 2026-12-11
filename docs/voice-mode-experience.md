@@ -74,8 +74,8 @@ within the matched turn, deduplicates by durable record ID and stops following
 when it has collected the settled activity. The spoken captions and canonical
 discussion history keep their existing paths.
 
-The call uses the same chat squares, tool details, and navigation as a regular
-Nova discussion. Session details are available on opening a square. A verified
+The call uses the same thinking and tool squares, details, and navigation as
+a regular Nova discussion. Session details are available on opening a square. A verified
 written reply opens in its own square with formatted text and links. A cancelled
 or unavailable result preserves any activity observed before it ended. A resumed
 call keeps already displayed rows and follows only activity from the new leg.

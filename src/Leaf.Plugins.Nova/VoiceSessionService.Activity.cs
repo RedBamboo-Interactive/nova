@@ -80,7 +80,7 @@ public sealed partial class VoiceSessionService
 
     internal static bool IsVoiceActivityRecord(SessionMessage record, string turnId)
         => record.Id > 0 && record.TurnId == turnId && record.Role == "assistant"
-            && record.EventType is "tool_use" or "tool_result";
+            && record.EventType is "thinking" or "tool_use" or "tool_result";
 
     private async Task ReadVoiceActivityAsync(string sessionId, DelegationActivity activity,
         ActivityReceipt receipt, Leaf.Sdk.Services.ComputeProvenance provenance, CancellationToken ct)

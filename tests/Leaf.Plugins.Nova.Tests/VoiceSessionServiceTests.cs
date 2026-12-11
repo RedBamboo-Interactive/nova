@@ -69,10 +69,12 @@ public sealed class VoiceSessionServiceTests
     [InlineData(1, "matched", "assistant", "tool_use", true)]
     [InlineData(2, "matched", "assistant", "tool_result", true)]
     [InlineData(3, "neighbor", "assistant", "tool_use", false)]
-    [InlineData(4, "matched", "assistant", "thinking", false)]
+    [InlineData(4, "matched", "assistant", "thinking", true)]
+    [InlineData(6, "another-turn", "assistant", "thinking", false)]
+    [InlineData(7, "matched", "assistant", "text", false)]
     [InlineData(5, "matched", "user", "tool_result", false)]
     [InlineData(0, "matched", "assistant", "tool_result", false)]
-    public void Call_activity_surfaces_only_owned_visible_tool_records(
+    public void Call_activity_surfaces_only_owned_thinking_and_tool_records(
         long id, string turnId, string role, string eventType, bool visible)
     {
         var record = new SessionMessage { Id = id, TurnId = turnId, Role = role, EventType = eventType };
