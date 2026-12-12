@@ -40,7 +40,7 @@ export type VoiceTranscriptRow =
   | { id: string; timestamp: string; role: "interruption" }
   | {
       id: string; timestamp: string; role: "activity"; delegationId: string; transport: number
-      activity?: VoiceDelegationActivity; unavailable?: boolean
+      activity?: VoiceDelegationActivity; unavailable?: boolean; displayTimestamp?: string
     }
 
 interface VoiceTranscriptState {
@@ -186,9 +186,18 @@ export function recordVoiceEvent(
     id, role, timestamp: existing?.timestamp ?? timestamp, text, final,
     ...(isOutputPreview ? { spoken: committed } : existing?.spoken !== undefined ? { spoken: text } : {}),
   } as const
+  // Sol can start before Luna's acknowledgment reaches playback. Once its
+  // first caption is visible, show that exact handoff after the spoken line.
+  const handoff = !existing && isOutput && rawDelegationId && event.caption_reason === "acknowledgment"
+    ? state.rows.find(current => current.role === "activity" &&
+      current.transport === transport && current.delegationId === rawDelegationId)
+    : undefined
+  const rows = existing
+    ? state.rows.map(current => current.id === id ? row : current)
+    : handoff ? [...state.rows.filter(current => current !== handoff), row, { ...handoff, displayTimestamp: row.timestamp }] : [...state.rows, row]
   return {
     ...state,
-    rows: existing ? state.rows.map(current => current.id === id ? row : current) : [...state.rows, row],
+    rows,
     legacy: false,
     captions: { speaker: role, user: isUser ? row.text : "", assistant: isUser ? "" : row.text },
     announcement: final ? row.text : state.announcement,

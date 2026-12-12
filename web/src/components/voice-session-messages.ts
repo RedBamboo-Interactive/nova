@@ -12,7 +12,7 @@ export function projectVoiceMessages(
       const written = row.activity?.written
         ? [activityPart("voice-session", "Written reply", row.activity.written, row.timestamp, { voiceWritten: true })]
         : []
-      return { id: row.id, role: "assistant", timestamp: row.timestamp, parts: [handoff, ...tools, ...written] }
+      return { id: row.id, role: "assistant", timestamp: row.displayTimestamp ?? row.timestamp, parts: [handoff, ...tools, ...written] }
     }
     if (row.role === "interruption") {
       const label = "Reply interrupted"
