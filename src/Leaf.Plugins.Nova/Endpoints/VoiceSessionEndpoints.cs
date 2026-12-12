@@ -110,7 +110,7 @@ public static class VoiceSessionEndpoints
             }
             if (ReadSelection(body, out var selection, strict: hasTicket) is { } invalid) return invalid;
             var result = await voice.StartAsync(discussion, offerSdp, ctx.RequestAborted,
-                NovaComputeProvenance.RequestCause(ctx, discussion.OwnerId), selection, ticket, ctx.User.FindFirst("sub")?.Value);
+                NovaComputeProvenance.RequestCause(ctx, discussion.OwnerId), selection, ticket, ctx.User.FindFirst("sub")?.Value, String(body, "avatarMode"));
             return Results.Content(result.Content, result.ContentType, statusCode: result.StatusCode);
         })
             .WithSummary("Starts a voice session with a WebRTC offer.")

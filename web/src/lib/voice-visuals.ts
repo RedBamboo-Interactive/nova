@@ -7,6 +7,17 @@ const controlNames = ["smile", "widen", "furrow", "squint", "tilt"] as const
 type FaceControls = Partial<Record<typeof controlNames[number], number>>
 type FaceCue = { text: string } | { controls: FaceControls; action?: string }
 
+const emotionControls: Record<string, FaceControls> = {
+  neutral: {},
+  happy: { smile: 0.8 },
+  excited: { smile: 0.85, widen: 0.6 },
+  sad: { furrow: 0.45 },
+  angry: { furrow: 0.7, squint: 0.28 },
+  sarcastic: { smile: 0.28, squint: 0.35, tilt: 0.3 },
+  curious: { widen: 0.22, tilt: 0.5 },
+  confident: { smile: 0.24 },
+}
+
 export const visualModeLabels: Record<VoiceVisualMode, string> = {
   portrait: "Portrait", liveportrait: "LivePortrait stills", locavatar: "LocAvatar video",
 }
@@ -17,6 +28,9 @@ export function isVisualMode(mode: unknown): mode is VoiceVisualMode {
 
 function visualCue(event: Record<string, unknown>): FaceCue | null {
   if (event.type !== "session.avatar.cue") return null
+  const emotion = event.emotion
+  if (typeof emotion === "string" && Object.hasOwn(emotionControls, emotion))
+    return { controls: emotionControls[emotion] }
   const supplied = event.controls
   const action = typeof event.action === "string" && /^[a-z][a-z0-9_]{0,31}$/.test(event.action)
     ? event.action : undefined
@@ -224,6 +238,8 @@ export class VoiceVisualLeg {
       window.clearTimeout(this.silenceTimer)
       this.cueTimer = 0
       this.explicitCue = true
+      if (typeof event.caption_id === "string") this.captionId = event.caption_id
+      this.captionText = ""
       this.sendCue(cue)
       return
     }
@@ -244,6 +260,7 @@ export class VoiceVisualLeg {
     window.clearTimeout(this.silenceTimer)
     const id = typeof event.caption_id === "string" ? event.caption_id : null
     if (id !== this.captionId) {
+      if (this.captionId !== null) this.explicitCue = false
       this.captionId = id
       this.captionText = ""
     }

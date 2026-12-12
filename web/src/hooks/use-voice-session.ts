@@ -398,7 +398,9 @@ export function useVoiceSession() {
         } catch { /* ignore unknown provider events */ }
       }
 
-      const pendingAdmission = api.post<VoiceSessionAdmission>(base, { offerSdp, selection, relayTicket: relay?.relayTicket })
+      const pendingAdmission = api.post<VoiceSessionAdmission>(base, {
+        offerSdp, selection, relayTicket: relay?.relayTicket, avatarMode: chosenVisual,
+      })
         .then(async admission => {
           if (attempt === startAttemptRef.current) return admission
           await closeVoiceSession(discussionId, admission.id)

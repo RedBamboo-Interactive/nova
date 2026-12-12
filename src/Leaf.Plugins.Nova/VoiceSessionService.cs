@@ -141,7 +141,7 @@ public sealed partial class VoiceSessionService(
 
     internal async Task<RedComputeClient.ProxyResult> StartAsync(DiscussionRead discussion,
         string offerSdp, CancellationToken ct, string? cause, VoiceCallSelection selection,
-        string? relayTicket = null, string? subject = null)
+        string? relayTicket = null, string? subject = null, string? avatarMode = null)
     {
         var (settings, error) = relayTicket is null ? await ResolveCallAsync(discussion, selection, subject, ct) : (null, null);
         if (error is not null) return error;
@@ -197,7 +197,8 @@ public sealed partial class VoiceSessionService(
                 $"/api/apps/nova/discussions/{discussion.Id}/voice-sessions",
                 [new ComputeContextReference("discussion", discussion.Id),
                  new ComputeContextReference("session", sessionId)], method: "POST", ct: ct, cause: cause);
-            var instructions = BuildVoiceInstructions(agent);
+            var instructions = (provider == "voice-pipeline" ? BuildVoiceAvatarContext(avatarMode) : "")
+                + BuildVoiceInstructions(agent);
             if (VoicePreferences.LanguageName(preferences.Language) is { } replyLanguage)
                 instructions += $"\nUse {replyLanguage} for all spoken replies. Keep quotations in their original language.";
             // The previous transport is fully drained above. Only now may a replacement
@@ -1088,6 +1089,14 @@ public sealed partial class VoiceSessionService(
 
     internal const int VoicePersonaMaxChars = 5_000;
     private const int VoiceDescriptionMaxChars = 600;
+
+    internal static string BuildVoiceAvatarContext(string? mode) => mode switch
+    {
+        "portrait" => "This call selected a still portrait. Your voice can convey emotion; the portrait does not animate.\n",
+        "liveportrait" => "This call selected LivePortrait. Your reply emotion can drive facial expression. Smile requests can be handled directly by choosing happy emotion. You cannot see the rendered result.\n",
+        "locavatar" => "This call selected LocAvatar. Your spoken audio drives the avatar motion. Your reply emotion can guide speech delivery where supported. You cannot independently pose or see the avatar.\n",
+        _ => "",
+    };
 
     internal static string BuildVoiceInstructions(AgentInfo agent)
     {

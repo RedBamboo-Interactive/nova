@@ -7,6 +7,19 @@ namespace Leaf.Plugins.Nova.Tests;
 
 public sealed class VoiceSessionServiceTests
 {
+
+    [Theory]
+    [InlineData("portrait", "still portrait")]
+    [InlineData("liveportrait", "choosing happy emotion")]
+    [InlineData("locavatar", "spoken audio drives")]
+    [InlineData("unknown-mode", "")]
+    public void Call_avatar_context_uses_only_known_mode_capabilities(string mode, string expected)
+    {
+        var prompt = VoiceSessionService.BuildVoiceAvatarContext(mode);
+        if (expected.Length == 0) Assert.Equal("", prompt);
+        else Assert.Contains(expected, prompt);
+    }
+
     [Fact]
     public async Task Discussion_gate_blocks_replacement_until_prior_close_finishes()
     {

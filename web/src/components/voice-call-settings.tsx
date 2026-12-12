@@ -270,7 +270,7 @@ function VoicePreferencesForm({ draft: values, catalog, update, retry, avatarMod
           )}
         </section>
       )}
-      <AvatarPreference value={values.avatarMode} modes={avatarModes}
+      <AvatarPreference value={values.avatarMode} modes={avatarModes} inCall={inCall}
         onChange={avatarMode => set({ avatarMode })} />
       {reason && <div role="status" className="text-sm text-muted-foreground">
         {reason} {inCall && <a className="underline" href="/extensions/cap-voice-session" target="_blank" rel="noreferrer">Voice Session settings</a>}
@@ -289,13 +289,14 @@ function forSave(values: VoiceCallDraft): VoiceCallDraft {
 
 const avatarDescriptions: Record<VoiceVisualMode, string> = {
   portrait: "Shows the current portrait. Audio plays directly.",
-  liveportrait: "Creates expressions from what Nova says. Audio plays directly.",
+  liveportrait: "Shows facial expressions during replies. Audio plays directly.",
   locavatar: "Animates the portrait as Nova speaks. Adds about 2 seconds of audio delay to keep speech and video in sync.",
 }
 
-function AvatarPreference({ value, modes, onChange }: {
+function AvatarPreference({ value, modes, onChange, inCall }: {
   value?: VoiceVisualMode
   modes: VoiceVisualMode[]
+  inCall: boolean
   onChange: (mode?: VoiceVisualMode) => void
 }) {
   const mode = value ?? "portrait"
@@ -307,7 +308,7 @@ function AvatarPreference({ value, modes, onChange }: {
   return (
     <section className="nova-voice-settings__group" aria-label="Avatar">
       <h3><i className="ph ph-user-circle" aria-hidden="true" />Avatar</h3>
-      <SettingRow label="Avatar mode" hint={description}>
+      <SettingRow label="Avatar mode" hint={inCall ? description + " Changes apply to the next call." : description}>
         <VoiceChoice label="Avatar mode" checked={mode}
           selected={visualModeLabels[mode]}
           items={[
