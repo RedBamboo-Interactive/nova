@@ -136,9 +136,11 @@ test("late activity goes below earlier speech and results stay with their invoca
   const at = (second: string) => "2026-12-12T18:25:" + second + "Z"
   const say = (id: string, reason: string, text: string, second: string) => {
     state = recordVoiceEvent(state, { type: output, caption_id: id, caption_reason: reason,
-      delegation_id: "d1", caption_final: true, delta: text }, 1, at(second))
+      delegation_id: "d1", caption_final: true, delta: text, occurred_at: at(second) },
+      1, "2026-12-12T18:27:" + second + "Z")
   }
-  state = recordVoiceEvent(state, { type: "session.delegation.created", delegation: { id: "d1" } }, 1, at("23"))
+  state = recordVoiceEvent(state, { type: "session.delegation.created", delegation: { id: "d1" },
+    occurred_at: at("23") }, 1, "2026-12-12T18:27:23Z")
   say("ack", "acknowledgment", "I'll check.", "24")
   say("progress", "progress", "I found the journal.", "31")
   const records = [

@@ -104,9 +104,11 @@ export function recordVoiceEvent(
   state: VoiceTranscriptState,
   event: Record<string, unknown>,
   transport: number,
-  timestamp: string,
+  receivedAt: string,
 ): VoiceTranscriptState {
   if (state.transport !== transport) return state
+  const occurredAt = field(event, "occurred_at")
+  const timestamp = occurredAt && Number.isFinite(Date.parse(occurredAt)) ? occurredAt : receivedAt
   const isUser = event.type === "session.input_transcript.delta" || event.type === "session.input_transcript.committed"
   const preview = event.type === "session.input_transcript.preview"
   const previewEnded = event.type === "session.input_transcript.preview_ended"
