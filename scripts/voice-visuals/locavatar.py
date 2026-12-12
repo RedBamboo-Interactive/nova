@@ -5,7 +5,7 @@ import hashlib
 import io
 import json
 import logging
-import os
+import tempfile
 from pathlib import Path
 
 import numpy as np
@@ -14,7 +14,10 @@ from PIL import Image
 SIZE = 512
 FPS = 24
 PCM_BLOCK_SIZE = 48_000
-STARTUP_TIMEOUT = 240
+# Cold GPU model loading can take several minutes. Call setup uses its own short deadline.
+STARTUP_TIMEOUT = 480
+CALL_PREPARATION_TIMEOUT = 4
+PORTRAIT_WORKER_TIMEOUT = 20
 FRAME_BYTES = SIZE * SIZE * 3
 PROMPT = (
     "Natural video call. Preserve the reference person's face, outfit, props, background and framing. "
@@ -35,7 +38,10 @@ def encode_frames(rgb: bytes) -> list[bytes]:
 class LocAvatar:
     def __init__(self, binary: Path, models: Path, portrait: Path, directory: Path):
         self.binary, self.models, self.portrait, self.directory = binary, models, portrait, directory
-        self.identity = hashlib.sha256(portrait.read_bytes()).digest()
+        self.identity = None
+        self.supports_portrait_updates = False
+        self.admission = asyncio.Lock()
+        self.preparing = None
         self.process = None
         self.calls = 0
         self.active = None
@@ -52,19 +58,21 @@ class LocAvatar:
     async def _warm(self):
         try:
             # Model and request data never share the installed model directory.
-            with open(os.devnull, "wb") as err:
-                self.process = await asyncio.create_subprocess_exec(
-                    str(self.binary), "--live-worker", "--model-root", str(self.models), "--image", str(self.portrait),
-                    "--avatar-size", str(SIZE), str(SIZE), "--output", str(self.directory),
-                    "--cache-backbone-nvfp4", "--cache-refiner-nvfp4", "--sage-attention", "all", "--prompt", PROMPT,
-                    stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=err,
-                )
+            identity = hashlib.sha256(self.portrait.read_bytes()).digest()
+            self.process = await asyncio.create_subprocess_exec(
+                str(self.binary), "--live-worker", "--model-root", str(self.models), "--image", str(self.portrait),
+                "--avatar-size", str(SIZE), str(SIZE), "--output", str(self.directory),
+                "--cache-backbone-nvfp4", "--cache-refiner-nvfp4", "--sage-attention", "all", "--prompt", PROMPT,
+                stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+            )
             hello = await asyncio.wait_for(self.header(), STARTUP_TIMEOUT)
+            self.supports_portrait_updates = hello.pop("portrait_updates", False) is True
             if hello != {"event": "ready", "width": SIZE, "height": SIZE, "fps": FPS}:
                 raise RuntimeError("Unexpected LocAvatar worker protocol")
             # Exercise the native decoder and CUDA kernels before advertising readiness.
             await self.send({"id": 0, "duration": 2, "quiet": True, "seed": 42})
             await asyncio.wait_for(self._drain_warmup(), STARTUP_TIMEOUT)
+            self.identity = identity
             self.ready = True
             log.info("LocAvatar is warm at %s×%s and %s fps", SIZE, SIZE, FPS)
         except (OSError, RuntimeError, ValueError, asyncio.TimeoutError, asyncio.IncompleteReadError):
@@ -85,26 +93,67 @@ class LocAvatar:
         line = await self.process.stdout.readline()
         if not line:
             raise RuntimeError("LocAvatar worker exited")
-        return json.loads(line)
+        message = json.loads(line)
+        if not isinstance(message, dict):
+            raise RuntimeError("LocAvatar worker sent an invalid message")
+        return message
 
     async def send(self, payload):
         self.process.stdin.write(json.dumps(payload).encode() + b"\n")
         await self.process.stdin.drain()
 
-    async def attach(self, call, image: bytes) -> bool:
-        if not self.ready or self.process is None or self.active is not None:
-            return False
-        if self.process.returncode is not None:
-            self.ready = False
+    async def _prepare_portrait(self, image: bytes, extension: str, identity: bytes, request_id: int):
+        try:
+            with tempfile.NamedTemporaryFile(dir=self.directory, suffix=extension) as file:
+                file.write(image)
+                file.flush()
+                await self.send({"prepare_portrait": file.name, "id": request_id})
+                reply = await asyncio.wait_for(self.header(), PORTRAIT_WORKER_TIMEOUT)
+            if reply.get("id") == request_id and reply.get("event") == "portrait_error":
+                log.warning("LocAvatar rejected portrait: %s", str(reply.get("message", ""))[:500])
+                return
+            if reply != {"event": "portrait_ready", "id": request_id}:
+                raise RuntimeError("Unexpected LocAvatar portrait response")
+            self.identity = identity
+            log.info("LocAvatar prepared the call portrait")
+        except (OSError, RuntimeError, ValueError, asyncio.TimeoutError):
+            log.exception("Could not prepare the LocAvatar portrait")
+            await self.terminate()
             self.warm()
+
+    async def _prepare_for_call(self, image: bytes, extension: str, identity: bytes, request_id: int):
+        if self.process is not None and self.process.returncode is not None:
+            self.ready = False
+        if not self.ready:
+            self.warm()
+            if self.warming is not None:
+                await self.warming
+        if self.ready and self.supports_portrait_updates and self.identity != identity:
+            await self._prepare_portrait(image, extension, identity, request_id)
+
+    async def attach(self, call, image: bytes, extension: str) -> bool:
+        if self.shutting_down or self.active is not None or self.admission.locked():
             return False
-        if hashlib.sha256(image).digest() != self.identity:
-            return False
-        self.calls += 1
-        self.active = runner = RollingCall(self, call, self.calls)
-        self.task = asyncio.create_task(runner.run())
-        await runner.started.wait()
-        return runner.receiving
+        async with self.admission:
+            identity = hashlib.sha256(image).digest()
+            self.calls += 1
+            try:
+                async with asyncio.timeout(CALL_PREPARATION_TIMEOUT):
+                    if self.preparing is not None and not self.preparing.done():
+                        await asyncio.shield(self.preparing)
+                    if (not self.ready or self.process is None or self.process.returncode is not None
+                            or identity != self.identity):
+                        self.preparing = asyncio.create_task(self._prepare_for_call(image, extension, identity, self.calls))
+                        await asyncio.shield(self.preparing)
+                    if (not self.ready or self.process is None or self.process.returncode is not None
+                            or call.closed or self.identity != identity):
+                        return False
+                    self.active = runner = RollingCall(self, call, self.calls)
+                    self.task = asyncio.create_task(runner.run())
+                    await runner.started.wait()
+                    return runner.receiving
+            except TimeoutError:
+                return False
 
     async def terminate(self):
         self.ready = False
@@ -123,6 +172,9 @@ class LocAvatar:
         if self.warming is not None and not self.warming.done():
             self.warming.cancel()
             await asyncio.gather(self.warming, return_exceptions=True)
+        if self.preparing is not None and not self.preparing.done():
+            self.preparing.cancel()
+            await asyncio.gather(self.preparing, return_exceptions=True)
         if self.active is not None:
             await self.active.finish()
         await self.terminate()

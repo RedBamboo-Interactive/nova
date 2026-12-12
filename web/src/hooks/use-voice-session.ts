@@ -1,7 +1,8 @@
 import type { LiveVoiceSettings } from "../lib/voice-call-options"
 import { avatarAudioDelaySeconds } from "../lib/voice-avatar-timeline"
 import {
-  VoiceVisualLeg, VoiceVisualSurface, isVisualMode, isVisualInterruption, preloadVoiceVisualPortrait, type VoiceVisualMode,
+  VoiceVisualLeg, VoiceVisualSurface, isVisualInterruption, preloadVoiceVisualPortrait,
+  selectableVisualModes, type VoiceVisualMode, type VoiceVisualOptions,
 } from "../lib/voice-visuals"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { api, ApiError } from "../lib/api"
@@ -66,8 +67,8 @@ export function useVoiceSession() {
     if (!visualDiscussion || !origin?.avatarUrl) return
     const controller = new AbortController()
     const path = "/api/apps/nova/discussions/" + encodeURIComponent(visualDiscussion) + "/voice-visuals"
-    void api.get<{ modes: string[] }>(path, controller.signal).then(result => {
-      if (!controller.signal.aborted) setVisualModes(result.modes.filter(isVisualMode))
+    void api.get<VoiceVisualOptions>(path, controller.signal).then(result => {
+      if (!controller.signal.aborted) setVisualModes(selectableVisualModes(result))
     }).catch(() => undefined)
     return () => controller.abort()
   }, [visualDiscussion, origin?.avatarUrl])

@@ -124,14 +124,18 @@ class Service:
         return modes
 
     async def options(self, _request):
-        return web.json_response({"modes": self.modes()})
+        return web.json_response({
+            "modes": self.modes(),
+            "preparableModes": ["locavatar"] if self.loc is not None else [],
+        })
 
     async def open(self, request):
         key, mode = request.match_info["id"], request.match_info["mode"]
         previous = self.calls.get(key)
         if previous is not None:
             raise web.HTTPConflict()
-        if len(self.calls) >= MAX_CALLS or mode not in self.modes():
+        supported = self.loc is not None if mode == "locavatar" else self.portrait is not None
+        if len(self.calls) >= MAX_CALLS or not supported:
             raise web.HTTPServiceUnavailable()
         length = request.content_length
         ext = PICTURES.get(request.content_type)
@@ -145,8 +149,8 @@ class Service:
         accepted = False
         try:
             if mode == "locavatar":
-                if not await self.loc.attach(call, content):
-                    raise web.HTTPConflict()
+                if not await self.loc.attach(call, content, ext):
+                    raise web.HTTPServiceUnavailable()
             else:
                 def prepare():
                     with tempfile.NamedTemporaryFile(dir=self.staging, suffix=ext) as file:

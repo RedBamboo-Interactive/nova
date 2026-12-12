@@ -7,7 +7,7 @@ import {
   useEntityPickerResolution,
 } from "@redbamboo/ui"
 import { api, ApiError } from "../lib/api"
-import { isVisualMode, visualModeLabels, type VoiceVisualMode } from "../lib/voice-visuals"
+import { isVisualMode, selectableVisualModes, visualModeLabels, type VoiceVisualMode, type VoiceVisualOptions } from "../lib/voice-visuals"
 import { VoiceLanguageMark } from "./voice-language-mark"
 import {
   CUSTOM_VOICE, editableVoiceSettings, liveVoiceSettings, resolveVoiceCall, validVoiceId, voiceSettingsChanges,
@@ -487,8 +487,8 @@ export function VoiceSessionSettingsPanel() {
 
   useEffect(() => {
     const controller = new AbortController()
-    void api.get<{ modes: VoiceVisualMode[] }>("/api/apps/nova/voice-visuals", controller.signal)
-      .then(result => { if (!controller.signal.aborted) setModes(result.modes.filter(isVisualMode)) }, () => {})
+    void api.get<VoiceVisualOptions>("/api/apps/nova/voice-visuals", controller.signal)
+      .then(result => { if (!controller.signal.aborted) setModes(selectableVisualModes(result)) }, () => {})
     return () => controller.abort()
   }, [])
 

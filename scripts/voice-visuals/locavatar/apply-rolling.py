@@ -50,6 +50,28 @@ source = insert(source,anchor,'''            args.seed = request.value("seed", i
                 continue;
             }
             args.duration = request.at("duration").get<double>();''')
+anchor = '''                  {"height", args.height * live_scale}, {"fps", fps}});'''
+source = insert(source, anchor, '''                  {"height", args.height * live_scale}, {"fps", fps}, {"portrait_updates", true}});''')
+anchor = '''            if (request.contains("pcm") || request.value("end", false)) continue;
+            if (request.value("rolling", false)) {'''
+source = insert(source, anchor, '''            if (request.contains("pcm") || request.value("end", false)) continue;
+            if (request.contains("prepare_portrait")) {
+                try {
+                    const auto path = request.at("prepare_portrait").get<std::string>();
+                    Anchors prepared{
+                        encode_image(refinement.encoder.get(), media::image(path, args.width / 2, args.height / 2, tmp)),
+                        encode_image(refinement.encoder.get(), media::image(path, args.width, args.height, tmp)),
+                        {}
+                    };
+                    cuda_check(cudaDeviceSynchronize());
+                    anchors = std::move(prepared);
+                    live_message({{"event", "portrait_ready"}, {"id", id}});
+                } catch (const std::exception& error) {
+                    live_message({{"event", "portrait_error"}, {"id", id}, {"message", error.what()}});
+                }
+                continue;
+            }
+            if (request.value("rolling", false)) {''')
 anchor = '''                vidu_refiner_reset(refinement.model.get());
                 vidu_video_vae_reset(refinement.decoder.get());'''
 source = insert(source,anchor,'''                vidu_backbone_reset(denoiser.get());

@@ -26,6 +26,15 @@ export function isVisualMode(mode: unknown): mode is VoiceVisualMode {
   return mode === "portrait" || mode === "liveportrait" || mode === "locavatar"
 }
 
+export interface VoiceVisualOptions {
+  modes: string[]
+  preparableModes?: string[]
+}
+
+export function selectableVisualModes({ modes, preparableModes = [] }: VoiceVisualOptions): VoiceVisualMode[] {
+  return [...new Set([...modes, ...preparableModes].filter(isVisualMode))]
+}
+
 function visualCue(event: Record<string, unknown>): FaceCue | null {
   if (event.type !== "session.avatar.cue") return null
   const emotion = event.emotion
@@ -185,6 +194,9 @@ export class VoiceVisualLeg {
       pendingAudio: 0, audioQueue: Promise.resolve(),
     }
     this.renderer = renderer
+    const setupDeadline = this.mode === "locavatar"
+      ? window.setTimeout(() => this.fail(renderer, "Avatar setup timed out"), 6500)
+      : undefined
     const preloaded = this.preload
     this.preload = undefined
     if (preloaded) renderer.abort.signal.addEventListener("abort", preloaded.abort, { once: true })
@@ -208,6 +220,7 @@ export class VoiceVisualLeg {
     } catch (error) {
       this.fail(renderer, error instanceof Error ? error.message : "Avatar setup failed")
     } finally {
+      window.clearTimeout(setupDeadline)
       if (preloaded) {
         renderer.abort.signal.removeEventListener("abort", preloaded.abort)
         preloaded.abort()
