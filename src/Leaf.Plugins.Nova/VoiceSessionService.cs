@@ -689,11 +689,13 @@ public sealed partial class VoiceSessionService(
                     ? await new LocalVoiceDelegation(redCompute).WaitAsync(binding.AiSessionId, itemId,
                         utterance.MessageUid, receiptProvenance!, running.Settled.Task, TimeSpan.FromMinutes(10), ct,
                         (note, token) => SendDelegationUpdateAsync(binding, discussion, delegationId, "progress",
-                            note, $"progress:{binding.VoiceSessionId}:{delegationId}", token),
+                            note, $"progress:{delegationId}:{Guid.NewGuid():N}", token),
                         turn => activity?.ObserveTurn(turn),
                         (steps, token) => SendBackendUpdateAsync(new VoiceBackendUpdate(binding.VoiceSessionId,
                             binding.DiscussionId, $"activity:{delegationId}:{Guid.NewGuid():N}",
-                            VoiceBackendForwarder.Activity, steps), token))
+                            VoiceBackendForwarder.Activity, steps), token),
+                        (draft, token) => SendDelegationUpdateAsync(binding, discussion, delegationId, "draft",
+                            draft, $"draft:{delegationId}:{Guid.NewGuid():N}", token))
                     : new LocalVoiceDelegation.Result(null, [], Failed: true);
                 if (exact is not null)
                 {
@@ -976,10 +978,13 @@ public sealed partial class VoiceSessionService(
         belong to the same request. If Luna said something consequential that your evidence contradicts, say so plainly.
         A recall or activity recap needs verified memory or other relevant evidence across the requested period.
         Prior Luna speech can resolve a reference but cannot establish what happened. Luna handles immediate speech and may acknowledge while you work.
-        During multi-step work, when a tool returns a useful concrete finding and further checks are needed,
-        give one short commentary sentence with what you learned, preserving uncertainty. Append {LocalVoiceDelegation.ProgressMarker} to that sentence.
+        Start with the first useful check. Luna has the acknowledgment covered.
+        When an early tool result gives you a useful finding and further checks are needed, share it promptly in one
+        short commentary sentence with its scope and uncertainty. Append {LocalVoiceDelegation.ProgressMarker}.
+        Share another only if it gives Luna something materially new to work with.
         Keep this commentary plain text without links. Skip it when the next response is the final answer or when there is no meaningful finding.
-        Continue the work and send the ordinary final answer, including sources when relevant.
+        Continue the work and send the ordinary final answer in self-contained paragraphs. Keep each claim's
+        qualifications in the same paragraph, and include sources when relevant.
 
         {content}
         """;
@@ -1034,7 +1039,7 @@ public sealed partial class VoiceSessionService(
         var update = new
         {
             eventId, kind,
-            content = binding.UsesExactTurnResults && kind == "commentary"
+            content = binding.UsesExactTurnResults && kind is ("commentary" or "draft")
                 ? TruncateForVoice(content, 3_800) : TruncateForVoice(content),
         };
         var sent = await redCompute.UpdateVoiceDelegationAsync(binding.VoiceSessionId, delegationId,

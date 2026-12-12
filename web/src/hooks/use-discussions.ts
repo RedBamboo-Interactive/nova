@@ -145,6 +145,17 @@ function rebuildNovaBlocks(records: PersistedMessage[]): MessageBlock[] {
   return markEventFrameSources(markInternalInputs(rebuildBlocks(records), records), records)
 }
 
+function hideVoiceProgressMarker(blocks: MessageBlock[]): MessageBlock[] {
+  const marker = "<!--leaf-voice-progress-->"
+  return blocks.map(block => {
+    const matches = (part: MessageBlock["parts"][number]) =>
+      block.role === "assistant" && part.type === "text" && part.phase === "commentary" && part.content.includes(marker)
+    if (!block.parts.some(matches)) return block
+    return { ...block, parts: block.parts.map(part => matches(part)
+      ? { ...part, content: part.content.replaceAll(marker, "").trimEnd() } : part) }
+  })
+}
+
 /** Strip Nova's context wrappers, then apply the frieze ordering rule. */
 function cleanMessages(blocks: MessageBlock[], resolve?: EventResolver): MessageBlock[] {
   const prepared: MessageBlock[] = []
@@ -368,7 +379,8 @@ export function useDiscussions(eventResolver?: EventResolver) {
   // Product projection only: the stored blocks stay exactly what the shared reconciler holds.
   const eventPresentationCache = useMemo(() => new WeakMap<MessagePart, MessagePart>(), [eventResolver])
   const activeMessages = useMemo(
-    () => withCurrentEventPresentation(hideSilentSettle(storedActiveMessages ?? []), eventResolver, eventPresentationCache),
+    () => withCurrentEventPresentation(hideVoiceProgressMarker(hideSilentSettle(storedActiveMessages ?? [])),
+      eventResolver, eventPresentationCache),
     [eventPresentationCache, eventResolver, storedActiveMessages])
   const isStreaming = activeDiscussionId ? streaming[activeDiscussionId] ?? false : false
   const supportsSteering = activeDiscussionId ? steeringSupport[activeDiscussionId] ?? false : false

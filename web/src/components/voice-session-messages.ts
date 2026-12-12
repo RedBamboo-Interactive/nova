@@ -16,14 +16,49 @@ export function projectVoiceMessages(
   rows: VoiceTranscriptRow[],
   rebuildActivity: (records: PersistedMessage[]) => MessageBlock[],
 ): MessageBlock[] {
-  return rows.map(row => {
+  const after = new Map<number, MessageBlock[]>()
+  const times = rows.map(row => Date.parse(row.role === "activity" ? row.displayTimestamp ?? row.timestamp : row.timestamp))
+  const messages = rows.map((row, anchor): MessageBlock => {
     if (row.role === "activity") {
       const handoff = activityPart("delegation", "Handoff", "Luna handed this request to Sol.", row.timestamp)
-      const tools = rebuildActivity(row.activity?.records ?? []).flatMap(block => block.parts)
-      const written = row.activity?.written
-        ? [activityPart("voice-session", "Written reply", row.activity.written, row.timestamp, { voiceWritten: true })]
-        : []
-      return { id: row.id, role: "assistant", timestamp: row.displayTimestamp ?? row.timestamp, parts: [handoff, ...tools, ...written] }
+      const records = row.activity?.records ?? []
+      const starts = new Map<string, string>()
+      for (const record of records) {
+        const key = record.toolUseId ?? record.messageId
+        if (key && record.eventType === "tool_use" && !starts.has(key)) starts.set(key, record.timestamp)
+      }
+      const initial: MessageBlock = {
+        id: row.id, role: "assistant", timestamp: row.displayTimestamp ?? row.timestamp, parts: [handoff],
+      }
+      const groups = new Map([[anchor, initial]])
+      let lastSlot = anchor
+      for (const block of rebuildActivity(records)) {
+        for (const part of block.parts) {
+          // Tool results follow their original invocation even if a caption arrives in between.
+          const start = part.toolUseId ? starts.get(part.toolUseId) : undefined
+          const timestamp = part.startedAt ?? start ?? block.timestamp
+          const time = Date.parse(timestamp)
+          let slot = anchor
+          for (let next = anchor + 1; time > times[anchor] && next < times.length; next++) {
+            if (times[next] <= time) slot = next
+          }
+          let group = groups.get(slot)
+          if (!group) {
+            group = { id: row.id + ":after:" + rows[slot].id, role: "assistant", timestamp, parts: [] }
+            groups.set(slot, group)
+            const following = after.get(slot) ?? []
+            following.push(group)
+            after.set(slot, following)
+          }
+          group.parts.push(part)
+          lastSlot = Math.max(lastSlot, slot)
+        }
+      }
+      if (row.activity?.written) {
+        groups.get(lastSlot)!.parts.push(activityPart("voice-session", "Written reply", row.activity.written,
+          row.timestamp, { voiceWritten: true }))
+      }
+      return initial
     }
     if (row.role === "interruption") {
       const label = "Reply interrupted"
@@ -43,6 +78,9 @@ export function projectVoiceMessages(
       parts: [{ type: "text", content: row.text, isPartial: !row.final && row.spoken === undefined }],
     }
   })
+  return messages.flatMap((message, slot) => [
+    message, ...(after.get(slot) ?? []).sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp)),
+  ])
 }
 
 function activityPart(key: string, label: string, content: string, timestamp: string, data?: object): MessagePart {

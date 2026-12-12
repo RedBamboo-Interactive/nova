@@ -130,3 +130,31 @@ test("a handoff without an acknowledgment stays before later progress and result
     "Luna handed this request to Sol.", "Still working.", "Here it is.",
   ])
 })
+
+test("late activity goes below earlier speech and results stay with their invocation", () => {
+  let state = openVoiceTranscript(1)
+  const at = (second: string) => "2026-12-12T18:25:" + second + "Z"
+  const say = (id: string, reason: string, text: string, second: string) => {
+    state = recordVoiceEvent(state, { type: output, caption_id: id, caption_reason: reason,
+      delegation_id: "d1", caption_final: true, delta: text }, 1, at(second))
+  }
+  state = recordVoiceEvent(state, { type: "session.delegation.created", delegation: { id: "d1" } }, 1, at("23"))
+  say("ack", "acknowledgment", "I'll check.", "24")
+  say("progress", "progress", "I found the journal.", "31")
+  const records = [
+    { id: 1, role: "assistant", eventType: "tool_use", messageId: "a", timestamp: at("26") },
+    { id: 2, role: "assistant", eventType: "tool_use", messageId: "b", timestamp: at("35") },
+    { id: 3, role: "assistant", eventType: "tool_result", messageId: "a", timestamp: at("39") },
+  ]
+  state = applyVoiceActivity(state, 1, [{ id: "d1", state: "pending", complete: false, records }])
+  const blocks = projectVoiceMessages(state.rows, input => [{
+    id: "sol", role: "assistant", timestamp: at("26"),
+    parts: input.map(record => ({
+      type: record.eventType as "tool_use" | "tool_result", content: String(record.id),
+      toolUseId: record.messageId ?? undefined,
+    })),
+  }])
+  assert.deepEqual(blocks.map(block => block.parts.map(part => part.content)), [
+    ["I'll check."], ["Luna handed this request to Sol.", "1", "3"], ["I found the journal."], ["2"],
+  ])
+})

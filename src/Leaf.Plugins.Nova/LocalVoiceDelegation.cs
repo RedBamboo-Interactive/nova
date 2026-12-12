@@ -6,7 +6,6 @@ namespace Leaf.Plugins.Nova;
 internal sealed class LocalVoiceDelegation(RedComputeClient compute)
 {
     internal const string ProgressMarker = "<!--leaf-voice-progress-->";
-    private static readonly TimeSpan ProgressDelay = TimeSpan.FromSeconds(5);
 
     internal sealed record Result(string? Content, IReadOnlyList<string> AssistantUids,
         bool Failed = false, bool OwnershipKnown = false, string? TurnId = null);
@@ -16,25 +15,39 @@ internal sealed class LocalVoiceDelegation(RedComputeClient compute)
     internal async Task<Result?> WaitAsync(string sessionId, string itemId, string promptUid,
         ComputeProvenance provenance, Task settled, TimeSpan timeout, CancellationToken ct,
         Func<string, CancellationToken, Task>? onProgress = null, Action<string>? onTurnObserved = null,
-        Func<string, CancellationToken, Task>? onActivity = null)
+        Func<string, CancellationToken, Task>? onActivity = null,
+        Func<string, CancellationToken, Task>? onDraft = null)
     {
         var seenSteps = new HashSet<long>();
+        var seenFindings = new HashSet<long>();
+        string? sentDraft = null;
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
         deadline.CancelAfter(timeout);
         var token = deadline.Token;
         Task? notification = settled;
-        var began = System.Diagnostics.Stopwatch.StartNew();
         try
         {
             while (true)
             {
                 token.ThrowIfCancellationRequested();
-                var (result, pendingTurn) = await ReadAsync(sessionId, itemId, promptUid, provenance, token);
+                string? draft = null;
+                var (result, pendingTurn) = await ReadAsync(sessionId, itemId, promptUid, provenance, token,
+                    onDraft is null ? null : value => draft = value);
                 if ((result?.TurnId ?? pendingTurn) is { Length: > 0 } observedTurn)
                     onTurnObserved?.Invoke(observedTurn);
                 if (result is not null) return result;
-                bool wantsProgress = onProgress is not null && began.Elapsed >= ProgressDelay;
-                if ((wantsProgress || onActivity is not null) && !settled.IsCompleted && pendingTurn == promptUid)
+                if (pendingTurn == promptUid && !settled.IsCompleted && onDraft is not null
+                    && draft is not null && draft != sentDraft)
+                {
+                    try
+                    {
+                        await onDraft(draft, token);
+                        sentDraft = draft;
+                    }
+                    catch (Exception ex) when (!token.IsCancellationRequested
+                        && ex is HttpRequestException or OperationCanceledException) { }
+                }
+                if ((onProgress is not null || onActivity is not null) && !settled.IsCompleted && pendingTurn == promptUid)
                 {
                     var snapshot = await compute.GetSessionAsync(sessionId, token, tail: 64, provenance: provenance);
                     // Luna follows Sol's work as it unfolds: new steps of this exact turn, reported as activity.
@@ -44,18 +57,17 @@ internal sealed class LocalVoiceDelegation(RedComputeClient compute)
                         catch (Exception ex) when (!token.IsCancellationRequested
                             && ex is HttpRequestException or OperationCanceledException) { }
                     }
-                    var progress = wantsProgress ? SelectProgress(snapshot?.Messages ?? [], pendingTurn) : null;
-                    if (progress is not null && !settled.IsCompleted)
+                    if (onProgress is not null && !settled.IsCompleted
+                        && SelectProgress(snapshot?.Messages ?? [], pendingTurn, seenFindings) is { } progress)
                     {
                         try { await onProgress(progress, token); }
                         catch (Exception ex) when (!token.IsCancellationRequested
                             && ex is HttpRequestException or OperationCanceledException) { }
-                        onProgress = null;
                     }
                 }
                 // Wait for the prompt callback or periodically recover from a missed callback,
                 // a queued input failure, or a transcript checkpoint still catching up.
-                var retry = Task.Delay(TimeSpan.FromSeconds(2), token);
+                var retry = Task.Delay(TimeSpan.FromSeconds(pendingTurn == promptUid ? 1 : 2), token);
                 if (notification is null) await retry;
                 else if (await Task.WhenAny(retry, notification) == notification) notification = null;
             }
@@ -64,12 +76,13 @@ internal sealed class LocalVoiceDelegation(RedComputeClient compute)
     }
 
     private async Task<(Result? Result, string? PendingTurn)> ReadAsync(string sessionId, string itemId, string promptUid,
-        ComputeProvenance provenance, CancellationToken ct)
+        ComputeProvenance provenance, CancellationToken ct, Action<string?>? readDraft)
     {
         try
         {
             var receipt = await compute.ProxyInputQueueAsync(sessionId, HttpMethod.Get,
-                $"/{Uri.EscapeDataString(itemId)}?includeTurnResult=true", provenance, ct);
+                $"/{Uri.EscapeDataString(itemId)}?includeTurnResult=true" + (readDraft is null ? "" : "&includeVoiceDraft=true"),
+                provenance, ct);
             ct.ThrowIfCancellationRequested();
             if (receipt.StatusCode is 401 or 403 or 404) return (new(null, [], Failed: true), null);
             if (receipt.StatusCode != 200) return default;
@@ -90,7 +103,11 @@ internal sealed class LocalVoiceDelegation(RedComputeClient compute)
 
             var state = Text(result, "state");
             if (state == "pending" && (awaitingDelivery || queueState == "delivered"))
+            {
+                if (queueState == "delivered" && turnId == promptUid)
+                    readDraft?.Invoke(Text(item, "voiceDraft"));
                 return (null, queueState == "delivered" ? turnId : null);
+            }
 
             var assistantUids = ReadAssistantUids(result);
             if (assistantUids is null) return (new(null, [], Failed: true), null);
@@ -156,7 +173,7 @@ internal sealed class LocalVoiceDelegation(RedComputeClient compute)
         return null;
     }
 
-    internal static string? SelectProgress(IEnumerable<SessionMessage> transcript, string turnId)
+    internal static string? SelectProgress(IEnumerable<SessionMessage> transcript, string turnId, ISet<long>? seen = null)
     {
         var records = transcript.Where(message => message.TurnId == turnId && message.Role == "assistant"
                 && message.ParentToolUseId is null && message.MessageUid is { Length: > 0 })
@@ -166,6 +183,7 @@ internal sealed class LocalVoiceDelegation(RedComputeClient compute)
             return null;
 
         var toolTurns = new HashSet<string>(StringComparer.Ordinal);
+        string? latest = null;
         foreach (var message in records)
         {
             if (message.EventType == "tool_result")
@@ -177,10 +195,11 @@ internal sealed class LocalVoiceDelegation(RedComputeClient compute)
 
             var note = text[..^ProgressMarker.Length].Trim();
             if (note.Length is > 0 and <= 180 && !note.Any(char.IsControl)
-                && note.IndexOfAny(['<', '>', '[', ']', '`']) < 0 && !note.Contains("://", StringComparison.Ordinal))
-                return note;
+                && note.IndexOfAny(['<', '>', '[', ']', '`']) < 0 && !note.Contains("://", StringComparison.Ordinal)
+                && (seen?.Add(message.Id) ?? true))
+                latest = note;
         }
-        return null;
+        return latest;
     }
 
     private static IReadOnlyList<string>? ReadAssistantUids(JsonElement result)
