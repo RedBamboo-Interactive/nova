@@ -33,8 +33,8 @@ action open the call panel directly in the always-on-top Float window.
 portrait, transcript, activity details and call controls as the in-app panel.
 A supported call remains in Float as the user navigates RedLeaf. **Open call
 discussion** opens the original chat with the call still in Float. Closing
-an active call's window puts its controls in the shell bar. Reopening from
-the bar returns the same call to Float when available.
+an active call's window puts its controls in the Leaf header beside the shell
+menu. Reopening from the header returns the same call to Float when available.
 A new Voice Float requests a 576 × 1024 content area. The browser can constrain
 the first size and restore a manually chosen size on reopening from the same tab.
 
@@ -82,8 +82,9 @@ call keeps already displayed rows and follows only activity from the new leg.
 
 ## Lifecycle and recovery
 
-- **End call** releases the active transport and keeps the transcript, activity
-  and written replies in the same view. **Close voice mode** dismisses the view.
+- **End call** in the header or mobile row releases the active transport and
+  dismisses the controls. **End call** in an expanded view keeps the transcript,
+  activity and written replies there until the view closes.
   A new Call from the retained view uses a fresh transport in the original
   discussion. Page exit, logout and service disposal release media.
 - An interrupted pending admission cannot attach its peer or revive a call.

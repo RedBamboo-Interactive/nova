@@ -16,7 +16,7 @@ function callStatus(call: Call) {
   }
 }
 
-export function VoiceCallIdentity({ call }: { call: Call }) {
+export function VoiceCallIdentity({ call, showDiscussion }: { call: Call; showDiscussion: boolean }) {
   if (!call.origin) return null
   return (
     <span className="nova-voice-call-identity">
@@ -25,9 +25,11 @@ export function VoiceCallIdentity({ call }: { call: Call }) {
       )}
       <span className="nova-voice-call-identity__labels">
         <strong>{call.origin.agentName}</strong>
-        <span className="nova-voice-call-identity__discussion" title={call.origin.discussionName}>
-          {call.origin.discussionName}
-        </span>
+        {showDiscussion && (
+          <span className="nova-voice-call-identity__discussion" title={call.origin.discussionName}>
+            {call.origin.discussionName}
+          </span>
+        )}
         <span role="status" className="nova-voice-call-status" data-muted={call.muted || undefined} data-state={call.phase}>
           {callStatus(call)}
         </span>
@@ -36,27 +38,20 @@ export function VoiceCallIdentity({ call }: { call: Call }) {
   )
 }
 
-export function VoiceCallControls({ call, onEnd, compact, children }: {
-  call: Call
-  onEnd: () => void
-  compact?: boolean
-  children?: React.ReactNode
-}) {
+export function VoiceCallControls({ call }: { call: Call }) {
   const canMute = call.phase === "connected" || call.phase === "degraded"
   return (
     <>
       {call.phase !== "paused" && call.phase !== "error" && (
-        <Button type="button" variant="outline" size="icon" disabled={!canMute}
+        <Button type="button" variant="ghost" size="icon" className="nova-voice-call-bar__mute" disabled={!canMute}
           aria-label={call.muted ? "Unmute microphone" : "Mute microphone"} aria-pressed={call.muted}
           title={call.muted ? "Unmute" : "Mute"} onClick={call.toggleMute}>
           <i className={call.muted ? "ph-bold ph-microphone-slash" : "ph-bold ph-microphone"} aria-hidden="true" />
         </Button>
       )}
-      {children}
-      <Button type="button" variant="destructive" size={compact ? "icon" : "sm"}
-        aria-label="End voice session" title="End call" onClick={onEnd}>
+      <Button type="button" variant="destructive" size="icon"
+        aria-label="End voice session" title="End call" onClick={call.stop}>
         <i className="ph-bold ph-phone-disconnect" aria-hidden="true" />
-        {!compact && <span>End call</span>}
       </Button>
     </>
   )

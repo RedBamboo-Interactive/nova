@@ -116,8 +116,9 @@ export function VoiceCallService() {
 
   useLayoutEffect(() => {
     if (call.phase === "paused" || call.phase === "closed") setPlacement(BAR)
-    if (placement.kind === "bar" && (call.phase === "ready" || call.phase === "error")) stop()
-  }, [call.phase, placement.kind, stop])
+    if (placement.kind === "bar" && (call.phase === "ready" || call.phase === "error" || call.phase === "ended")) stop()
+    if (showPanel && !panelMounted && call.phase === "ended") stop()
+  }, [call.phase, panelMounted, placement.kind, showPanel, stop])
 
   useLayoutEffect(() => {
     if (lastUser.current === user?.id) return
@@ -133,41 +134,35 @@ export function VoiceCallService() {
   useLayoutEffect(() => () => { publishVoiceCallSurface(null) }, [])
 
   if (!call.origin || inFloat || (showPanel && panelMounted)
-    || call.phase === "ready" || call.phase === "closing" || call.phase === "closed") return null
+    || (!hasVoiceTransport(call.phase) && call.phase !== "paused")) return null
 
-  // The shell's flex column gives mobile the bottom row without covering another app's composer.
-  const host = mobile ? document.querySelector<HTMLElement>('[data-slot="app-shell"]') : null
-  const bar = <VoiceCallBar surface={surface} inShell={!!host} onOpen={reopen} />
+  const header = mobile ? null : document.querySelector<HTMLElement>('[data-slot="app-header-voice-controls"]')
+  // The shell row also keeps calls reachable with older Leaf shells that have no header outlet.
+  const host = header ?? document.querySelector<HTMLElement>('[data-slot="app-shell"]')
+  const showDiscussion = !header && pathname !== "/apps/nova/chat/" + encodeURIComponent(call.origin.discussionId)
+  const bar = <VoiceCallBar call={call} inHeader={!!header} showDiscussion={showDiscussion} onOpen={reopen} />
   return host ? createPortal(bar, host) : bar
 }
 
-function VoiceCallBar({ surface, inShell, onOpen }: {
-  surface: VoiceCallSurface; inShell: boolean; onOpen: () => void
+function VoiceCallBar({ call, inHeader, showDiscussion, onOpen }: {
+  call: VoiceCallSurface["call"]; inHeader: boolean; showDiscussion: boolean; onOpen: () => void
 }) {
-  const { call } = surface
   const paused = call.phase === "paused"
 
   return (
-    <div className="nova-voice-call-bar-scope" data-plugin-css={NOVA_PLUGIN_CSS_SCOPE} data-in-shell={inShell || undefined}>
-      <aside className="nova-voice-call-bar" data-slot="leaf-voice-call-bar" data-state={call.phase} aria-label="Leaf Voice controls">
-        {paused ? <VoiceCallIdentity call={call} /> : (
+    <div className="nova-voice-call-bar-scope" data-plugin-css={NOVA_PLUGIN_CSS_SCOPE} data-in-header={inHeader || undefined}>
+      <aside className="nova-voice-call-bar" data-slot="leaf-voice-call-bar" data-in-header={inHeader || undefined} data-state={call.phase} aria-label="Leaf Voice controls">
+        {paused ? <VoiceCallIdentity call={call} showDiscussion={showDiscussion} /> : (
           <Button type="button" variant="ghost" className="nova-voice-call-bar__open"
             aria-label="Open voice conversation" aria-description={call.origin?.discussionName} onClick={onOpen}>
-            <VoiceCallIdentity call={call} />
+            <VoiceCallIdentity call={call} showDiscussion={showDiscussion} />
             <i className="ph-bold ph-caret-up" aria-hidden="true" />
           </Button>
         )}
         {paused && (
           <Button type="button" size="sm" onClick={call.resume}>Resume call</Button>
         )}
-        {call.phase === "ended" ? (
-          <Button type="button" variant="ghost" size="icon" onClick={call.stop}
-            aria-label="Close voice transcript" title="Close voice transcript">
-            <i className="ph-bold ph-x" aria-hidden="true" />
-          </Button>
-        ) : (
-          <VoiceCallControls call={call} onEnd={call.end} compact />
-        )}
+        <VoiceCallControls call={call} />
       </aside>
     </div>
   )
