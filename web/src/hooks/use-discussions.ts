@@ -37,6 +37,7 @@ import {
   type HistoryPageCommit,
 } from "../lib/discussion-history-errors"
 import { LatestTaskCoordinator } from "@redbamboo/chat/latest-task-coordinator"
+import { readProviderRetry, type ProviderRetryStatus } from "@redbamboo/chat/provider-retry"
 import { invalidatesDelegationActivity, unavailableDelegationActivity } from "../lib/delegation-activity"
 import {
   clearDiscussionArchivePending,
@@ -312,6 +313,18 @@ export function useDiscussions(eventResolver?: EventResolver) {
   // Live background work per discussion (session.backgroundTasks). It never
   // makes a discussion busy; it only feeds the background status line.
   const [backgroundTasksByDiscussion, setBackgroundTasksByDiscussion] = useState<Record<string, BackgroundTaskInfo[]>>({})
+  // RedCompute's live providerRetry: the provider is waiting to retry a failed model request.
+  const [providerRetryByDiscussion, setProviderRetryByDiscussion] = useState<Record<string, ProviderRetryStatus | null>>({})
+  /**
+   * A session frame or read says whether its provider is retrying. Only an Active session can be;
+   * a frame from a RedCompute without the field says nothing and changes nothing.
+   */
+  const applyProviderRetry = useCallback((id: string, session: { status?: string; providerRetry?: unknown }) => {
+    if (session.status === "Active" && !("providerRetry" in session)) return
+    const next = session.status === "Active" ? readProviderRetry(session.providerRetry) : null
+    setProviderRetryByDiscussion(previous => (previous[id] ?? null) === null && next === null ? previous
+      : { ...previous, [id]: next })
+  }, [])
   /** Discussions whose session is parked on a question or an approval (workState awaiting_answer), for the list. */
   const [awaitingAnswerByDiscussion, setAwaitingAnswerByDiscussion] = useState<Record<string, AwaitingAnswer>>({})
   const [pendingQuestions, setPendingQuestions] = useState<Record<string, PendingQuestion | null>>({})
@@ -516,6 +529,7 @@ export function useDiscussions(eventResolver?: EventResolver) {
   const hydrateRuntime = useCallback((id: string, session: (RecoverySession & { status?: string; stopReason?: string | null; supportsSteering?: boolean; supportsRollback?: boolean; backgroundTasks?: BackgroundTaskInfo[] }) | null | undefined, read: ReturnType<typeof captureRuntimeRead>) => {
     if (!session?.status || session.id !== read.sessionId || !runtimeReadIsCurrent(id, read)) return
     recordRecovery(id, read.order, session)
+    applyProviderRetry(id, session)
     if (typeof session.supportsSteering === "boolean")
       setSteeringSupport(previous => ({ ...previous, [id]: session.supportsSteering! }))
     if (typeof session.supportsRollback === "boolean")
@@ -546,7 +560,7 @@ export function useDiscussions(eventResolver?: EventResolver) {
       delete activeObservedAfterSendRef.current[id]
       setDiscussions(prev => applySessionStatus(prev, id, status, session.stopReason ?? undefined))
     }
-  }, [clearStreamingLatch, latchStreaming, runtimeReadIsCurrent, recordStopReason, recordRecovery])
+  }, [applyProviderRetry, clearStreamingLatch, latchStreaming, runtimeReadIsCurrent, recordStopReason, recordRecovery])
 
   /**
    * History does not carry actionable controls. Restore them from the current
@@ -1858,6 +1872,7 @@ export function useDiscussions(eventResolver?: EventResolver) {
       if (!known || isClosed(known.status) || isDiscussionArchivePending(discId) || !historyLifecycleRef.current.canRun(discId)) return
       if (!settling && known.sessionId === session.id)
         recordRecovery(discId, ++runtimeReadOrderRef.current, session)
+      if (known.sessionId === session.id) applyProviderRetry(discId, session)
       recordStopReason(discId, session.status, session.stopReason)
       if (typeof session.supportsSteering === "boolean")
         setSteeringSupport(previous => ({ ...previous, [discId]: session.supportsSteering! }))
@@ -1972,6 +1987,7 @@ export function useDiscussions(eventResolver?: EventResolver) {
       // Background tasks die with the provider process; their squares settle
       // from the durable `lost` records.
       setBackgroundTasksByDiscussion((prev) => ({ ...prev, [discId]: [] }))
+      setProviderRetryByDiscussion((prev) => prev[discId] ? { ...prev, [discId]: null } : prev)
       // A card still up when the session died was never answered.
       clearQuestion(discId, pendingQuestionsRef.current[discId] ? "session_ended" : questionStatesRef.current[discId]?.outcome ?? null, true)
       setInterrupting((prev) => ({ ...prev, [discId]: false }))
@@ -2276,7 +2292,7 @@ export function useDiscussions(eventResolver?: EventResolver) {
         return { ...prev, [discId]: reconciled.messages }
       })
     }
-  }, [sessionToDiscussion, clearQuestion, commitQuestionState, clearStreamingLatch, refreshDiscussions, refreshSummaries, refreshArchivedDiscussions, refreshDelegationActivity, delegationInvalidations, loadMessages, reloadAfterRollback, catchUpMessages, environment.window, latchStreaming, acknowledgeRead, transcriptAccumulator, confidentialInvalidations, reconcileStreaming, readPendingQuestions, resetHistoryPaging, retireHistoryPaging, recordRecovery])
+  }, [sessionToDiscussion, clearQuestion, commitQuestionState, clearStreamingLatch, refreshDiscussions, refreshSummaries, refreshArchivedDiscussions, refreshDelegationActivity, delegationInvalidations, loadMessages, reloadAfterRollback, catchUpMessages, environment.window, latchStreaming, acknowledgeRead, transcriptAccumulator, confidentialInvalidations, reconcileStreaming, readPendingQuestions, resetHistoryPaging, retireHistoryPaging, recordRecovery, applyProviderRetry])
   handleWsEventRef.current = handleWsEvent
 
   const handleUpstreamDisconnect = useCallback(() => {
@@ -2482,6 +2498,7 @@ export function useDiscussions(eventResolver?: EventResolver) {
     rollbackDiscussion,
     backgroundTasks,
     backgroundTasksByDiscussion,
+    providerRetry: activeDiscussionId ? providerRetryByDiscussion[activeDiscussionId] ?? null : null,
     awaitingAnswerByDiscussion,
     stopBackgroundTask,
     isInterrupting,

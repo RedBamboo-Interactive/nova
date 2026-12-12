@@ -167,6 +167,25 @@ public sealed class RedComputeClientTests
         Assert.Contains("\"turnOrigin\":{\"kind\":\"background-task\",\"taskId\":\"t1\"}", json);
     }
 
+    // A reload during a provider's retry wait must still say why the turn is quiet, so the live
+    // providerRetry overlay survives Nova's typed proxy of the transcript page.
+    [Fact]
+    public async Task TranscriptPageCarriesTheProviderRetry()
+    {
+        var gateway = new StaticComputeGateway(
+            """{"session":{"id":"session-1","status":"Active","providerRetry":{"reason":"rate_limited","attempt":2,"maxAttempts":5,"httpStatus":429,"retryAt":"2026-12-12T14:05:46Z","observedAt":"2026-12-12T14:00:00Z","service":"OpenAI","model":"gpt-6.2-sol"}},"messages":[],"page":{"epoch":"e","direction":"newest","hasEarlier":false,"hasLater":false,"boundaryComplete":true}}""");
+
+        var result = await new RedComputeClient(gateway).GetTranscriptPageAsync("session-1", 500);
+
+        var page = Assert.IsType<SessionTranscriptPage>(result.Value);
+        var json = System.Text.Json.JsonSerializer.SerializeToElement(page.Session,
+            new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+        var retry = json.GetProperty("providerRetry");
+        Assert.Equal("rate_limited", retry.GetProperty("reason").GetString());
+        Assert.Equal(2, retry.GetProperty("attempt").GetInt32());
+        Assert.Equal("2026-12-12T14:05:46Z", retry.GetProperty("retryAt").GetString());
+    }
+
     [Fact]
     public async Task SessionMutationsForwardStructuredProvenance()
     {

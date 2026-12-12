@@ -81,6 +81,11 @@ public sealed class SessionPageInfo
     /// <summary>Live background tasks RedCompute overlays on the page; passed through as-is.</summary>
     public JsonElement? BackgroundTasks { get; set; }
     public bool? SupportsRollback { get; set; }
+    /// <summary>
+    /// The provider is waiting to retry a failed model request (RedCompute's live providerRetry);
+    /// passed through as-is so a reload during the wait still shows why the turn is quiet.
+    /// </summary>
+    public JsonElement? ProviderRetry { get; set; }
 }
 
 /// <summary>Safe latest-turn fields for provider authentication recovery in chat.</summary>

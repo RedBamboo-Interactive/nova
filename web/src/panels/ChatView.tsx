@@ -322,6 +322,7 @@ export function ChatView({
     rollbackDiscussion,
     backgroundTasks,
     backgroundTasksByDiscussion,
+    providerRetry,
     awaitingAnswerByDiscussion,
     stopBackgroundTask,
     isInterrupting,
@@ -1727,8 +1728,8 @@ export function ChatView({
       </div>
     )
   }, [permissionNotices, activeMessages])
-  const renderStatusLine = useCallback(({ isStreaming, isReconnecting, messages }: { isStreaming: boolean; isReconnecting: boolean; messages: import("@redbamboo/chat").MessageBlock[] }) => (
-    <NovaStatusLine isStreaming={isStreaming} isReconnecting={isReconnecting} messages={messages} />
+  const renderStatusLine = useCallback(({ isStreaming, isReconnecting, messages, providerRetry }: { isStreaming: boolean; isReconnecting: boolean; messages: import("@redbamboo/chat").MessageBlock[]; providerRetry: import("@redbamboo/chat").ProviderRetryStatus | null }) => (
+    <NovaStatusLine isStreaming={isStreaming} isReconnecting={isReconnecting} messages={messages} providerRetry={providerRetry} />
   ), [])
 
   // Message senders carry the Agent id; Agent notes know their sender only by
@@ -2143,6 +2144,7 @@ export function ChatView({
             hostActivity={hostRowActivity}
             renderMessageExtra={renderPermissionNotices}
             isReconnecting={!upstreamConnected}
+            providerRetry={providerRetry}
             interrupting={isInterrupting}
             resumePending={isResumePending}
             onSend={handleSend}
