@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState, type ReactNode } from "react"
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import {
   Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle, DialogTrigger,
-  DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger,
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger,
   EntityIdentity, Icon, Input, SettingRow,
   UiEnvironmentProvider, useUiEnvironment,
   useEntityPickerResolution,
@@ -71,18 +71,62 @@ export function useVoiceCallSettings(discussionId?: string | null) {
 }
 const inheritOption = "@inherit"
 
+type VoiceChoiceItem = { value: string; content: ReactNode; title?: string; previewAudioUrl?: string }
+
 function VoiceChoice({ label, checked, selected, items, onChange, disabled }: {
   label: string
   checked: string
   selected: ReactNode
-  items: { value: string; content: ReactNode; title?: string }[]
+  items: VoiceChoiceItem[]
   onChange: (value?: string) => void
   disabled?: boolean
 }) {
   const triggerRef = useRef<HTMLButtonElement>(null)
+  const activePreview = useRef<{ value: string; audio: HTMLAudioElement } | null>(null)
+  const [playing, setPlaying] = useState<string | null>(null)
+  const [previewError, setPreviewError] = useState<string | null>(null)
+
+  const stopPreview = useCallback(() => {
+    const audio = activePreview.current?.audio
+    activePreview.current = null
+    if (!audio) return
+    audio.pause()
+    audio.removeAttribute("src")
+    audio.load()
+  }, [])
+
+  useEffect(() => stopPreview, [stopPreview])
+
+  const togglePreview = (item: VoiceChoiceItem, url: string) => {
+    const wasPlaying = activePreview.current?.value === item.value
+    stopPreview()
+    setPlaying(null)
+    setPreviewError(null)
+    if (wasPlaying) return
+
+    const audio = triggerRef.current?.ownerDocument.createElement("audio")
+    if (!audio) return
+    const finish = (failed: boolean) => {
+      if (activePreview.current?.audio !== audio) return
+      stopPreview()
+      setPlaying(null)
+      if (failed) setPreviewError(item.title ?? item.value)
+    }
+    activePreview.current = { value: item.value, audio }
+    setPlaying(item.value)
+    audio.addEventListener("ended", () => finish(false), { once: true })
+    audio.addEventListener("error", () => finish(true), { once: true })
+    audio.src = url
+    void audio.play().catch(() => finish(true))
+  }
+
   return (
     <DropdownMenu modal={false} onOpenChange={(open, details) => {
-      if (!open && details.reason === "escape-key") triggerRef.current?.focus({ preventScroll: true })
+      if (open) return
+      stopPreview()
+      setPlaying(null)
+      setPreviewError(null)
+      if (details.reason === "escape-key") triggerRef.current?.focus({ preventScroll: true })
     }}>
       <DropdownMenuTrigger ref={triggerRef} aria-label={label} disabled={disabled}
         className="nova-voice-settings__select bg-overlay-6 enabled:hover:bg-overlay-10 disabled:opacity-55 focus-visible:ring-2 focus-visible:ring-primary/50">
@@ -92,13 +136,30 @@ function VoiceChoice({ label, checked, selected, items, onChange, disabled }: {
       <DropdownMenuContent finalFocus={triggerRef} align="end" sideOffset={4} aria-label={label}
         className="w-max min-w-[var(--anchor-width)] max-w-[var(--available-width)] max-h-[var(--available-height)] overflow-y-auto">
         <DropdownMenuRadioGroup value={checked} onValueChange={value => onChange(value === inheritOption ? undefined : value)}>
-          {items.map(item => (
-            <DropdownMenuRadioItem key={item.value} value={item.value} title={item.title} closeOnClick
-              className="data-checked:text-primary data-checked:focus:text-primary">
-              {item.content}
-            </DropdownMenuRadioItem>
-          ))}
+          {items.map(item => {
+            const previewUrl = item.previewAudioUrl
+            const isPlaying = playing === item.value
+            const previewLabel = (isPlaying ? "Stop " : "Play ") + (item.title ?? item.value) + " preview"
+            return (
+              <div key={item.value} role="presentation" className="flex items-center gap-1">
+                <DropdownMenuRadioItem value={item.value} title={item.title} closeOnClick
+                  className="min-w-0 flex-1 data-checked:text-primary data-checked:focus:text-primary">
+                  {item.content}
+                </DropdownMenuRadioItem>
+                {previewUrl && (
+                  <DropdownMenuItem closeOnClick={false} aria-label={previewLabel} title={previewLabel}
+                    data-playing={isPlaying || undefined} onClick={() => togglePreview(item, previewUrl)}
+                    className="size-8 shrink-0 justify-center p-0 text-text-muted hover:text-primary data-playing:text-primary">
+                    <i className={isPlaying ? "ph-fill ph-stop" : "ph-fill ph-play"} aria-hidden="true" />
+                  </DropdownMenuItem>
+                )}
+              </div>
+            )
+          })}
         </DropdownMenuRadioGroup>
+        {previewError && <p role="status" className="px-2 py-1 text-xs text-destructive">
+          Could not play the preview for {previewError}.
+        </p>}
       </DropdownMenuContent>
     </DropdownMenu>
   )
@@ -123,9 +184,12 @@ function CallReferenceField({ label, type, options, value, inherited, disabled, 
   })
   const subtitle = (option: CallFieldOption) => option.unavailableReason ? "Needs setup"
     : option.id === defaultValue ? "Default" : undefined
-  const identity = (option: CallFieldOption) => {
+  const resolvedItem = (option: CallFieldOption) => {
     const resolution = option.entityId ? resolved.get(option.entityId) : null
-    const item = resolution?.status === "resolved" ? resolution.item : null
+    return resolution?.status === "resolved" ? resolution.item : undefined
+  }
+  const identity = (option: CallFieldOption) => {
+    const item = resolvedItem(option)
     return <EntityIdentity entity={item?.entity ?? { id: option.entityId ?? option.id, typeSlug: type, name: option.name }}
       visual={item?.visual ?? { icon: type === "provider" ? "ph ph-plugs-connected" : "ph ph-waveform", color: "var(--primary)" }}
       subtitle={subtitle(option)} />
@@ -135,7 +199,10 @@ function CallReferenceField({ label, type, options, value, inherited, disabled, 
   const selected = options.find(entry => entry.id === (value ?? inherited))
   const items = [
     ...(inherited ? [{ value: inheritOption, content: "Use default" }] : []),
-    ...options.map(option => ({ value: option.id, content: identity(option), title: option.name })),
+    ...options.map(option => ({
+      value: option.id, content: identity(option), title: option.name,
+      previewAudioUrl: type === "provider" ? undefined : resolvedItem(option)?.previewAudioUrl,
+    })),
     ...(allowCustom ? [{ value: CUSTOM_VOICE, content: "Enter voice ID" }] : []),
   ]
   return <VoiceChoice label={label} checked={value ?? (inherited ? inheritOption : "")}
