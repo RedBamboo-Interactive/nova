@@ -10,8 +10,8 @@ import { api, ApiError } from "../lib/api"
 import { isVisualMode, visualModeLabels, type VoiceVisualMode } from "../lib/voice-visuals"
 import { VoiceLanguageMark } from "./voice-language-mark"
 import {
-  CUSTOM_VOICE, editableVoiceSettings, resolveVoiceCall, validVoiceId, voiceChange, voiceSettingsChanges,
-  type VoiceCallCatalog, type VoiceCallDraft, type VoiceCallSelection, type VoiceOption,
+  CUSTOM_VOICE, editableVoiceSettings, liveVoiceSettings, resolveVoiceCall, validVoiceId, voiceSettingsChanges,
+  type LiveVoiceSettings, type VoiceCallCatalog, type VoiceCallDraft, type VoiceCallSelection, type VoiceOption,
 } from "../lib/voice-call-options"
 
 const settingsPath = "/api/apps/nova/voice-settings"
@@ -146,17 +146,18 @@ function CallReferenceField({ label, type, options, value, inherited, disabled, 
 const replyLanguages = { en: "English", fr: "French", zh: "Chinese", ja: "Japanese", ko: "Korean" }
 const listeningLanguages = { auto: "Auto-detect", ...replyLanguages }
 
-function LanguageField({ label, value, inherited, items, onChange }: {
+function LanguageField({ label, value, inherited, items, onChange, disabled }: {
   label: string
   value?: string
   inherited?: string | null
   items: Readonly<Record<string, string>>
   onChange: (value?: string) => void
+  disabled?: boolean
 }) {
   const defaultLabel = inherited ? items[inherited] ?? inherited : "Use default"
   const selected = value ?? inherited
   const labelFor = (code: string | null | undefined, text: string) => <span className="nova-voice-settings__option"><VoiceLanguageMark language={code} />{text}</span>
-  return <VoiceChoice label={label} checked={value ?? inheritOption}
+  return <VoiceChoice label={label} checked={value ?? inheritOption} disabled={disabled}
     selected={labelFor(selected, (selected && items[selected]) || defaultLabel)}
     items={[
       { value: inheritOption, content: labelFor(inherited, "Use default") },
@@ -165,14 +166,19 @@ function LanguageField({ label, value, inherited, items, onChange }: {
     onChange={onChange} />
 }
 
-function VoicePreferencesForm({ draft: values, catalog, update, retry, avatarModes, inCall }: {
+function VoicePreferencesForm({ draft, catalog, update, retry, avatarModes, inCall, active }: {
   draft: VoiceCallDraft
   catalog: VoiceCallCatalog
   update: (values: VoiceCallDraft) => void
   retry: () => void
   avatarModes: VoiceVisualMode[]
   inCall: boolean
+  active?: VoiceCallSelection | null
 }) {
+  const values = active ? { ...draft, provider: active.provider, speechProvider: active.speechProvider } : draft
+  const pipeline = active?.provider === "voice-pipeline"
+  const requiresNewCall = Boolean(active && !pipeline)
+  const newCallHint = "Available when you start a new call."
   const { provider, providers, engines, source, reason } = resolveVoiceCall(catalog, values)
   const defaultCall = resolveVoiceCall(catalog, {})
   const defaultSpeech = resolveVoiceCall(catalog, { provider: values.provider }).speech
@@ -181,7 +187,7 @@ function VoicePreferencesForm({ draft: values, catalog, update, retry, avatarMod
   const custom = values.voice === CUSTOM_VOICE
   const voices = source?.voices ?? []
   const inheritedVoice = defaultVoice === CUSTOM_VOICE ? null : defaultVoice
-  const set = (change: VoiceCallDraft) => update({ ...values, ...change })
+  const set = (change: VoiceCallDraft) => update({ ...draft, ...change })
   const qualityTiers = catalog.qualityTiers ?? []
   const talkTiers = qualityTiers.filter(tier => provider?.talkQualityTiers?.includes(tier.slug))
   const qualityValue = (slug: string) => {
@@ -200,45 +206,48 @@ function VoicePreferencesForm({ draft: values, catalog, update, retry, avatarMod
     <div className="nova-voice-settings__groups">
       <section className="nova-voice-settings__group" aria-label="Language">
         <h3><i className="ph ph-translate" aria-hidden="true" />Language</h3>
-        <SettingRow label={languageLabel} hint="Used for replies in chat and calls.">
-          <LanguageField label={languageLabel} items={replyLanguages} value={values.language}
+        <SettingRow label={languageLabel} hint={requiresNewCall ? newCallHint
+          : pipeline ? "Used for the next spoken reply and saved for future replies." : "Used for replies in chat and calls."}>
+          <LanguageField label={languageLabel} items={replyLanguages} disabled={requiresNewCall}
+            value={requiresNewCall ? active?.language : values.language}
             onChange={language => set({ language })} />
         </SettingRow>
         {provider?.defaultListeningLanguage && (
-          <SettingRow label="Listening language" hint="Auto-detect lets you switch languages as you speak.">
-            <LanguageField label="Listening language" items={listeningLanguages}
-              value={values.listeningLanguage} inherited={provider.defaultListeningLanguage}
+          <SettingRow label="Listening language" hint={requiresNewCall ? newCallHint
+            : "Used to recognize what you say. Auto-detect follows the language you speak."}>
+            <LanguageField label="Listening language" items={listeningLanguages} disabled={requiresNewCall}
+              value={requiresNewCall ? active?.listeningLanguage : values.listeningLanguage} inherited={provider.defaultListeningLanguage}
               onChange={listeningLanguage => set({ listeningLanguage })} />
           </SettingRow>
         )}
       </section>
       <section className="nova-voice-settings__group" aria-label="Call audio">
         <h3><i className="ph ph-headphones" aria-hidden="true" />Call audio</h3>
-        <SettingRow label="Call provider" hint="Handles the connection and microphone.">
+        <SettingRow label="Call provider" hint={active ? "The connection uses this provider until the call ends." : "Handles the connection and microphone."}>
           <CallReferenceField label="Call provider" type="provider" options={providers} value={values.provider}
-            inherited={defaultCall.provider?.id} disabled={false}
+            inherited={defaultCall.provider?.id} disabled={!!active}
             onChange={provider => set({ provider, speechProvider: undefined, voice: undefined, customVoice: undefined })} />
         </SettingRow>
         {engines && (
-          <SettingRow label="Speech provider" hint="Turns replies into audio.">
+          <SettingRow label="Speech provider" hint={active ? newCallHint : "Turns replies into audio."}>
             <CallReferenceField label="Speech provider" type="provider" options={engines} value={values.speechProvider}
-              inherited={defaultSpeech?.id} disabled={false}
+              inherited={defaultSpeech?.id} disabled={!!active}
               onChange={speechProvider => set({ speechProvider, voice: undefined, customVoice: undefined })} />
           </SettingRow>
         )}
         {source && (
           <>
-            <SettingRow label="Voice">
-              {custom ? <Input aria-label="Voice ID" value={values.customVoice ?? ""} maxLength={160}
+            <SettingRow label="Voice" hint={requiresNewCall ? newCallHint : pipeline ? "Applies to the next spoken reply." : undefined}>
+              {custom && !requiresNewCall ? <Input aria-label="Voice ID" value={values.customVoice ?? ""} maxLength={160}
                 className="nova-voice-settings__select"
                 onChange={event => set({ customVoice: event.target.value })} /> :
                 <CallReferenceField label="Voice" type={engines ? "voice" : "voice-session-voice"}
                   options={values.voice && !voices.some(option => option.id === values.voice)
                     ? [...voices, { id: values.voice, name: values.voice }] : voices}
-                  value={values.voice} inherited={inheritedVoice} defaultValue={inheritedVoice}
-                  disabled={false} allowCustom onChange={voice => set({ voice, customVoice: undefined })} />}
+                  value={requiresNewCall ? active?.voice : values.voice} inherited={inheritedVoice} defaultValue={inheritedVoice}
+                  disabled={requiresNewCall} allowCustom onChange={voice => set({ voice, customVoice: undefined })} />}
             </SettingRow>
-            {custom && <Button variant="ghost" size="sm"
+            {custom && !requiresNewCall && <Button variant="ghost" size="sm"
               onClick={() => set({ voice: undefined, customVoice: undefined })}>
               Use default voice
             </Button>}
@@ -259,7 +268,7 @@ function VoicePreferencesForm({ draft: values, catalog, update, retry, avatarMod
           )}
           {canSetTalkQuality && (
             <SettingRow label="Talk quality" hint="Used for direct spoken replies. Applies to the next call.">
-              <VoiceChoice label="Talk quality" checked={values.talkQualityTier ?? inheritOption}
+              <VoiceChoice label="Talk quality" disabled={!!active} checked={values.talkQualityTier ?? inheritOption}
                 selected={talkQuality ? qualityValue(talkQuality) : "Provider default"}
                 items={[
                   { value: inheritOption, content: "Use default" },
@@ -270,7 +279,7 @@ function VoicePreferencesForm({ draft: values, catalog, update, retry, avatarMod
           )}
         </section>
       )}
-      <AvatarPreference value={values.avatarMode} modes={avatarModes} inCall={inCall}
+      <AvatarPreference value={values.avatarMode} modes={avatarModes} inCall={!!active}
         onChange={avatarMode => set({ avatarMode })} />
       {reason && <div role="status" className="text-sm text-muted-foreground">
         {reason} {inCall && <a className="underline" href="/extensions/cap-voice-session" target="_blank" rel="noreferrer">Voice Session settings</a>}
@@ -308,7 +317,7 @@ function AvatarPreference({ value, modes, onChange, inCall }: {
   return (
     <section className="nova-voice-settings__group" aria-label="Avatar">
       <h3><i className="ph ph-user-circle" aria-hidden="true" />Avatar</h3>
-      <SettingRow label="Avatar mode" hint={inCall ? description + " Changes apply to the next call." : description}>
+      <SettingRow label="Avatar mode" hint={inCall ? description + " Saves to this call and your defaults." : description}>
         <VoiceChoice label="Avatar mode" checked={mode}
           selected={visualModeLabels[mode]}
           items={[
@@ -331,6 +340,7 @@ type CallSettings = ReturnType<typeof useVoiceCallSettings>
 function useVoiceSettingsEditor(settings: CallSettings) {
   const [edited, setEdited] = useState<{ baseline: VoiceCallDraft; values: VoiceCallDraft } | null>(null)
   const [working, setWorking] = useState(false)
+  const busy = useRef(false)
   const [feedback, setFeedback] = useState<{ message: string; error?: boolean } | null>(null)
   const draft = edited?.values ?? settings.preferences
   const baseline = edited?.baseline ?? settings.preferences
@@ -343,31 +353,42 @@ function useVoiceSettingsEditor(settings: CallSettings) {
     setEdited(previous => ({ baseline: previous?.baseline ?? settings.preferences, values }))
   }
   const run = async (action: () => Promise<void>, fallback: string) => {
-    if (working) return
+    if (busy.current) return
+    busy.current = true
     setWorking(true)
     setFeedback(null)
     try { await action() }
     catch (error) {
       setFeedback({ message: error instanceof Error ? error.message : fallback, error: true })
-    } finally { setWorking(false) }
+    } finally {
+      busy.current = false
+      setWorking(false)
+    }
   }
-  const save = (onSaved?: () => void) => run(async () => {
-    await settings.save(voiceSettingsChanges(baseline, forSave(draft)))
-    setEdited(null)
-    if (onSaved) onSaved()
-    else setFeedback({ message: "Voice settings saved." })
-  }, "Could not save Voice settings.")
+  const save = (onSaved?: () => void, apply?: (values: VoiceCallDraft, changes: ReturnType<typeof voiceSettingsChanges>) => Promise<string | undefined>) =>
+    run(async () => {
+      const values = forSave(draft)
+      const changes = voiceSettingsChanges(baseline, values)
+      const notice = await apply?.(values, changes)
+      await settings.save(changes)
+      setEdited(null)
+      if (onSaved) onSaved()
+      else setFeedback({ message: notice ?? "Voice settings saved." })
+    }, "Could not save Voice settings.")
   return { draft, dirty, working, feedback, reset, update, save, run, setFeedback }
 }
 
-function VoiceSettingsFields({ settings, editor, modes, inCall = false }: {
+function VoiceSettingsFields({ settings, editor, modes, inCall = false, active }: {
   settings: CallSettings
   editor: ReturnType<typeof useVoiceSettingsEditor>
   modes: VoiceVisualMode[]
   inCall?: boolean
+  active?: VoiceCallSelection | null
 }) {
-  if (settings.catalog) return <VoicePreferencesForm catalog={settings.catalog} draft={editor.draft}
-    update={editor.update} retry={settings.retry} avatarModes={modes} inCall={inCall} />
+  if (settings.catalog) return <fieldset disabled={editor.working} className="min-w-0">
+    <VoicePreferencesForm catalog={settings.catalog} draft={editor.draft}
+      update={editor.update} retry={settings.retry} avatarModes={modes} inCall={inCall} active={active} />
+  </fieldset>
   if (settings.loading) return <p role="status">Loading Voice settings…</p>
   if (!settings.error && !settings.legacy) return null
   return (
@@ -415,15 +436,13 @@ export function VoiceCallSettings({ settings, agentName, avatarUrl, ready, disab
   ready: boolean
   disabled?: boolean
   active?: VoiceCallSelection | null
-  onApply?: (selection: VoiceCallSelection) => Promise<void>
+  onApply?: (settings: LiveVoiceSettings) => Promise<string | undefined>
   visualModes?: VoiceVisualMode[]
 }) {
   const [open, setOpen] = useState(false)
   const [portal, setPortal] = useState<HTMLDivElement | null>(null)
   const editor = useVoiceSettingsEditor(settings)
   const environment = useUiEnvironment()
-  const { selection, canCall } = settings
-  const change = !ready && active && selection ? voiceChange(active, selection) : null
 
   const changeOpen = (next: boolean) => {
     if (editor.working) return
@@ -431,11 +450,11 @@ export function VoiceCallSettings({ settings, agentName, avatarUrl, ready, disab
     if (next) settings.refresh()
     setOpen(next)
   }
-  const apply = () => editor.run(async () => {
-    if (!selection || !onApply) return
-    await onApply(selection)
-    if (change === "reply") editor.setFeedback({ message: "The next reply will use this voice." })
-  }, "Could not change this call.")
+  const save = () => editor.save(ready ? () => setOpen(false) : undefined, async (values, changes) => {
+    if (!active || !settings.catalog || !onApply) return
+    const update = liveVoiceSettings(settings.catalog, active, values, changes)
+    if (Object.keys(update).length) return await onApply(update)
+  })
 
   return (
     <Dialog open={open} onOpenChange={changeOpen}>
@@ -448,25 +467,20 @@ export function VoiceCallSettings({ settings, agentName, avatarUrl, ready, disab
           {avatarUrl && <img src={avatarUrl} alt="" />}
           <div>
             <DialogTitle>Voice settings</DialogTitle>
-            <DialogDescription>Applies to all your discussions.</DialogDescription>
+            <DialogDescription>{active ? "Save changes for this call and future calls." : "Applies to all your discussions."}</DialogDescription>
           </div>
         </div>
         <UiEnvironmentProvider document={environment.document} portalContainer={portal ?? environment.portalContainer}>
           <div className="nova-voice-settings__scroll">
-            <VoiceSettingsFields settings={settings} editor={editor} modes={visualModes} inCall />
+            <VoiceSettingsFields settings={settings} editor={editor} modes={visualModes} inCall active={active} />
           </div>
           <div ref={setPortal} />
         </UiEnvironmentProvider>
         <VoiceSettingsFeedback feedback={editor.feedback} />
         <DialogFooter className="nova-voice-settings__footer">
           <Button variant="ghost" disabled={editor.working} onClick={() => changeOpen(false)}>Cancel</Button>
-          {change && change !== "unchanged" && onApply && (
-            <Button variant="outline" disabled={editor.working || editor.dirty || !canCall} onClick={() => void apply()}>
-              {change === "reconnect" ? "Reconnect call" : "Apply to next reply"}
-            </Button>
-          )}
-          <Button disabled={editor.working || !settings.catalog || !editor.dirty}
-            onClick={() => void editor.save(ready ? () => setOpen(false) : undefined)}>Save changes</Button>
+          <Button disabled={disabled || editor.working || !settings.catalog || !editor.dirty}
+            onClick={() => void save()}>Save changes</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

@@ -82,9 +82,26 @@ export function resolveVoiceCall(catalog: VoiceCallCatalog | null, draft: VoiceC
     reason: missing ?? provider?.unavailableReason ?? speech?.unavailableReason }
 }
 
-export function voiceChange(active: VoiceCallSelection, requested: VoiceCallSelection) {
-  if (active.provider !== requested.provider || active.speechProvider !== requested.speechProvider) return "reconnect"
-  if (active.language !== requested.language || active.listeningLanguage !== requested.listeningLanguage) return "reconnect"
-  if (active.voice === requested.voice) return "unchanged"
-  return requested.speechProvider ? "reply" : "reconnect"
+export interface LiveVoiceSettings {
+  voice?: string
+  replyLanguage?: string
+  listeningLanguage?: string
+  avatarMode?: VoiceVisualMode
+}
+
+export function liveVoiceSettings(catalog: VoiceCallCatalog, active: VoiceCallSelection, draft: VoiceCallDraft,
+  changed: ReturnType<typeof voiceSettingsChanges>): LiveVoiceSettings {
+  const update: LiveVoiceSettings = {}
+  if ("avatarMode" in changed) update.avatarMode = draft.avatarMode ?? "portrait"
+  if (active.provider !== "voice-pipeline") return update
+  if ("language" in changed) update.replyLanguage = draft.language ?? ""
+  if ("listeningLanguage" in changed) update.listeningLanguage = draft.listeningLanguage ?? ""
+  if ("voice" in changed) {
+    const selection = resolveVoiceCall(catalog, {
+      ...draft, provider: active.provider, speechProvider: active.speechProvider,
+    }).selection
+    if (!selection?.voice) throw new Error("Select a valid voice for this call.")
+    update.voice = selection.voice
+  }
+  return update
 }

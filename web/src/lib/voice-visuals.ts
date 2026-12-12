@@ -169,10 +169,11 @@ export class VoiceVisualLeg {
     clock?: AudioContext,
   ) { this.audioClock = clock }
 
-  prepare(avatarUrl: string, portrait?: PortraitPreload) {
+  async prepare(avatarUrl: string, portrait?: PortraitPreload) {
     this.avatarUrl = avatarUrl
     this.preload = portrait
-    return this.openRenderer()
+    await this.openRenderer()
+    return this.renderer?.ready === true
   }
 
   private async openRenderer() {
@@ -304,13 +305,14 @@ export class VoiceVisualLeg {
     }).catch(() => this.fail(renderer, "Avatar expression update failed"))
   }
 
-  async attachAudio(remote: MediaStream, sink: HTMLAudioElement) {
+  async attachAudio(remote: MediaStream, sink: HTMLAudioElement, whenQuiet?: () => Promise<boolean>) {
     const ctx = this.audioClock
     if (!ctx || ctx.sampleRate !== 48000) throw new Error("The avatar needs a 48 kHz audio clock")
     // The Call gesture already requested resume. A blocked clock can wait forever for
     // another gesture, so restore ordinary audio if the browser still has it suspended.
     if (ctx.state !== "running") throw new Error("The avatar audio clock could not start")
     await ctx.audioWorklet.addModule(tapUrl)
+    if (whenQuiet && !await whenQuiet()) return
     if (ctx.state !== "running" || this.disposed) throw new Error("The avatar audio clock could not start")
     const source = ctx.createMediaStreamSource(remote)
     const tap = new AudioWorkletNode(ctx, "nova-avatar-audio")
@@ -413,6 +415,9 @@ export class VoiceVisualLeg {
       this.retryTimer = window.setTimeout(() => void this.openRenderer(), retryDelay)
     })
   }
+
+  get available() { return !this.disposed && this.renderer?.ready === true }
+  get delaysAudio() { return this.delayNodes !== undefined }
 
   close(restoreAudio = false) {
     if (this.disposed) return

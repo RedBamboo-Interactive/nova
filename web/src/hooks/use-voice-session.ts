@@ -1,6 +1,7 @@
-import { voiceChange } from "../lib/voice-call-options"
+import type { LiveVoiceSettings } from "../lib/voice-call-options"
+import { avatarAudioDelaySeconds } from "../lib/voice-avatar-timeline"
 import {
-  VoiceVisualLeg, VoiceVisualSurface, isVisualMode, preloadVoiceVisualPortrait, type VoiceVisualMode,
+  VoiceVisualLeg, VoiceVisualSurface, isVisualMode, isVisualInterruption, preloadVoiceVisualPortrait, type VoiceVisualMode,
 } from "../lib/voice-visuals"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { api, ApiError } from "../lib/api"
@@ -52,6 +53,8 @@ export function useVoiceSession() {
   const [visualSurface] = useState(() => new VoiceVisualSurface())
   const visualLeg = useRef<VoiceVisualLeg | null>(null)
   const visualClock = useRef<AudioContext | null>(null)
+  const visualChange = useRef<((mode: VoiceVisualMode) => Promise<VoiceVisualMode>) | null>(null)
+  const cancelVisualChange = useRef<(() => void) | null>(null)
   const visualDiscussion = origin?.discussionId
   useEffect(() => {
     setVisualModes([])
@@ -89,6 +92,9 @@ export function useVoiceSession() {
   useScreenWakeLock(keepScreenAwake)
 
   const releaseMedia = useCallback(() => {
+    cancelVisualChange.current?.()
+    cancelVisualChange.current = null
+    visualChange.current = null
     visualLeg.current?.close()
     visualLeg.current = null
     const clock = visualClock.current
@@ -312,7 +318,37 @@ export function useVoiceSession() {
       let preparingAvatarAudio = chosenVisual === "locavatar" && Boolean(avatarUrl)
       let voiceConnected = false
       let claimedAudioTrack = false
-      let visualReady: Promise<void> | undefined
+      let visualReady: Promise<boolean> | undefined
+      let remoteAudio: MediaStream | null = null
+      let speechId: string | null = null
+      let drainUntil = 0
+      let checkQuiet: (() => void) | undefined
+
+      const rendererSwitch = new AbortController()
+      cancelVisualChange.current = () => rendererSwitch.abort()
+      const whenQuiet = () => new Promise<boolean>(resolve => {
+        let timer: number | undefined
+        const signal = rendererSwitch.signal
+        const finish = (ready: boolean) => {
+          window.clearTimeout(timer)
+          checkQuiet = undefined
+          signal.removeEventListener("abort", abort)
+          resolve(ready)
+        }
+        const abort = () => finish(false)
+        const check = () => {
+          window.clearTimeout(timer)
+          if (signal.aborted) finish(false)
+          else if (!speechId) {
+            const remaining = drainUntil - performance.now()
+            if (remaining <= 0) finish(true)
+            else timer = window.setTimeout(check, remaining)
+          }
+        }
+        checkQuiet = check
+        signal.addEventListener("abort", abort, { once: true })
+        check()
+      })
       const showConnected = () => {
         if (peerRef.current !== pc || !voiceConnected || preparingAvatarAudio) return
         setPhase("connected")
@@ -326,17 +362,24 @@ export function useVoiceSession() {
           if (audioRef.current !== audio) return
           if (outputNotice) setError(current => current ? `${current} ${outputNotice}` : outputNotice)
           const remote = event.streams[0] ?? new MediaStream([event.track])
+          remoteAudio = remote
           const visuals = visualLeg.current
           if (chosenVisual === "locavatar" && visuals) {
             try {
-              await visualReady
+              const ready = await visualReady
               if (audioRef.current !== audio) return
-              await visuals.attachAudio(remote, audio)
+              if (ready) await visuals.attachAudio(remote, audio)
+              else throw new Error("Avatar unavailable. Showing Portrait.")
             } catch (error) {
               if (visualLeg.current === visuals) {
                 visuals.close(true)
                 visualLeg.current = null
+                callVisualMode.current = "portrait"
                 setVisualError(error instanceof Error ? error.message : "Avatar audio unavailable")
+                if (selectionRef.current?.provider === "voice-pipeline" && replacementSession) {
+                  void api.post(`${base}/${encodeURIComponent(replacementSession)}/settings`, { avatarMode: "portrait" })
+                    .catch(() => undefined)
+                }
               }
             }
           }
@@ -366,6 +409,24 @@ export function useVoiceSession() {
         try {
           const event = JSON.parse(String(message.data)) as Record<string, unknown>
           visualLeg.current?.observe(event)
+          const id = typeof event.caption_id === "string" ? event.caption_id : "output"
+          const type = event.type
+          const interrupted = isVisualInterruption(event)
+          const finishedCaption = type === "session.output_transcript.ended"
+            || type === "session.output_transcript.delta" && event.caption_final === true
+          if (interrupted || finishedCaption && (id === speechId || !speechId)
+            || type === "output_audio_buffer.stopped" || type === "response.audio.done") {
+            speechId = null
+            // The end event marks transmitted speech. Drain both the browser jitter
+            // buffer and any LocAvatar delay before switching audio paths.
+            drainUntil = performance.now() + 180
+              + (visualLeg.current?.delaysAudio && !interrupted ? avatarAudioDelaySeconds * 1000 : 0)
+            checkQuiet?.()
+          } else if (type === "session.avatar.cue" || type === "session.output_transcript.preview"
+            || type === "output_audio_buffer.started" || type === "response.audio.delta") {
+            speechId = id
+            checkQuiet?.()
+          }
           const timestamp = new Date().toISOString()
           setTranscript(previous => recordVoiceEvent(previous, event, attempt, timestamp))
           if (event.type === "session.input_transcript.committed") setError(null)
@@ -418,7 +479,7 @@ export function useVoiceSession() {
       }
       sessionRef.current = admission.id
       setSessionId(admission.id)
-      const applied = selection ?? { provider: admission.provider, voice: admission.voice }
+      const applied = { ...selection, provider: admission.provider, voice: selection?.voice ?? admission.voice }
       selectionRef.current = applied
       setActiveSelection(applied)
       if (avatarUrl && chosenVisual !== "portrait") {
@@ -435,6 +496,58 @@ export function useVoiceSession() {
           await visualReady
           if (attempt !== startAttemptRef.current) return
         }
+      }
+      visualChange.current = async mode => {
+        if (mode === callVisualMode.current && (mode === "portrait" || visualLeg.current?.available)) return mode
+        const avatar = originRef.current?.avatarUrl
+        let clock: AudioContext | undefined
+        if (mode === "locavatar") {
+          try {
+            clock = new AudioContext({ sampleRate: 48000 })
+            void clock.resume().catch(() => undefined)
+          } catch { /* report failure and use direct audio below */ }
+        }
+        const closeClock = () => {
+          if (clock && clock.state !== "closed") void clock.close().catch(() => undefined)
+        }
+        if (!await whenQuiet() || peerRef.current !== pc) {
+          closeClock()
+          throw new Error("This Voice call has ended.")
+        }
+        visualLeg.current?.close(true)
+        visualLeg.current = null
+        setVisualError(null)
+        if (mode === "portrait") {
+          callVisualMode.current = "portrait"
+          return "portrait"
+        }
+        if (!avatar || !visualModes.includes(mode) || mode === "locavatar" && (!remoteAudio || !clock)) {
+          closeClock()
+          callVisualMode.current = "portrait"
+          setVisualError("Avatar unavailable. Showing Portrait.")
+          return "portrait"
+        }
+        const endpoint = base + "/" + encodeURIComponent(admission.id) + "/visuals"
+        const visuals = new VoiceVisualLeg(mode, endpoint, visualSurface, message => {
+          if (visualLeg.current === visuals) setVisualError(message)
+        }, clock)
+        visualLeg.current = visuals
+        let ready = await visuals.prepare(avatar)
+        if (peerRef.current !== pc) throw new Error("This Voice call has ended.")
+        if (ready && mode === "locavatar" && remoteAudio) {
+          try { await visuals.attachAudio(remoteAudio, audio, whenQuiet) }
+          catch { ready = false }
+        }
+        if (peerRef.current !== pc) throw new Error("This Voice call has ended.")
+        if (!ready) {
+          visuals.close(true)
+          visualLeg.current = null
+          callVisualMode.current = "portrait"
+          setVisualError("Avatar unavailable. Showing Portrait.")
+          return "portrait"
+        }
+        callVisualMode.current = mode
+        return mode
       }
       await pc.setRemoteDescription({ type: "answer", sdp: admission.answerSdp })
     } catch (caught) {
@@ -502,23 +615,30 @@ export function useVoiceSession() {
     if (phaseRef.current === "paused") void start(selectionRef.current)
   }, [start])
 
-  const applyVoice = useCallback(async (selection: VoiceCallSelection) => {
+  const applyVoice = useCallback(async ({ avatarMode, ...update }: LiveVoiceSettings) => {
     const discussionId = originRef.current?.discussionId
-    if (!discussionId || !sessionRef.current || !activeSelection) return
-    const change = voiceChange(activeSelection, selection)
-    if (change === "unchanged") return
-    if (change === "reconnect") {
-      await start(selection, true)
-      return
-    }
     const session = sessionRef.current
-    const route = `/api/apps/nova/discussions/${encodeURIComponent(discussionId)}/voice-sessions/${encodeURIComponent(session)}/voice`
-    await api.post(route, { voice: selection.voice })
+    const applyVisual = visualChange.current
+    const active = selectionRef.current
+    if (!discussionId || !session || !applyVisual || !active) throw new Error("This Voice call has ended.")
+    const effectiveAvatar = avatarMode && await applyVisual(avatarMode)
+    if (sessionRef.current !== session) throw new Error("This Voice call has ended.")
+    const fallback = avatarMode && effectiveAvatar !== avatarMode
+    if (active.provider !== "voice-pipeline") return fallback ? "Avatar unavailable. Showing Portrait for this call." : undefined
+    const route = `/api/apps/nova/discussions/${encodeURIComponent(discussionId)}/voice-sessions/${encodeURIComponent(session)}/settings`
+    await api.post(route, { ...update, avatarMode: effectiveAvatar })
     if (sessionRef.current === session) {
+      const selection = {
+        ...active,
+        voice: update.voice ?? active.voice,
+        language: update.replyLanguage ?? active.language,
+        listeningLanguage: update.listeningLanguage ?? active.listeningLanguage,
+      }
       selectionRef.current = selection
       setActiveSelection(selection)
     }
-  }, [activeSelection, start])
+    return fallback ? "Avatar unavailable. Showing Portrait for this call." : undefined
+  }, [])
 
   const toggleMute = useCallback(() => {
     if (phaseRef.current !== "connected" && phaseRef.current !== "degraded") return

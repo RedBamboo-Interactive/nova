@@ -156,6 +156,23 @@ public static class VoiceSessionEndpoints
             return Results.Content(result.Content, result.ContentType, statusCode: result.StatusCode);
         }).WithSummary("Updates the voice for subsequent replies of one pipeline call.");
 
+        group.MapPost("/discussions/{id}/voice-sessions/{voiceSessionId}/settings", async (string id,
+            string voiceSessionId, HttpContext ctx, DiscussionStore store, VoiceSessionService voice) =>
+        {
+            NoStore(ctx);
+            var discussion = await store.GetAsync(id, ctx.RequestAborted);
+            if (discussion is null) return Results.NotFound();
+            if (!DiscussionAccessPolicy.CanRead(discussion, ctx)) return AccessDenied(discussion);
+            var subject = ctx.User.FindFirst("sub")?.Value;
+            if (subject is null) return Results.NotFound();
+            JsonElement body;
+            try { body = await ctx.Request.ReadFromJsonAsync<JsonElement>(ctx.RequestAborted); }
+            catch (JsonException) { return Results.BadRequest(new { error = "invalid_body" }); }
+            if (body.ValueKind != JsonValueKind.Object) return Results.BadRequest(new { error = "invalid_body" });
+            var result = await voice.SetCallSettingsAsync(discussion, voiceSessionId, subject, body, ctx.RequestAborted);
+            return Results.Content(result.Content, result.ContentType, statusCode: result.StatusCode);
+        }).WithSummary("Updates supported speech and avatar settings on the caller's exact active Voice session.");
+
         group.MapPost("/discussions/{id}/voice-sessions/{voiceSessionId}/close", async (string id,
             string voiceSessionId, HttpContext ctx, DiscussionStore store, VoiceSessionService voice) =>
         {

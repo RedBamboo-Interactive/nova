@@ -10,7 +10,7 @@ import { projectVoiceMessages } from "./voice-session-messages"
 import { useVoiceCaptionReveal } from "./use-voice-caption-reveal"
 import type { VoiceCaptionState, VoiceTranscriptRow } from "../hooks/voice-session-events"
 import { VoiceCallSettings, useVoiceCallSettings } from "./voice-call-settings"
-import type { VoiceCallSelection } from "../lib/voice-call-options"
+import type { LiveVoiceSettings, VoiceCallSelection } from "../lib/voice-call-options"
 import type { VoiceVisualMode, VoiceVisualSurface } from "../lib/voice-visuals"
 import { VoiceVisualImage } from "./voice-visual-image"
 
@@ -38,7 +38,7 @@ interface Props {
   discussionId?: string | null
   discussionName?: string
   activeSelection?: VoiceCallSelection | null
-  onApplyVoice?: (selection: VoiceCallSelection) => Promise<void>
+  onApplyVoice?: (settings: LiveVoiceSettings) => Promise<string | undefined>
   onStart: (selection?: VoiceCallSelection, avatarMode?: VoiceVisualMode) => void
   onMute: () => void
   onEnd: () => void

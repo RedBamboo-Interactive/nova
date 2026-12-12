@@ -197,9 +197,8 @@ public sealed partial class VoiceSessionService(
                 $"/api/apps/nova/discussions/{discussion.Id}/voice-sessions",
                 [new ComputeContextReference("discussion", discussion.Id),
                  new ComputeContextReference("session", sessionId)], method: "POST", ct: ct, cause: cause);
-            var instructions = (provider == "voice-pipeline" ? BuildVoiceAvatarContext(avatarMode) : "")
-                + BuildVoiceInstructions(agent);
-            if (VoicePreferences.LanguageName(preferences.Language) is { } replyLanguage)
+            var instructions = BuildVoiceInstructions(agent);
+            if (provider != "voice-pipeline" && VoicePreferences.LanguageName(preferences.Language) is { } replyLanguage)
                 instructions += $"\nUse {replyLanguage} for all spoken replies. Keep quotations in their original language.";
             // The previous transport is fully drained above. Only now may a replacement
             // snapshot canonical history, otherwise phone-sleep reconnect can rewind.
@@ -213,6 +212,7 @@ public sealed partial class VoiceSessionService(
                 ["speechProvider"] = speechProvider,
                 ["listeningLanguage"] = provider == "voice-pipeline" ? preferences.ListeningLanguage : null,
                 ["replyLanguage"] = preferences.Language,
+                ["avatarMode"] = avatarMode,
                 ["instructions"] = instructions,
                 ["discussionId"] = discussion.Id,
                 ["aiSessionId"] = sessionId,
@@ -308,6 +308,18 @@ public sealed partial class VoiceSessionService(
             $"/api/apps/nova/discussions/{discussion.Id}/voice-sessions/{voiceSessionId}/voice", ct);
         if (provenance is null) return Json(422, new { error = "missing_agent" });
         return await redCompute.SetNextVoiceAsync(voiceSessionId, voice, provenance, ct);
+    }
+
+    internal async Task<RedComputeClient.ProxyResult> SetCallSettingsAsync(DiscussionRead discussion, string voiceSessionId,
+        string subject, object update, CancellationToken ct)
+    {
+        if (!TryGetVisualLifetime(discussion, voiceSessionId, subject, out var retired))
+            return Json(404, new { error = "not_found" });
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, retired);
+        var provenance = await CreateProvenanceAsync(discussion,
+            $"/api/apps/nova/discussions/{discussion.Id}/voice-sessions/{voiceSessionId}/settings", linked.Token);
+        if (provenance is null) return Json(422, new { error = "missing_agent" });
+        return await redCompute.SetVoiceCallSettingsAsync(voiceSessionId, update, provenance, linked.Token);
     }
 
     public async Task<RedComputeClient.ProxyResult> CloseAsync(DiscussionRead discussion,
@@ -1089,14 +1101,6 @@ public sealed partial class VoiceSessionService(
 
     internal const int VoicePersonaMaxChars = 5_000;
     private const int VoiceDescriptionMaxChars = 600;
-
-    internal static string BuildVoiceAvatarContext(string? mode) => mode switch
-    {
-        "portrait" => "This call selected a still portrait. Your voice can convey emotion; the portrait does not animate.\n",
-        "liveportrait" => "This call selected LivePortrait. Your reply emotion can drive facial expression. Smile requests can be handled directly by choosing happy emotion. You cannot see the rendered result.\n",
-        "locavatar" => "This call selected LocAvatar. Your spoken audio drives the avatar motion. Your reply emotion can guide speech delivery where supported. You cannot independently pose or see the avatar.\n",
-        _ => "",
-    };
 
     internal static string BuildVoiceInstructions(AgentInfo agent)
     {
