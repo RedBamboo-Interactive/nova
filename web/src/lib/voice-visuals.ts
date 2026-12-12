@@ -142,6 +142,7 @@ export class VoiceVisualLeg {
     hold: DelayNode
     output: MediaStreamAudioDestinationNode
   } | undefined
+  private receiver: HTMLAudioElement | undefined
   private audioTarget: HTMLAudioElement | undefined
   private original: MediaStream | undefined
   private cueValue = ""
@@ -312,7 +313,19 @@ export class VoiceVisualLeg {
     // another gesture, so restore ordinary audio if the browser still has it suspended.
     if (ctx.state !== "running") throw new Error("The avatar audio clock could not start")
     await ctx.audioWorklet.addModule(tapUrl)
-    if (whenQuiet && !await whenQuiet()) return
+    if (this.disposed) throw new Error("The avatar audio clock could not start")
+
+    // Keep the browser's WebRTC decoder active when the audible sink switches to Web Audio.
+    const receiver = document.createElement("audio")
+    receiver.muted = true
+    receiver.srcObject = remote
+    this.receiver = receiver
+    await receiver.play()
+
+    if (whenQuiet && !await whenQuiet()) {
+      this.releaseReceiver()
+      return
+    }
     if (ctx.state !== "running" || this.disposed) throw new Error("The avatar audio clock could not start")
     const source = ctx.createMediaStreamSource(remote)
     const tap = new AudioWorkletNode(ctx, "nova-avatar-audio")
@@ -416,6 +429,13 @@ export class VoiceVisualLeg {
     })
   }
 
+  private releaseReceiver() {
+    if (!this.receiver) return
+    this.receiver.pause()
+    this.receiver.srcObject = null
+    this.receiver = undefined
+  }
+
   get available() { return !this.disposed && this.renderer?.ready === true }
   get delaysAudio() { return this.delayNodes !== undefined }
 
@@ -433,6 +453,7 @@ export class VoiceVisualLeg {
       this.audioTarget.srcObject = this.original
       void this.audioTarget.play().catch(() => undefined)
     }
+    this.releaseReceiver()
     if (this.audioClock && this.audioClock.state !== "closed") void this.audioClock.close().catch(() => undefined)
   }
 }
