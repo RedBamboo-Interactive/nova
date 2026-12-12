@@ -38,6 +38,7 @@ interface Props {
   discussionId?: string | null
   discussionName?: string
   activeSelection?: VoiceCallSelection | null
+  activeAvatarMode?: VoiceVisualMode
   onApplyVoice?: (settings: LiveVoiceSettings) => Promise<string | undefined>
   onStart: (selection?: VoiceCallSelection, avatarMode?: VoiceVisualMode) => void
   onMute: () => void
@@ -67,6 +68,7 @@ export function voiceSessionPanelProps(call: ReturnType<typeof useVoiceSession>)
     transcriptLegacy: call.transcript.legacy,
     transcriptAnnouncement: call.transcript.announcement,
     activeSelection: call.activeSelection,
+    activeAvatarMode: call.activeAvatarMode,
     visualSurface: call.visualSurface,
     visualModes: call.visualModes,
     visualError: call.visualError,
@@ -132,7 +134,7 @@ function useRecentActivity(value: string) {
 
 export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedAt, error,
   delegating, userCaption, assistantCaption, captionSpeaker, transcriptRows, transcriptLegacy, transcriptAnnouncement,
-  returnFocusRef, discussionId, discussionName, activeSelection, toolDetails, loadTranscriptPayload,
+  returnFocusRef, discussionId, discussionName, activeSelection, activeAvatarMode, toolDetails, loadTranscriptPayload,
   getTranscriptPayloadDownloadUrl, onApplyVoice, onStart, onMute, onEnd, onClose, onMinimize, onFloat,
   visualSurface, visualModes, visualError, floating, onOpenDiscussion }: Props) {
   const settings = useVoiceCallSettings(discussionId ?? null)
@@ -238,7 +240,7 @@ export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedA
             <UiEnvironmentProvider document={ui.document} portalContainer={(immersive && settingsPortal) || ui.portalContainer}>
               <VoiceCallSettings key={discussionId} settings={settings} agentName={agentName} avatarUrl={avatarUrl}
                 ready={canStart} disabled={connecting} active={activeSelection} onApply={onApplyVoice}
-                visualModes={visualModes} />
+                activeAvatarMode={activeAvatarMode} visualModes={visualModes} />
             </UiEnvironmentProvider>
           )}
           {onOpenDiscussion && (

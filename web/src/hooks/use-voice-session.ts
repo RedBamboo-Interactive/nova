@@ -48,6 +48,11 @@ export function useVoiceSession() {
   }, [])
   const [origin, setOrigin] = useState<VoiceCallOrigin | null>(null)
   const callVisualMode = useRef<VoiceVisualMode>("portrait")
+  const [activeAvatarMode, setActiveAvatarMode] = useState<VoiceVisualMode>("portrait")
+  const updateCallVisualMode = useCallback((mode: VoiceVisualMode) => {
+    callVisualMode.current = mode
+    setActiveAvatarMode(mode)
+  }, [])
   const [visualModes, setVisualModes] = useState<VoiceVisualMode[]>([])
   const [visualError, setVisualError] = useState<string | null>(null)
   const [visualSurface] = useState(() => new VoiceVisualSurface())
@@ -220,7 +225,7 @@ export function useVoiceSession() {
     const discussionPath = `/api/apps/nova/discussions/${encodeURIComponent(discussionId)}`
     const base = `${discussionPath}/voice-sessions`
     if (!reconnect && !resuming)
-      callVisualMode.current = visualModes.includes(avatarMode) ? avatarMode : "portrait"
+      updateCallVisualMode(visualModes.includes(avatarMode) ? avatarMode : "portrait")
     const chosenVisual = callVisualMode.current
     const avatarUrl = chosenVisual === "portrait" ? null : originRef.current?.avatarUrl
     const portrait = avatarUrl ? preloadVoiceVisualPortrait(avatarUrl) : undefined
@@ -374,7 +379,7 @@ export function useVoiceSession() {
               if (visualLeg.current === visuals) {
                 visuals.close(true)
                 visualLeg.current = null
-                callVisualMode.current = "portrait"
+                updateCallVisualMode("portrait")
                 setVisualError(error instanceof Error ? error.message : "Avatar audio unavailable")
                 if (selectionRef.current?.provider === "voice-pipeline" && replacementSession) {
                   void api.post(`${base}/${encodeURIComponent(replacementSession)}/settings`, { avatarMode: "portrait" })
@@ -518,12 +523,12 @@ export function useVoiceSession() {
         visualLeg.current = null
         setVisualError(null)
         if (mode === "portrait") {
-          callVisualMode.current = "portrait"
+          updateCallVisualMode("portrait")
           return "portrait"
         }
         if (!avatar || !visualModes.includes(mode) || mode === "locavatar" && (!remoteAudio || !clock)) {
           closeClock()
-          callVisualMode.current = "portrait"
+          updateCallVisualMode("portrait")
           setVisualError("Avatar unavailable. Showing Portrait.")
           return "portrait"
         }
@@ -542,11 +547,11 @@ export function useVoiceSession() {
         if (!ready) {
           visuals.close(true)
           visualLeg.current = null
-          callVisualMode.current = "portrait"
+          updateCallVisualMode("portrait")
           setVisualError("Avatar unavailable. Showing Portrait.")
           return "portrait"
         }
-        callVisualMode.current = mode
+        updateCallVisualMode(mode)
         return mode
       }
       await pc.setRemoteDescription({ type: "answer", sdp: admission.answerSdp })
@@ -570,7 +575,7 @@ export function useVoiceSession() {
       if (gatheringRef.current === gathering) gatheringRef.current = null
       if (startingRef.current === attempt) startingRef.current = null
     }
-  }, [finishCloseAfterTransition, releaseMedia, setPhase, visualModes, visualSurface])
+  }, [finishCloseAfterTransition, releaseMedia, setPhase, updateCallVisualMode, visualModes, visualSurface])
 
   const activityTransport = transcript.transport
   const activityDiscussion = origin?.discussionId
@@ -672,5 +677,5 @@ export function useVoiceSession() {
 
   return { origin, phase, sessionId, muted, startedAt, delegating, error, transcript,
     captions: transcript.captions, activeSelection, open, getOpenOrigin, start, end, stop, resume, toggleMute, applyVoice,
-    visualSurface, visualModes, visualError }
+    activeAvatarMode, visualSurface, visualModes, visualError }
 }

@@ -85,7 +85,7 @@ function VoiceChoice({ label, checked, selected, items, onChange, disabled }: {
       if (!open && details.reason === "escape-key") triggerRef.current?.focus({ preventScroll: true })
     }}>
       <DropdownMenuTrigger ref={triggerRef} aria-label={label} disabled={disabled}
-        className="nova-voice-settings__select bg-overlay-6 enabled:hover:bg-overlay-10 focus-visible:ring-2 focus-visible:ring-primary/50">
+        className="nova-voice-settings__select bg-overlay-6 enabled:hover:bg-overlay-10 disabled:opacity-55 focus-visible:ring-2 focus-visible:ring-primary/50">
         {selected}
         <i className="ph-bold ph-caret-down ms-auto shrink-0 text-[10px] text-text-muted" aria-hidden="true" />
       </DropdownMenuTrigger>
@@ -166,7 +166,7 @@ function LanguageField({ label, value, inherited, items, onChange, disabled }: {
     onChange={onChange} />
 }
 
-function VoicePreferencesForm({ draft, catalog, update, retry, avatarModes, inCall, active }: {
+function VoicePreferencesForm({ draft, catalog, update, retry, avatarModes, inCall, active, activeAvatarMode }: {
   draft: VoiceCallDraft
   catalog: VoiceCallCatalog
   update: (values: VoiceCallDraft) => void
@@ -174,6 +174,7 @@ function VoicePreferencesForm({ draft, catalog, update, retry, avatarModes, inCa
   avatarModes: VoiceVisualMode[]
   inCall: boolean
   active?: VoiceCallSelection | null
+  activeAvatarMode?: VoiceVisualMode
 }) {
   const values = active ? { ...draft, provider: active.provider, speechProvider: active.speechProvider } : draft
   const pipeline = active?.provider === "voice-pipeline"
@@ -279,7 +280,7 @@ function VoicePreferencesForm({ draft, catalog, update, retry, avatarModes, inCa
           )}
         </section>
       )}
-      <AvatarPreference value={values.avatarMode} modes={avatarModes} inCall={!!active}
+      <AvatarPreference value={values.avatarMode} modes={avatarModes} activeMode={active ? activeAvatarMode : undefined}
         onChange={avatarMode => set({ avatarMode })} />
       {reason && <div role="status" className="text-sm text-muted-foreground">
         {reason} {inCall && <a className="underline" href="/extensions/cap-voice-session" target="_blank" rel="noreferrer">Voice Session settings</a>}
@@ -302,22 +303,23 @@ const avatarDescriptions: Record<VoiceVisualMode, string> = {
   locavatar: "Animates the portrait as Nova speaks. Adds about 2 seconds of audio delay to keep speech and video in sync.",
 }
 
-function AvatarPreference({ value, modes, onChange, inCall }: {
+function AvatarPreference({ value, modes, onChange, activeMode }: {
   value?: VoiceVisualMode
   modes: VoiceVisualMode[]
-  inCall: boolean
+  activeMode?: VoiceVisualMode
   onChange: (mode?: VoiceVisualMode) => void
 }) {
   const mode = value ?? "portrait"
   const unavailable = mode !== "portrait" && !modes.includes(mode)
-  const description = unavailable ? "Voice Live uses Portrait while this renderer is unavailable." : avatarDescriptions[mode]
+  const description = unavailable ? "Leaf Voice uses Portrait while this renderer is unavailable." : avatarDescriptions[mode]
+  const current = activeMode && activeMode !== mode ? ` This call is using ${visualModeLabels[activeMode]}.` : ""
   const choices = (["portrait", "liveportrait", "locavatar"] as const)
     .filter(choice => choice === "portrait" || choice === mode || modes.includes(choice))
 
   return (
     <section className="nova-voice-settings__group" aria-label="Avatar">
       <h3><i className="ph ph-user-circle" aria-hidden="true" />Avatar</h3>
-      <SettingRow label="Avatar mode" hint={inCall ? description + " Saves to this call and your defaults." : description}>
+      <SettingRow label="Avatar mode" hint={description + current}>
         <VoiceChoice label="Avatar mode" checked={mode}
           selected={visualModeLabels[mode]}
           items={[
@@ -378,16 +380,18 @@ function useVoiceSettingsEditor(settings: CallSettings) {
   return { draft, dirty, working, feedback, reset, update, save, run, setFeedback }
 }
 
-function VoiceSettingsFields({ settings, editor, modes, inCall = false, active }: {
+function VoiceSettingsFields({ settings, editor, modes, inCall = false, active, activeAvatarMode }: {
   settings: CallSettings
   editor: ReturnType<typeof useVoiceSettingsEditor>
   modes: VoiceVisualMode[]
   inCall?: boolean
   active?: VoiceCallSelection | null
+  activeAvatarMode?: VoiceVisualMode
 }) {
   if (settings.catalog) return <fieldset disabled={editor.working} className="min-w-0">
     <VoicePreferencesForm catalog={settings.catalog} draft={editor.draft}
-      update={editor.update} retry={settings.retry} avatarModes={modes} inCall={inCall} active={active} />
+      update={editor.update} retry={settings.retry} avatarModes={modes} inCall={inCall} active={active}
+      activeAvatarMode={activeAvatarMode} />
   </fieldset>
   if (settings.loading) return <p role="status">Loading Voice settings…</p>
   if (!settings.error && !settings.legacy) return null
@@ -428,7 +432,7 @@ export function VoiceSessionSettingsPanel() {
   )
 }
 
-export function VoiceCallSettings({ settings, agentName, avatarUrl, ready, disabled, active, onApply,
+export function VoiceCallSettings({ settings, agentName, avatarUrl, ready, disabled, active, activeAvatarMode, onApply,
   visualModes = [] }: {
   settings: CallSettings
   agentName: string
@@ -436,6 +440,7 @@ export function VoiceCallSettings({ settings, agentName, avatarUrl, ready, disab
   ready: boolean
   disabled?: boolean
   active?: VoiceCallSelection | null
+  activeAvatarMode?: VoiceVisualMode
   onApply?: (settings: LiveVoiceSettings) => Promise<string | undefined>
   visualModes?: VoiceVisualMode[]
 }) {
@@ -472,7 +477,8 @@ export function VoiceCallSettings({ settings, agentName, avatarUrl, ready, disab
         </div>
         <UiEnvironmentProvider document={environment.document} portalContainer={portal ?? environment.portalContainer}>
           <div className="nova-voice-settings__scroll">
-            <VoiceSettingsFields settings={settings} editor={editor} modes={visualModes} inCall active={active} />
+            <VoiceSettingsFields settings={settings} editor={editor} modes={visualModes} inCall active={active}
+              activeAvatarMode={activeAvatarMode} />
           </div>
           <div ref={setPortal} />
         </UiEnvironmentProvider>
