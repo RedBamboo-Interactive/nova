@@ -12,6 +12,8 @@ export interface VoiceOption {
   id: string
   name: string
   entityId?: string | null
+  language?: string | null
+  description?: string | null
 }
 
 interface VoiceChoices extends VoiceOption {

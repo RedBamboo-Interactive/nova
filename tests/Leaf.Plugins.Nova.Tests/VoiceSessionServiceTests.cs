@@ -407,7 +407,13 @@ public sealed class VoiceSessionServiceTests
     public async Task Call_option_inherits_only_the_matching_agent_voice()
     {
         var eleven = Entity("provider", "elevenlabs", new() { ["capabilities"] = new JsonArray("tts") });
-        var voice = Entity("voice", "el-agent", new() { ["provider"] = eleven.Slug, ["provider_voice_id"] = "AgentVoice" });
+        var voice = Entity("voice", "el-agent", new()
+        {
+            ["provider"] = eleven.Slug,
+            ["provider_voice_id"] = "AgentVoice",
+            ["language"] = "French",
+            ["description"] = "Warm narration.",
+        });
         var agent = Entity("agent", "nova", new() { ["voice"] = voice.Id.ToString() });
         var store = new FakeEntityStore(agent, eleven, voice);
         var catalog = new VoiceCallCatalog("openai-live",
@@ -423,7 +429,11 @@ public sealed class VoiceSessionServiceTests
         var speech = result.Providers[1].SpeechProviders!;
         Assert.Null(speech[0].AgentVoice);
         Assert.Equal("AgentVoice", speech[1].AgentVoice);
-        Assert.Equal("AgentVoice", Assert.Single(speech[1].Voices).Id);
+        var choice = Assert.Single(speech[1].Voices);
+        Assert.Equal("AgentVoice", choice.Id);
+        Assert.Equal("French", choice.Language);
+        Assert.Equal("Warm narration.", choice.Description);
+        Assert.Null(Assert.Single(speech[0].Voices).Language);
         Assert.Null(await VoiceSessionCallOptions.GetSavedVoiceAsync(store, Info(agent), new("voice-pipeline", "tts-local", null), default));
         Assert.Equal("AgentVoice", (await VoiceSessionCallOptions.GetSavedVoiceAsync(store, Info(agent),
             new("voice-pipeline", "elevenlabs", null), default))?.ProviderVoiceId);

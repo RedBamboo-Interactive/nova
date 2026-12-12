@@ -38,7 +38,11 @@ internal sealed record SpeechProviderOption(string Id, string Name, string? Unav
     public string? EntityId { get; init; }
     public string? AgentVoice { get; init; }
 }
-internal sealed record CallVoiceOption(string Id, string Name, string? EntityId = null);
+internal sealed record CallVoiceOption(string Id, string Name, string? EntityId = null)
+{
+    public string? Language { get; init; }
+    public string? Description { get; init; }
+}
 internal sealed record CallQualityTier(string Slug, string Label, string? Icon, string? Color);
 
 internal static class VoiceSessionCallOptions
@@ -143,7 +147,11 @@ internal static class VoiceSessionCallOptions
                 continue;
             if (!voices.TryGetValue(binding.ProviderSlug, out var entries))
                 voices[binding.ProviderSlug] = entries = [];
-            entries.Add(new(binding.ProviderVoiceId, entity.Name, entity.Id.ToString()));
+            entries.Add(new(binding.ProviderVoiceId, entity.Name, entity.Id.ToString())
+            {
+                Language = type == SpeechVoice ? String(entity.Data, "language")?.Trim() : null,
+                Description = type == SpeechVoice ? String(entity.Data, "description")?.Trim() : null,
+            });
         }
         return voices;
     }

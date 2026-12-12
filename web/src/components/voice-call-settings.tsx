@@ -188,11 +188,16 @@ function CallReferenceField({ label, type, options, value, inherited, disabled, 
     const resolution = option.entityId ? resolved.get(option.entityId) : null
     return resolution?.status === "resolved" ? resolution.item : undefined
   }
-  const identity = (option: CallFieldOption) => {
+  const identity = (option: CallFieldOption, inMenu = false) => {
     const item = resolvedItem(option)
+    const description = inMenu && type === "voice" ? option.description : undefined
+    const language = inMenu && type === "voice" ? option.language : undefined
     return <EntityIdentity entity={item?.entity ?? { id: option.entityId ?? option.id, typeSlug: type, name: option.name }}
       visual={item?.visual ?? { icon: type === "provider" ? "ph ph-plugs-connected" : "ph ph-waveform", color: "var(--primary)" }}
-      subtitle={subtitle(option)} />
+      badge={language && <span className="text-[11px] font-normal text-muted-foreground">{language}</span>}
+      subtitle={description
+        ? <span className="block max-w-[36ch] whitespace-normal leading-snug">{description}</span>
+        : subtitle(option)} />
   }
 
   if (!options.length && !allowCustom) return <span className="text-xs text-muted-foreground">No choices available</span>
@@ -200,7 +205,7 @@ function CallReferenceField({ label, type, options, value, inherited, disabled, 
   const items = [
     ...(inherited ? [{ value: inheritOption, content: "Use default" }] : []),
     ...options.map(option => ({
-      value: option.id, content: identity(option), title: option.name,
+      value: option.id, content: identity(option, true), title: option.name,
       previewAudioUrl: type === "provider" ? undefined : resolvedItem(option)?.previewAudioUrl,
     })),
     ...(allowCustom ? [{ value: CUSTOM_VOICE, content: "Enter voice ID" }] : []),
