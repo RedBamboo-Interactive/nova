@@ -1,11 +1,13 @@
 import { useState, useEffect, useCallback } from "react"
 import { useNavigate } from "react-router-dom"
 import { useCommand } from "@redbamboo/utility"
-import { SearchOverlay } from "../../components/discussion/search-overlay"
+import { DiscussionSearchOpenContext, SearchOverlay } from "../../components/discussion/search-overlay"
 import { NewDiscussionPicker } from "../../components/new-discussion-picker"
+import { useAgents } from "../../hooks/use-agents"
 import { useLocalSettings } from "../../hooks/use-local-settings"
 import { getAdjacentSidebarDiscussion } from "../../lib/discussion-navigation"
 import { useDisc, useSidebarGrouping } from "../../App"
+import { OPEN_CHAT_STATE } from "../../lib/new-discussion-draft"
 import { novaExecution } from "../../lib/api"
 
 /**
@@ -108,14 +110,19 @@ function DiscussionCommands({ navigate, onNewDiscussion }: { navigate: (path: st
 
 function SearchCommand({ onOpen }: { onOpen: () => void }) {
   useCommand("nova-search-conversations", {
-    label: "Search Conversations",
-    description: "Full-text search across all discussion content; click a result to open it",
+    label: "Search Discussions",
+    description: "Search discussion titles and messages, with agent and archive filters",
     group: "Discussions",
     shortcut: "Ctrl+Shift+F",
     keywords: ["search", "find", "conversations", "history"],
     action: onOpen,
   })
   return null
+}
+
+function AppDiscussionSearch({ onClose, onNavigate }: { onClose: () => void; onNavigate: (id: string) => void }) {
+  const { agents } = useAgents()
+  return <SearchOverlay agents={agents} onClose={onClose} onNavigate={onNavigate} />
 }
 
 interface Props {
@@ -134,6 +141,7 @@ export function AppShell({ children }: Props) {
   const navigate = useNavigate()
   const { createDiscussion } = useDisc()
 
+  const openSearch = useCallback(() => setSearchOpen(true), [])
   const openPicker = useCallback(() => setPickerOpen(true), [])
 
   useEffect(() => {
@@ -151,22 +159,21 @@ export function AppShell({ children }: Props) {
   return (
     <div className="flex flex-col h-full min-h-0">
       <DiscussionCommands navigate={navigate} onNewDiscussion={openPicker} />
-      <SearchCommand onOpen={() => setSearchOpen(true)} />
+      <SearchCommand onOpen={openSearch} />
       <NewDiscussionPicker
         open={pickerOpen}
         onClose={() => setPickerOpen(false)}
         onSelect={handlePickerSelect}
       />
       {searchOpen && (
-        <SearchOverlay
-          onClose={() => setSearchOpen(false)}
-          onNavigate={(id) => {
-            setSearchOpen(false)
-            navigate(`/apps/nova/chat/${id}`)
-          }}
-        />
+        <AppDiscussionSearch onClose={() => setSearchOpen(false)} onNavigate={(id) => {
+          setSearchOpen(false)
+          navigate(`/apps/nova/chat/${id}`, { state: OPEN_CHAT_STATE })
+        }} />
       )}
-      <main className="flex-1 min-h-0 overflow-hidden">{children}</main>
+      <DiscussionSearchOpenContext.Provider value={openSearch}>
+        <main className="flex-1 min-h-0 overflow-hidden">{children}</main>
+      </DiscussionSearchOpenContext.Provider>
     </div>
   )
 }

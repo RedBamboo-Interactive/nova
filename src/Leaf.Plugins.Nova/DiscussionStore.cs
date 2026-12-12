@@ -419,12 +419,23 @@ public sealed class DiscussionStore(
         return Sort(result.Values);
     }
 
+    internal async Task<List<DiscussionRead>> FindTitleSearchMatchesAsync(
+        string title, string? agentId, CancellationToken ct)
+    {
+        // The SDK searches entity names with ILIKE. Canonical discussion renames
+        // update the name and data.title together. Escape SQL pattern metacharacters.
+        var pattern = title.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_");
+        var rows = await ListCoreAsync(null, null, agentId, ct, pattern);
+        return rows.Where(row => row.Title?.Contains(title, StringComparison.OrdinalIgnoreCase) == true).ToList();
+    }
+
     private async Task<List<DiscussionRead>> ListCoreAsync(
-        string? status, string? type, string? filterAgentId, CancellationToken ct)
+        string? status, string? type, string? filterAgentId, CancellationToken ct, string? titlePattern = null)
     {
         var filters = new Dictionary<string, object?> { ["app"] = "nova" };
         if (status is not null) filters["status"] = status;
         if (type is not null) filters["type"] = type;
+        if (titlePattern is not null && filterAgentId is not null) filters["agent"] = filterAgentId;
 
         var items = new List<LeafEntity>();
         Guid? afterId = null;
@@ -434,6 +445,7 @@ public sealed class DiscussionStore(
             {
                 TypeSlug = "discussion",
                 DataEquals = filters,
+                Search = titlePattern,
                 OrderById = true,
                 AfterId = afterId,
                 Limit = QueryPageSize,
@@ -453,6 +465,7 @@ public sealed class DiscussionStore(
                 {
                     TypeSlug = "discussion",
                     DataEquals = filters,
+                    Search = titlePattern,
                     OrderById = true,
                     AfterId = afterId,
                     Limit = 1,
@@ -1434,7 +1447,7 @@ public sealed class DiscussionStore(
         return entity;
     }
 
-    private static bool IsNovaDiscussion(LeafEntity? entity)
+    internal static bool IsNovaDiscussion(LeafEntity? entity)
         => entity is { TypeSlug: "discussion" }
             && Str(entity.Data, "app") == "nova";
 

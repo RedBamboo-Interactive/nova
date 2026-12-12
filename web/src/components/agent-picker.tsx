@@ -1,3 +1,4 @@
+import { useState } from "react"
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -29,7 +30,7 @@ export function AgentPicker({ agents, selectedId, onSelect, showAll = false, col
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        className={`flex items-center gap-1.5 px-2 py-1 rounded-md text-xs font-medium text-text-muted hover:text-text hover:bg-overlay-5 transition-colors cursor-pointer${collapsible ? " @min-[0px]/dock-header:whitespace-nowrap @min-[0px]/dock-header:shrink-0 @max-[201px]/dock-header:px-1.5" : ""}`}
+        className={`flex items-center gap-1.5 px-2 py-1 rounded-md text-xs font-medium text-text-muted hover:text-text hover:bg-overlay-5 transition-colors cursor-pointer${collapsible ? " @min-[0px]/dock-header:whitespace-nowrap @min-[0px]/dock-header:shrink-0 @max-[229px]/dock-header:px-1.5" : ""}`}
         aria-label={collapsible ? `Agent filter: ${label}` : undefined}
         title={collapsible ? label : undefined}
       >
@@ -37,12 +38,12 @@ export function AgentPicker({ agents, selectedId, onSelect, showAll = false, col
           <>
             <AgentAvatar agent={selected} size={16} />
             {/* An agent name never takes more room than "All agents". */}
-            <span className={collapsible ? "@min-[0px]/dock-header:max-w-[58px] @min-[0px]/dock-header:truncate @max-[294px]/dock-header:hidden" : undefined}>{selected.name}</span>
+            <span className={collapsible ? "@min-[0px]/dock-header:max-w-[58px] @min-[0px]/dock-header:truncate @max-[322px]/dock-header:hidden" : undefined}>{selected.name}</span>
           </>
         ) : (
           <>
             <i className="ph-bold ph-users text-[10px]" />
-            <span className={collapsible ? "@max-[294px]/dock-header:hidden" : undefined}>All agents</span>
+            <span className={collapsible ? "@max-[322px]/dock-header:hidden" : undefined}>All agents</span>
           </>
         )}
         <i className="ph-bold ph-caret-down text-[8px] opacity-50" />
@@ -76,26 +77,23 @@ interface AgentAvatarProps {
   agent: AgentInfo
   size?: number
   className?: string
+  decorative?: boolean
 }
 
-export function AgentAvatar({ agent, size = 20, className = "" }: AgentAvatarProps) {
+export function AgentAvatar({ agent, size = 20, className = "", decorative = false }: AgentAvatarProps) {
+  const [failedUrl, setFailedUrl] = useState<string | null>(null)
+  if (!agent.avatarUrl || agent.avatarUrl === failedUrl) {
+    return (
+      <span aria-hidden={decorative || undefined}
+        className={`inline-flex shrink-0 items-center justify-center rounded-full bg-overlay-10 text-text-muted ${className}`}
+        style={{ width: size, height: size, fontSize: Math.round(size * 0.45) }}>
+        {agent.name[0] ?? "?"}
+      </span>
+    )
+  }
   return (
-    <img
-      src={agent.avatarUrl}
-      alt={agent.name}
+    <img src={agent.avatarUrl} alt={decorative ? "" : agent.name}
       className={`rounded-full object-cover shrink-0 ${className}`}
-      style={{ width: size, height: size }}
-      onError={(e) => {
-        const el = e.currentTarget
-        el.style.display = "none"
-        const fallback = el.ownerDocument.createElement("span")
-        fallback.className = `inline-flex items-center justify-center rounded-full bg-overlay-10 text-text-muted shrink-0 ${className}`
-        fallback.style.width = `${size}px`
-        fallback.style.height = `${size}px`
-        fallback.style.fontSize = `${Math.round(size * 0.45)}px`
-        fallback.textContent = agent.name[0] ?? "?"
-        el.parentElement?.insertBefore(fallback, el)
-      }}
-    />
+      style={{ width: size, height: size }} onError={() => setFailedUrl(agent.avatarUrl)} />
   )
 }

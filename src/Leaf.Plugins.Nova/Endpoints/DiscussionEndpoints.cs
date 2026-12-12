@@ -1002,9 +1002,11 @@ public static partial class DiscussionEndpoints
             HttpContext ctx,
             DiscussionStore store,
             ISearch search,
+            IDatabaseSearch databaseSearch,
             ISearchAccessScopeProvider searchAccess) =>
         {
             var q = ctx.Request.Query["q"].FirstOrDefault();
+            var scope = ctx.Request.Query["scope"].FirstOrDefault();
             var requestedStatus = ctx.Request.Query["status"].FirstOrDefault();
             var agentFilter = ctx.Request.Query["agent"].FirstOrDefault();
             var includeLive = ctx.Request.Query.TryGetValue("includeLive", out var includeLiveValue)
@@ -1019,6 +1021,10 @@ public static partial class DiscussionEndpoints
             var limit = 20;
             if (ctx.Request.Query.TryGetValue("limit", out var lv) && int.TryParse(lv, out var parsed))
                 limit = Math.Clamp(parsed, 1, 100);
+
+            if (scope is not null)
+                return await FilteredDiscussionSearch.SearchAsync(ctx, store, databaseSearch, searchAccess,
+                    q.Trim(), scope, requestedStatus, agentFilter, includeLive, includeHeartbeats, limit);
 
             // Thin adapter over the kernel conversation search. Two streams cover a
             // discussion's content: nova-messages (events, proactive posts, image
@@ -1103,7 +1109,7 @@ public static partial class DiscussionEndpoints
 
             return Results.Ok(new { query = q, results });
         })
-            .WithSummary("Searches discussion content for the q query parameter (required). Optional: status, agent, includeLive, includeHeartbeats, limit (1 to 100, default 20).");
+            .WithSummary("Searches readable discussions for q (required). Set scope to all, titles or messages to use filtered search. With scope, status is open or archived, and agent matches the assigned Agent. Without scope, preserves message search and archive compatibility. Optional: includeLive, includeHeartbeats, limit (1 to 100, default 20).");
 
         group.MapGet("/discussions/export", async (HttpContext ctx, DiscussionStore store, ConversationExporter exporter) =>
         {

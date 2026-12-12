@@ -1,4 +1,4 @@
-import { useState, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, type ButtonHTMLAttributes, type MouseEvent as ReactMouseEvent, type Ref } from "react"
+import { useState, useCallback, useContext, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, type ButtonHTMLAttributes, type MouseEvent as ReactMouseEvent, type Ref } from "react"
 import { useParams, useNavigate, useLocation } from "react-router-dom"
 import { JournalView } from "../components/journal/journal-view"
 import { JOURNAL_ROUTE, isJournalPath, journalPath } from "../lib/journal"
@@ -10,6 +10,7 @@ import { LiveReportBlock, LiveReportHostProvider, type LiveReportHost } from "..
 import { LIVE_REPORT_LANGUAGE } from "../lib/live-report"
 import { captureVisibleAppContext, useBreadcrumbLabel, formatContextMessage, getEntityHref, PluginExtensionSlot, runUiSurfaceAction, useCommand, useUiSurface, VisibleAppContextCaptureError, type UiSurfaceActionResult, type VisibleAppContext } from "@redbamboo/utility"
 import { DiscussionSidebar, type DiscussionRowAction } from "../components/discussion/discussion-sidebar"
+import { DiscussionSearchOpenContext, SearchOverlay } from "../components/discussion/search-overlay"
 import { DiscussionStateDetails } from "../components/discussion/discussion-summary"
 import { currentDiscussionSummary } from "../lib/discussion-summaries"
 import { composerPlaceholder } from "../lib/discussion-runtime"
@@ -269,6 +270,9 @@ export function ChatView({
   const disc = useDisc()
   const environment = useUiEnvironment()
   const floating = presentation === "floating"
+  const openAppSearch = useContext(DiscussionSearchOpenContext)
+  const [floatingSearchOpen, setFloatingSearchOpen] = useState(false)
+  const openSearch = openAppSearch ?? (() => setFloatingSearchOpen(true))
   const mobileClient = isMobileClient(environment.window.navigator)
   const [pendingDiscussionId, setPendingDiscussionId] = useState<string | null>(null)
   const discussionPaneRef = useRef<HTMLDivElement>(null)
@@ -419,6 +423,11 @@ export function ChatView({
       ? `/api/apps/nova/discussions/${encodeURIComponent(activeDiscussionId)}/messages/${ref.recordId}/output`
       : "#",
   [activeDiscussionId])
+
+  // Search can reselect the already open discussion while its sidebar is visible on a phone.
+  useLayoutEffect(() => {
+    if (!floating && opensChat(location.state)) setMobileTab(1)
+  }, [floating, location.key, location.state])
 
   // On a phone the Journal lives on the chat side of the layout.
   useLayoutEffect(() => {
@@ -987,6 +996,12 @@ export function ChatView({
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || environment.document.querySelector('[data-slot="dialog-content"]')) return
+      if (!event.isComposing && event.ctrlKey && event.shiftKey && !event.altKey && !event.metaKey && event.key.toLowerCase() === "f") {
+        event.preventDefault()
+        event.stopPropagation()
+        setFloatingSearchOpen(true)
+        return
+      }
       const action = getFloatingNovaNavigationAction(event)
       if (!action) return
       event.preventDefault()
@@ -1621,13 +1636,8 @@ export function ChatView({
     </>
   )
 
-  // Where the dock exists (docked, or inline from 768px) nothing in this row ever wraps:
-  // the header adapts to the width it really has (the dock-header container: the dock's
-  // slot after the grip, or this header itself inline). Thresholds are the measured one-line widths, rounded up: with the agent
-  // label 293.1px, so the label shows from 294px; with "New" labelled 230.3px (231px);
-  // with both as icons 200.7px (201px), below which the actions tighten to 188.7px.
-  // Docked at the list minimum (240px) the header has 196px, so the title only
-  // truncates below the list minimum.
+  // Prioritize the header actions at narrow dock widths. The agent and New labels
+  // collapse before the remaining space truncates the Discussions title.
   const sidebarTitle = (
     <span className="text-[14px] font-medium text-contrast flex-1 @min-[0px]/dock-header:min-w-0 @min-[0px]/dock-header:truncate">
       {archiveMode ? "Archives" : "Discussions"}
@@ -1662,21 +1672,26 @@ export function ChatView({
           collapsible
         />
       )}
+      <button type="button" onClick={openSearch} aria-label="Search discussions"
+        aria-keyshortcuts="Control+Shift+F" title="Search discussions (Ctrl+Shift+F)"
+        className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-text-muted transition-colors hover:bg-overlay-10 hover:text-contrast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-a50 @max-[229px]/dock-header:w-6">
+        <i aria-hidden="true" className="ph-bold ph-magnifying-glass text-base" />
+      </button>
       {!archiveMode && (
         <button
           type="button"
           onClick={openNewDiscussion}
-          className="flex items-center gap-1 text-text-muted text-[12px] hover:text-contrast transition-colors px-2 py-1 rounded hover:bg-overlay-10 @min-[0px]/dock-header:shrink-0 @min-[0px]/dock-header:whitespace-nowrap @max-[201px]/dock-header:px-1.5"
+          className="flex items-center gap-1 text-text-muted text-[12px] hover:text-contrast transition-colors px-2 py-1 rounded hover:bg-overlay-10 @min-[0px]/dock-header:shrink-0 @min-[0px]/dock-header:whitespace-nowrap @max-[229px]/dock-header:px-1.5"
           title={`New discussion (${floating ? "Alt+N" : "Ctrl+N"})`}
           aria-label="New discussion"
         >
           <i className="ph-bold ph-plus text-xs" />
-          <span className="@max-[231px]/dock-header:hidden">New</span>
+          <span className="@max-[259px]/dock-header:hidden">New</span>
         </button>
       )}
       <DropdownMenu>
         <DropdownMenuTrigger
-          className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-text-muted transition-colors hover:bg-overlay-10 hover:text-contrast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-a50 @max-[201px]/dock-header:w-6"
+          className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-text-muted transition-colors hover:bg-overlay-10 hover:text-contrast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-a50 @max-[229px]/dock-header:w-6"
           aria-label="More discussion options"
           title="More"
         >
@@ -2317,6 +2332,12 @@ export function ChatView({
       data-streaming={floating ? (isStreaming || undefined) : undefined}
       data-ui-shortcuts={floating ? FLOATING_NOVA_SHORTCUT_LIST : undefined}
     >
+      {floating && floatingSearchOpen && (
+        <SearchOverlay agents={agents} onClose={() => setFloatingSearchOpen(false)} onNavigate={id => {
+          setFloatingSearchOpen(false)
+          handleSelectDiscussion(id)
+        }} />
+      )}
       {!floating && activeDiscussion && (
         <DiscussionShortcuts
           discussionId={activeDiscussion.id}
