@@ -40,6 +40,35 @@ public sealed class VoiceSessionServiceTests
     }
 
     [Fact]
+    public void Luna_sees_each_new_Sol_step_once_with_only_its_declared_purpose()
+    {
+        const string turn = "voice:vs_1:deleg_1:user";
+        var seen = new HashSet<long>();
+        var read = Step(1, turn, "Read", """{"file_path":"T:/secret/notes.md"}""");
+        var search = Step(2, turn, "Bash", """{"command":"rg -n token","description":"Search the calendar export\nfor Friday"}""");
+        var other = Step(3, "voice:vs_1:deleg_2:user", "Bash", """{"description":"Another turn"}""");
+        var link = Step(4, turn, "WebFetch", """{"url":"https://example.org","prompt":"see https://example.org"}""");
+
+        var first = LocalVoiceDelegation.SelectActivity([read, search, other], turn, seen);
+        Assert.Equal("Sol is using Read; then Sol is using Bash: Search the calendar export for Friday", first);
+        Assert.DoesNotContain("secret", first);
+        Assert.DoesNotContain("rg -n", first);
+        Assert.Null(LocalVoiceDelegation.SelectActivity([read, search, other], turn, seen));
+        Assert.Equal("Sol is using WebFetch", LocalVoiceDelegation.SelectActivity([read, search, link], turn, seen));
+
+        static SessionMessage Step(long id, string turnId, string tool, string input)
+            => new() { Id = id, Sequence = id, Role = "assistant", EventType = "tool_use", TurnId = turnId,
+                MessageUid = "m1", ToolName = tool, ToolInput = input };
+    }
+
+    [Theory]
+    [InlineData("barge_in", "Friday looks clear except… [cut off here by the person: the rest was not heard]")]
+    [InlineData("completed", "Friday looks clear except…")]
+    [InlineData(null, "Friday looks clear except…")]
+    public void Sol_knows_exactly_where_Luna_was_cut_off(string? reason, string expected)
+        => Assert.Equal(expected, VoiceSessionService.AnnotateSpoken("Friday looks clear except…", reason));
+
+    [Fact]
     public void Dune_progress_requires_a_result_from_the_exact_running_turn()
     {
         const string turn = "voice:vs_455c0f8223994c74bff680a6543fe229:deleg_2_23c9c27cf7bc45fb:user";

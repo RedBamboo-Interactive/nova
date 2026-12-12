@@ -33,6 +33,8 @@ public sealed class VoiceBackendForwarder(ILogger<VoiceBackendForwarder>? logger
 {
     public const string Speak = "speak";
     public const string Context = "context";
+    /// <summary>What Sol is doing now. Never spoken and never a verified fact.</summary>
+    public const string Activity = "activity";
     internal const int SpokenMaxChars = 1_200;
     internal const int ContextMaxChars = 1_500;
 

@@ -397,8 +397,17 @@ public sealed partial class VoiceSessionService(
             var spokenCue = binding.UsesExactTurnResults && delegationId is not null
                 && reason is "acknowledgment" or "progress";
             if (role == "assistant" && !spokenCue && (delegationId is not null || String(data, "updateId") is not null))
-                return true; // Spoken rendering of an already-canonical backend answer or update.
-            var persisted = await PersistCasualTurnAsync(binding, role, content, messageUid, eventId, ct, follow: !spokenCue);
+            {
+                // Spoken rendering of an already-canonical backend answer or update: no new discussion message,
+                // but Sol sees what Luna actually said, in her own words, and where she was cut off.
+                if (binding.UsesExactTurnResults)
+                    await RecordCausalTurnAsync(binding, role,
+                        AnnotateSpoken($"[Luna said aloud, rendering a backend answer] {content}", reason),
+                        messageUid, CancellationToken.None);
+                return true;
+            }
+            var persisted = await PersistCasualTurnAsync(binding, role, content, messageUid, eventId, ct, follow: !spokenCue,
+                causalContent: role == "assistant" ? AnnotateSpoken(content, reason) : null);
             if (persisted && binding.UsesExactTurnResults && role == "user" && reason == "stop")
                 await StopFollowingAsync(binding);
             return persisted;
@@ -499,8 +508,12 @@ public sealed partial class VoiceSessionService(
     internal static string DelegationUserMessageKey(string voiceSessionId, string delegationId)
         => $"message:voice-delegation:{voiceSessionId}:{delegationId}";
 
+    /// <summary>Marks a line the listener heard only up to its end: the rest of it was cut off and never heard.</summary>
+    internal static string AnnotateSpoken(string content, string? reason)
+        => reason == "barge_in" ? content.TrimEnd() + " [cut off here by the person: the rest was not heard]" : content;
+
     private async Task<bool> PersistCasualTurnAsync(Binding binding, string role,
-        string content, string messageUid, string eventId, CancellationToken ct, bool follow)
+        string content, string messageUid, string eventId, CancellationToken ct, bool follow, string? causalContent = null)
     {
         logger.LogDebug(
             "Voice session {VoiceSessionId} produced a non-delegated {Role} turn; persisting canonical history",
@@ -546,7 +559,7 @@ public sealed partial class VoiceSessionService(
                 ["voice_session_id"] = binding.VoiceSessionId },
             idempotencyKey, discussion.OwnerId, ct);
         if (assistantCreated || !binding.UsesExactTurnResults)
-            await RecordCausalTurnAsync(binding, role, content, messageUid, CancellationToken.None);
+            await RecordCausalTurnAsync(binding, role, causalContent ?? content, messageUid, CancellationToken.None);
         if (assistantCreated)
             await events.PublishAsync(discussion.Confidential ? "discussion.changed" : "discussion.nova-message",
                 discussion.Confidential
@@ -677,7 +690,10 @@ public sealed partial class VoiceSessionService(
                         utterance.MessageUid, receiptProvenance!, running.Settled.Task, TimeSpan.FromMinutes(10), ct,
                         (note, token) => SendDelegationUpdateAsync(binding, discussion, delegationId, "progress",
                             note, $"progress:{binding.VoiceSessionId}:{delegationId}", token),
-                        turn => activity?.ObserveTurn(turn))
+                        turn => activity?.ObserveTurn(turn),
+                        (steps, token) => SendBackendUpdateAsync(new VoiceBackendUpdate(binding.VoiceSessionId,
+                            binding.DiscussionId, $"activity:{delegationId}:{Guid.NewGuid():N}",
+                            VoiceBackendForwarder.Activity, steps), token))
                     : new LocalVoiceDelegation.Result(null, [], Failed: true);
                 if (exact is not null)
                 {
@@ -873,10 +889,12 @@ public sealed partial class VoiceSessionService(
     internal static string BuildVoiceFollowContent(IReadOnlyList<VoiceCausalTurn> turns) => $"""
         You are Sol, the canonical reasoning and durable-memory side of this Leaf Voice conversation.
         The ordered transcript below has already occurred and is already visible. Read it in the context of this whole discussion.
-        Luna owns immediate conversational speech. Her lines establish what she said, not that her factual claims were verified.
+        Luna owns immediate conversational speech and speaks as Nova. Her lines are her actual spoken words: they establish
+        what she said, not that her factual claims were verified. A line marked as cut off was heard only up to that mark.
         Do not replay this conversation, repeat greetings, or act on a request just because it is quoted here.
-        If a relevant verified fact or correction would materially help this live conversation now, send one concise,
-        grounded assistant message with its relevant scope and uncertainty. Use memory and evidence when appropriate.
+        If something Luna said is consequential and wrong, or a relevant verified fact would materially help this live
+        conversation now, send one concise, grounded assistant message with its relevant scope and uncertainty. Luna
+        decides whether and how to say it. Use memory and evidence when appropriate.
         Preserve durable decisions in the ordinary memory workflow when appropriate. Do not repeat an answer already given.
         Ordinary small talk requires no reply. If you have no substantive contribution, respond exactly {NovaNoReply.Marker}.
 
@@ -951,6 +969,11 @@ public sealed partial class VoiceSessionService(
     private static string AddVoiceProgressInstructions(string content) => $"""
         You are Sol, the canonical reasoning and durable-memory side of this Leaf Voice conversation.
         Answer the current request in the context of the whole discussion and the ordered immediate voice turns.
+        Luna speaks as Nova in the live call and chooses whether and how to say your findings, in her own words.
+        Keep the written answer complete: it stays in the discussion. Luna also sees your work steps as you go.
+        The voice turns show the person's words and Luna's actual spoken words, including where she was cut off.
+        When the person said several things since Luna last spoke, the user lines just before the current utterance
+        belong to the same request. If Luna said something consequential that your evidence contradicts, say so plainly.
         A recall or activity recap needs verified memory or other relevant evidence across the requested period.
         Prior Luna speech can resolve a reference but cannot establish what happened. Luna handles immediate speech and may acknowledge while you work.
         During multi-step work, when a tool returns a useful concrete finding and further checks are needed,

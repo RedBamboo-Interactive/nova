@@ -15,8 +15,10 @@ internal sealed class LocalVoiceDelegation(RedComputeClient compute)
     // verify the same durable queue receipt. Compute owns final transcript selection.
     internal async Task<Result?> WaitAsync(string sessionId, string itemId, string promptUid,
         ComputeProvenance provenance, Task settled, TimeSpan timeout, CancellationToken ct,
-        Func<string, CancellationToken, Task>? onProgress = null, Action<string>? onTurnObserved = null)
+        Func<string, CancellationToken, Task>? onProgress = null, Action<string>? onTurnObserved = null,
+        Func<string, CancellationToken, Task>? onActivity = null)
     {
+        var seenSteps = new HashSet<long>();
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
         deadline.CancelAfter(timeout);
         var token = deadline.Token;
@@ -31,11 +33,18 @@ internal sealed class LocalVoiceDelegation(RedComputeClient compute)
                 if ((result?.TurnId ?? pendingTurn) is { Length: > 0 } observedTurn)
                     onTurnObserved?.Invoke(observedTurn);
                 if (result is not null) return result;
-                if (onProgress is not null && !settled.IsCompleted && began.Elapsed >= ProgressDelay
-                    && pendingTurn == promptUid)
+                bool wantsProgress = onProgress is not null && began.Elapsed >= ProgressDelay;
+                if ((wantsProgress || onActivity is not null) && !settled.IsCompleted && pendingTurn == promptUid)
                 {
                     var snapshot = await compute.GetSessionAsync(sessionId, token, tail: 64, provenance: provenance);
-                    var progress = SelectProgress(snapshot?.Messages ?? [], pendingTurn);
+                    // Luna follows Sol's work as it unfolds: new steps of this exact turn, reported as activity.
+                    if (onActivity is not null && SelectActivity(snapshot?.Messages ?? [], pendingTurn, seenSteps) is { } steps)
+                    {
+                        try { await onActivity(steps, token); }
+                        catch (Exception ex) when (!token.IsCancellationRequested
+                            && ex is HttpRequestException or OperationCanceledException) { }
+                    }
+                    var progress = wantsProgress ? SelectProgress(snapshot?.Messages ?? [], pendingTurn) : null;
                     if (progress is not null && !settled.IsCompleted)
                     {
                         try { await onProgress(progress, token); }
@@ -98,6 +107,53 @@ internal sealed class LocalVoiceDelegation(RedComputeClient compute)
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return default; }
         catch (Exception ex) when (ex is JsonException or HttpRequestException) { return default; }
+    }
+
+    private const int ActivityMaxChars = 240;
+    private const int ActivitySummaryChars = 90;
+
+    /// <summary>
+    /// A compact, content-light line about Sol's newest tool steps in one exact turn: the tool and its declared
+    /// purpose, never its raw input or output. Null when nothing new happened.
+    /// </summary>
+    internal static string? SelectActivity(IEnumerable<SessionMessage> transcript, string turnId, ISet<long> seen)
+    {
+        var steps = transcript.Where(message => message.TurnId == turnId && message.Role == "assistant"
+                && message.ParentToolUseId is null && message.EventType == "tool_use" && seen.Add(message.Id))
+            .OrderBy(message => message.Sequence ?? message.Id)
+            .Select(DescribeStep)
+            .OfType<string>()
+            .ToArray();
+        if (steps.Length == 0) return null;
+        var line = string.Join("; then ", steps.TakeLast(3));
+        return line.Length <= ActivityMaxChars ? line : line[..ActivityMaxChars];
+    }
+
+    private static string? DescribeStep(SessionMessage step)
+    {
+        var tool = step.ToolName?.Trim();
+        if (string.IsNullOrEmpty(tool) || tool.Any(char.IsControl)) return null;
+        var purpose = DeclaredPurpose(step.ToolInput);
+        return purpose is null ? $"Sol is using {tool}" : $"Sol is using {tool}: {purpose}";
+    }
+
+    // Only a field a tool uses to state its own purpose. Commands, paths and payloads stay in the transcript.
+    private static string? DeclaredPurpose(string? input)
+    {
+        if (string.IsNullOrWhiteSpace(input) || input[0] != '{') return null;
+        try
+        {
+            using var json = JsonDocument.Parse(input);
+            foreach (var name in (string[])["description", "query", "pattern", "prompt"])
+                if (Text(json.RootElement, name)?.Trim() is { Length: > 0 } text)
+                {
+                    text = string.Join(' ', text.Split((char[])['\r', '\n', '\t'], StringSplitOptions.RemoveEmptyEntries));
+                    if (text.Contains("://", StringComparison.Ordinal) || text.IndexOfAny(['<', '>', '`']) >= 0) return null;
+                    return text.Length <= ActivitySummaryChars ? text : text[..ActivitySummaryChars].TrimEnd() + "…";
+                }
+        }
+        catch (JsonException) { }
+        return null;
     }
 
     internal static string? SelectProgress(IEnumerable<SessionMessage> transcript, string turnId)
