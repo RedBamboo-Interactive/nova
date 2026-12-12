@@ -35,8 +35,14 @@ export function applyVoiceEvent(captions: VoiceCaptionState, event: Record<strin
   return captions
 }
 
+export interface VoiceSpeaker {
+  key: string
+  name: string
+  avatarUrl?: string
+}
+
 export type VoiceTranscriptRow =
-  | { id: string; timestamp: string; role: "user" | "assistant"; text: string; final: boolean; provisional?: boolean; spoken?: string }
+  | { id: string; timestamp: string; role: "user" | "assistant"; text: string; final: boolean; provisional?: boolean; spoken?: string; speaker?: VoiceSpeaker }
   | { id: string; timestamp: string; role: "interruption" }
   | {
       id: string; timestamp: string; role: "activity"; delegationId: string; transport: number
@@ -80,6 +86,20 @@ function field(event: Record<string, unknown>, key: string) {
   return typeof value === "string" && value ? value : undefined
 }
 
+// Only the transport supplies speaker metadata. Display names are never identity keys.
+function readSpeaker(event: Record<string, unknown>): VoiceSpeaker | undefined {
+  const value = event.voice_speaker
+  if (!value || typeof value !== "object") return
+  const { key, name, avatarUrl } = value as Partial<VoiceSpeaker>
+  if (typeof key !== "string" || !/^[A-Za-z0-9_-]{1,96}$/.test(key) ||
+      typeof name !== "string" || !name.trim()) return
+  const avatar = typeof avatarUrl === "string" && (
+    /^https:\/\/cdn\.discordapp\.com\/(?:avatars|guilds|embed\/avatars)\//.test(avatarUrl)
+    || /^\/api\/assets\/[\w.-]+$/.test(avatarUrl)
+  ) ? avatarUrl : undefined
+  return { key, name: name.trim().slice(0, 100), avatarUrl: avatar }
+}
+
 export function recordVoiceEvent(
   state: VoiceTranscriptState,
   event: Record<string, unknown>,
@@ -102,7 +122,10 @@ export function recordVoiceEvent(
   const captionId = field(event, "caption_id")
   const rawDelegationId = field(event, "delegation_id")
   const utteranceId = field(event, "utterance_id")
-  const userKey = utteranceId && `voice:${transport}:user:${utteranceId}`
+  const speaker = readSpeaker(event)
+  if (event.voice_speaker != null && !speaker) return state
+  const speakerScope = speaker ? speaker.key + ":" : ""
+  const userKey = utteranceId && `voice:${transport}:user:${speakerScope}${utteranceId}`
 
   if (delegationCreated) {
     const delegation = event.delegation
@@ -132,7 +155,8 @@ export function recordVoiceEvent(
     const text = field(event, "delta")
     if (!text) return state
     const row = { id: userKey, timestamp: existing?.timestamp ?? timestamp, role: "user" as const,
-      text, final: false, provisional: true }
+      text, final: false, provisional: true,
+      ...(speaker ? { speaker: existing?.role === "user" ? existing.speaker ?? speaker : speaker } : {}) }
     return {
       ...state,
       rows: existing ? state.rows.map(current => current.id === userKey ? row : current) : [...state.rows, row],
@@ -174,7 +198,7 @@ export function recordVoiceEvent(
   const delta = field(event, "delta")
   if (!delta) return state
   const role = isUser ? "user" : "assistant"
-  const id = isUser && userKey ? userKey : `voice:${transport}:${role}:${captionId}`
+  const id = isUser && userKey ? userKey : `voice:${transport}:${role}:${isUser ? speakerScope : ""}${captionId}`
   if (state.ended.has(id) || (isOutput && rawDelegationId && state.ended.has(`delegation:${rawDelegationId}`))) return state
   const existing = state.rows.find(row => row.id === id)
   if (existing && existing.role !== "user" && existing.role !== "assistant") return state
@@ -184,6 +208,7 @@ export function recordVoiceEvent(
   const text = committed + delta
   const row = {
     id, role, timestamp: existing?.timestamp ?? timestamp, text, final,
+    ...(speaker ? { speaker: existing?.speaker ?? speaker } : {}),
     ...(isOutputPreview ? { spoken: committed } : existing?.spoken !== undefined ? { spoken: text } : {}),
   } as const
   // Sol can start before Luna's acknowledgment reaches playback. Once its
@@ -200,7 +225,7 @@ export function recordVoiceEvent(
     rows,
     legacy: false,
     captions: { speaker: role, user: isUser ? row.text : "", assistant: isUser ? "" : row.text },
-    announcement: final ? row.text : state.announcement,
+    announcement: final ? (row.speaker ? row.speaker.name + ", " + row.text : row.text) : state.announcement,
     seen,
     ended: final ? new Set([...state.ended, id]) : state.ended,
   }

@@ -6,6 +6,7 @@ import {
 } from "../lib/voice-visuals"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { api, ApiError } from "../lib/api"
+import { discordVoice, runRoomCall, type VoiceDestination } from "../lib/discord-voice"
 import { getSettings } from "../lib/settings-store"
 import { acquireVoiceInput, applyVoiceOutputDevice } from "../lib/voice-audio-devices"
 import { shouldCloseVoiceWhenHidden } from "../lib/voice-session-lifecycle"
@@ -17,6 +18,7 @@ import { isRemoteVoiceOrigin, voiceRelayConfig, waitForIceGathering, type VoiceR
 export type VoiceSessionPhase = "idle" | "ready" | "starting" | "connected" | "degraded" | "paused" | "ended" | "closing" | "closed" | "error"
 
 export interface VoiceCallOrigin {
+  agentId?: string
   discussionId: string
   aiSessionId?: string | null
   discussionName: string
@@ -48,6 +50,29 @@ export function useVoiceSession() {
     updatePhase(next)
   }, [])
   const [origin, setOrigin] = useState<VoiceCallOrigin | null>(null)
+  const [rooms, setRooms] = useState<VoiceDestination[]>([])
+  const [destination, updateDestination] = useState<VoiceDestination | null>(null)
+  const destinationRef = useRef<VoiceDestination | null>(null)
+  const roomPath = useRef<string | null>(null)
+  const setDestination = useCallback((next: VoiceDestination | null) => {
+    if (destinationRef.current !== next) {
+      setError(null)
+      setTranscript(openVoiceTranscript())
+    }
+    destinationRef.current = next
+    updateDestination(next)
+  }, [])
+  useEffect(() => {
+    setRooms([])
+    if (!origin?.agentId) return
+    const controller = new AbortController()
+    void api.get<{ items: VoiceDestination[] }>(
+      discordVoice + "/destinations?agentId=" + encodeURIComponent(origin.agentId), controller.signal,
+    ).then(result => {
+      if (!controller.signal.aborted && Array.isArray(result.items)) setRooms(result.items)
+    }).catch(() => undefined) // Discord is an optional extension.
+    return () => controller.abort()
+  }, [origin?.agentId, origin?.discussionId])
   const callVisualMode = useRef<VoiceVisualMode>("portrait")
   const [activeAvatarMode, setActiveAvatarMode] = useState<VoiceVisualMode>("portrait")
   const updateCallVisualMode = useCallback((mode: VoiceVisualMode) => {
@@ -147,6 +172,7 @@ export function useVoiceSession() {
       closeTimerRef.current = null
     }
     startAttemptRef.current++
+    setDestination(null)
     originRef.current = callOrigin
     setOrigin(callOrigin)
     setSessionId(null)
@@ -158,7 +184,7 @@ export function useVoiceSession() {
     setVisualError(null)
     setPhase("ready")
     return true
-  }, [setPhase])
+  }, [setPhase, setDestination])
 
   // The Float request runs in the initiating gesture, before React publishes the new call state.
   const getOpenOrigin = useCallback(() => {
@@ -167,6 +193,7 @@ export function useVoiceSession() {
   }, [])
 
   const disconnect = useCallback((mode: "pause" | "end" | "close") => {
+    if (mode === "pause" && destinationRef.current) return
     const current = phaseRef.current
     if (current === "idle" || current === "closed" || current === "closing") return
     if (mode === "pause" && (current === "paused" || current === "ended")) return
@@ -175,6 +202,7 @@ export function useVoiceSession() {
     const transport = ++startAttemptRef.current
     startingRef.current = null
     gatheringRef.current?.abort()
+    roomPath.current = null
     releaseMedia()
     const currentDiscussion = originRef.current?.discussionId
     const currentSession = sessionRef.current
@@ -221,6 +249,39 @@ export function useVoiceSession() {
     startingRef.current = attempt
     const gathering = new AbortController()
     gatheringRef.current = gathering
+    const room = destinationRef.current
+    if (room) {
+      // Discord owns both audio directions. Never enter browser relay or device setup on this path.
+      setError(null)
+      setTranscript(openVoiceTranscript(attempt))
+      setActiveSelection(selection ?? null)
+      updateCallVisualMode("portrait")
+      try {
+        const agent = originRef.current?.agentId
+        if (!agent) throw new Error("The discussion Agent is unavailable.")
+        await runRoomCall(api, agent, room, selection, gathering.signal, path => {
+          roomPath.current = path
+          setStartedAt(Date.now())
+          setPhase("connected")
+        }, event => {
+          setTranscript(previous => recordVoiceEvent(previous, event, attempt, new Date().toISOString()))
+        })
+        if (attempt === startAttemptRef.current) disconnect("end")
+      } catch (caught) {
+        if (attempt !== startAttemptRef.current) return
+        setError(caught instanceof Error ? caught.message : "Could not join Discord.")
+        setPhase("error")
+        setStartedAt(null)
+        mutedRef.current = false
+        setMuted(false)
+        setActiveSelection(null)
+      } finally {
+        if (attempt === startAttemptRef.current) roomPath.current = null
+        if (gatheringRef.current === gathering) gatheringRef.current = null
+        if (startingRef.current === attempt) startingRef.current = null
+      }
+      return
+    }
     const previousSession = sessionRef.current
     let replacementSession: string | null = null
     const discussionPath = `/api/apps/nova/discussions/${encodeURIComponent(discussionId)}`
@@ -576,7 +637,7 @@ export function useVoiceSession() {
       if (gatheringRef.current === gathering) gatheringRef.current = null
       if (startingRef.current === attempt) startingRef.current = null
     }
-  }, [finishCloseAfterTransition, releaseMedia, setPhase, updateCallVisualMode, visualModes, visualSurface])
+  }, [disconnect, finishCloseAfterTransition, releaseMedia, setPhase, updateCallVisualMode, visualModes, visualSurface])
 
   const activityTransport = transcript.transport
   const activityDiscussion = origin?.discussionId
@@ -649,6 +710,17 @@ export function useVoiceSession() {
   const toggleMute = useCallback(() => {
     if (phaseRef.current !== "connected" && phaseRef.current !== "degraded") return
     const next = !mutedRef.current
+    const path = roomPath.current
+    if (path) {
+      void api.post(path + "/listening?paused=" + next).then(() => {
+        if (roomPath.current !== path) return
+        mutedRef.current = next
+        setMuted(next)
+      }).catch(() => {
+        if (roomPath.current === path) setError("Could not change Discord listening.")
+      })
+      return
+    }
     mutedRef.current = next
     streamRef.current?.getAudioTracks().forEach(track => { track.enabled = !next })
     setMuted(next)
@@ -676,7 +748,7 @@ export function useVoiceSession() {
     if (currentDiscussion && currentSession) void closeVoiceSession(currentDiscussion, currentSession)
   }, [releaseMedia])
 
-  return { origin, phase, sessionId, muted, startedAt, delegating, error, transcript,
+  return { origin, phase, sessionId, muted, startedAt, delegating, error, transcript, rooms, destination, setDestination,
     captions: transcript.captions, activeSelection, open, getOpenOrigin, start, end, stop, resume, toggleMute, applyVoice,
     activeAvatarMode, visualSurface, visualModes, visualError }
 }

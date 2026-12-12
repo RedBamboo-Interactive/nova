@@ -1202,9 +1202,10 @@ export function ChatView({
       aiSessionId: activeDiscussion.sessionId,
       discussionName: activeDisplayTitle || (activeDiscussion.type === "heartbeat" ? "Heartbeat" : "Untitled discussion"),
       agentName: activeAgent?.name ?? "Nova",
+      agentId: activeAgent?.id ?? activeDiscussion.agentId ?? undefined,
       avatarUrl: avatarSrc,
     })
-  }, [activeAgent?.name, activeDiscussion, activeDisplayTitle, avatarSrc, voiceAvailable, voiceSurface])
+  }, [activeAgent?.name, activeAgent?.id, activeDiscussion, activeDisplayTitle, avatarSrc, voiceAvailable, voiceSurface])
   const openSessionInfo = useCallback((tab: "overview" | "workspace" = "overview") => {
     void refreshDelegationActivity(true)
     setSessionInfoTab(tab)

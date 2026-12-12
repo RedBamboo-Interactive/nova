@@ -203,7 +203,9 @@ public sealed class ExternalAgentConversationProvider(
 
     internal static string DeveloperInstructions(ExternalConversationOpenRequest request, string agentName)
         => string.Equals(request.Scope.Transport, "discord", StringComparison.OrdinalIgnoreCase)
-            ? DiscordDeveloperInstructions(agentName)
+            ? DiscordDeveloperInstructions(agentName) + (request.Scope.Kind == "voice-channel"
+                ? "\nThis is a live Discord voice channel. Everyone in the room can hear your reply. Answer the person speaking in one or two short, natural sentences. Your final text is spoken aloud. Keep it under 1,000 characters. Avoid Markdown and links. Do not send a second reply to the text channel."
+                : "")
             : string.Equals(request.Scope.Transport, "leaf-commons", StringComparison.OrdinalIgnoreCase)
                 ? PublicCommonsDeveloperInstructions(agentName)
             : string.Equals(request.Scope.ApplicationId, "storyboard", StringComparison.OrdinalIgnoreCase)
