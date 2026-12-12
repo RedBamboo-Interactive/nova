@@ -46,15 +46,15 @@ test("status, read markers and activity do not cause classifier work", () => {
   assert.equal(groupingInputKey([...rows].reverse()), key)
   assert.notEqual(groupingInputKey(rows.map(d => d.id === "hud" ? { ...d, title: "Renamed" } : d)), key)
 })
-test("grouping refreshes through early messages and at later checkpoints", () => {
+test("grouping refreshes only when a discussion crosses the 1, 3 and 8 message steps", () => {
   const key = (messageCount: number) => groupingInputKey([make("stable", "Stable title", { messageCount })])
   assert.notEqual(key(0), key(1))
-  assert.notEqual(key(4), key(5))
-  assert.notEqual(key(11), key(12))
-  assert.equal(key(12), key(19))
-  assert.notEqual(key(19), key(20))
-  assert.equal(key(20), key(27))
-  assert.notEqual(key(27), key(28))
+  assert.equal(key(1), key(2))
+  assert.notEqual(key(2), key(3))
+  assert.equal(key(3), key(7))
+  assert.notEqual(key(7), key(8))
+  assert.equal(key(8), key(9))
+  assert.equal(key(8), key(500))
   assert.notEqual(key(20), groupingInputKey([make("stable", "Stable title", { messageCount: 20, sessionId: "new-session" })]))
 })
 test("closing a row leaves the other sections visible through the pending archive and undo", () => {
@@ -178,4 +178,97 @@ test("a single failed grouping pass retries quietly after the server backoff", a
   assert.equal(groupingAutoRetryDelayMs(1, 0), 6_000)
   assert.equal(groupingAutoRetryDelayMs(GROUPING_MAX_AUTO_RETRIES, 120), 121_000)
   assert.equal(groupingAutoRetryDelayMs(GROUPING_MAX_AUTO_RETRIES + 1, 120), null)
+})
+
+async function groupingRefreshHarness(t: import("node:test").TestContext) {
+  const { createGroupingRefresh } = await import("./discussion-grouping.ts")
+  t.mock.timers.enable({ apis: ["setTimeout"] })
+  const state = { reads: 0, posts: 0, key: "k0", loading: [] as boolean[], unavailable: [] as boolean[], retryPending: [] as boolean[] }
+  const views = { read: [] as DiscussionGroupingView[], refresh: [] as DiscussionGroupingView[] }
+  const refresh = createGroupingRefresh({
+    read: async () => { state.reads++; return views.read.shift() ?? fail("unexpected read") },
+    refresh: async () => { state.posts++; return views.refresh.shift() ?? fail("unexpected refresh") },
+    inputKey: () => state.key,
+    accept: () => {},
+    setLoading: value => state.loading.push(value),
+    setUnavailable: value => state.unavailable.push(value),
+    setRetryPending: value => state.retryPending.push(value),
+  })
+  t.after(() => refresh.dispose())
+  const flush = async () => { for (let i = 0; i < 5; i++) await new Promise(resolve => setImmediate(resolve)) }
+  const tick = async (ms: number) => { t.mock.timers.tick(ms); await flush() }
+  return { refresh, state, views, flush, tick }
+}
+function fail(message: string): never { throw new Error(message) }
+const groupingView = (over: Partial<DiscussionGroupingView>): DiscussionGroupingView =>
+  ({ ...view, fingerprint: "now", sourceFingerprint: "before", retryAfterSeconds: 0, ...over })
+
+test("a stale view inside the pass floor waits for exactly one re-check without counting a failure", async t => {
+  const { refresh, state, views, flush, tick } = await groupingRefreshHarness(t)
+  views.read.push(groupingView({ nextPassAfterSeconds: 120 }))
+  refresh.start()
+  await flush()
+  assert.equal(state.reads, 1)
+
+  // Changes and a Retry press during the wait start no request and never bypass the floor.
+  for (let i = 1; i <= 3; i++) {
+    state.key = "k" + i
+    refresh.listChanged()
+  }
+  refresh.retry()
+  await tick(120_999)
+  assert.equal(state.reads, 1)
+  assert.equal(state.posts, 0)
+
+  // The re-check finds the floor over; the first pass still waits for the 600 ms debounce.
+  views.read.push(groupingView({}))
+  views.refresh.push(groupingView({ sourceFingerprint: "now" }))
+  await tick(1)
+  assert.equal(state.reads, 2)
+  await tick(599)
+  assert.equal(state.posts, 0)
+  await tick(1)
+  assert.equal(state.posts, 1)
+  assert.equal(state.unavailable.includes(true), false)
+  assert.equal(state.retryPending.at(-1), false)
+  assert.equal(state.loading.at(-1), false)
+  assert.equal(state.loading.filter(Boolean).length, 1)
+})
+
+test("repeated pass-floor waits never exhaust the automatic failure retries or show the banner", async t => {
+  const { GROUPING_MAX_AUTO_RETRIES } = await import("./discussion-grouping.ts")
+  const { refresh, state, views, flush, tick } = await groupingRefreshHarness(t)
+  const rounds = GROUPING_MAX_AUTO_RETRIES + 2
+  // A pass that succeeded while the list moved on, then floors seen by GET.
+  views.read.push(groupingView({}))
+  views.refresh.push(groupingView({ nextPassAfterSeconds: 180, attemptFailed: null }))
+  for (let i = 0; i < rounds; i++) views.read.push(groupingView({ nextPassAfterSeconds: 30 }))
+  views.read.push(groupingView({ sourceFingerprint: "now" }))
+  refresh.start()
+  await flush()
+  await tick(600)
+  assert.equal(state.posts, 1)
+  await tick(181_000)
+  for (let i = 0; i < rounds; i++) await tick(31_000)
+  assert.equal(state.reads, rounds + 2)
+  assert.equal(state.posts, 1)
+  assert.equal(state.unavailable.includes(true), false)
+  assert.equal(views.read.length, 0)
+})
+
+test("a failure waits for the longer of its backoff and the pass floor and still counts", async t => {
+  const { refresh, state, views, flush, tick } = await groupingRefreshHarness(t)
+  views.read.push(groupingView({}))
+  views.refresh.push(groupingView({ retryAfterSeconds: 120, nextPassAfterSeconds: 150, attemptFailed: true }))
+  refresh.start()
+  await flush()
+  await tick(600)
+  assert.equal(state.posts, 1)
+  views.read.push(groupingView({ sourceFingerprint: "now" }))
+  await tick(150_999)
+  assert.equal(state.reads, 1)
+  await tick(1)
+  assert.equal(state.reads, 2)
+  // One failure retries quietly; the banner is for repeated failures.
+  assert.equal(state.unavailable.includes(true), false)
 })

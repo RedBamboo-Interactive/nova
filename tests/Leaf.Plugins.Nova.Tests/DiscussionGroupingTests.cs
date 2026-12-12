@@ -74,6 +74,7 @@ public sealed class DiscussionGroupingTests
         Assert.Equal(1, world.Gateway.Calls);
 
         world.Gateway.Output = Output.Replace("Lands of Lore", "RedLeaf");
+        world.Later();
         var refreshed = await world.Refresh();
         Assert.Equal("RedLeaf", Assert.Single(refreshed.GroupOrder));
         Assert.All(refreshed.Assignments, a => Assert.Equal("RedLeaf", a.Group));
@@ -311,12 +312,13 @@ public sealed class DiscussionGroupingTests
             Assert.DoesNotContain(excluded, world.Gateway.Body);
         Assert.DoesNotContain("My character is the navigator", Assert.Single(world.Records.Rows).Data.ToJsonString());
         await world.Read();
+        world.Later();
         await world.Refresh();
         Assert.Single(world.Messages.Reads);
     }
 
     [Fact]
-    public async Task A_later_final_reply_can_supply_project_context_after_the_fourth_message()
+    public async Task A_later_final_reply_can_supply_project_context_once_the_discussion_is_established()
     {
         var world = new World();
         world.AttachSession("a", "session-a");
@@ -339,12 +341,14 @@ public sealed class DiscussionGroupingTests
                 "<nova-context>INJECTED FINAL CONTEXT</nova-context> This is the shared Code chat UI for Compute jobs." },
         ];
         world.Gateway.Output = SingletonOutput.Replace("Lands of Lore", "Code");
-        world.AddMessage("a", "Let's implement it.");
+        // The eighth message crosses the last context step.
+        for (var i = 0; i < 4; i++) world.AddMessage("a", i == 3 ? "Let's implement it." : $"Detail {i}");
 
         var cached = await world.Read();
         Assert.NotEqual(cached.Fingerprint, cached.SourceFingerprint);
         Assert.Single(world.Gateway.TranscriptReads);
 
+        world.Later();
         var updated = await world.Refresh();
         Assert.Equal("Code", updated.Assignments.Single(row => row.DiscussionId == "a").Group);
         Assert.Equal(new[] { "session-a", "session-a" }, world.Gateway.TranscriptReads);
@@ -409,6 +413,7 @@ public sealed class DiscussionGroupingTests
         Assert.Equal("a", Assert.Single(current.Assignments).DiscussionId);
         Assert.Equal("Lands of Lore", Assert.Single(current.GroupOrder));
         Assert.Null(Assert.Single(current.Groups!).ThumbnailDiscussionId);
+        world.Later();
         await world.Refresh();
         Assert.Equal(1, world.Gateway.Calls);
         Assert.Single(world.Records.Rows);
@@ -432,6 +437,7 @@ public sealed class DiscussionGroupingTests
         Assert.Equal("a", Assert.Single(cached.Assignments).DiscussionId);
 
         world.Gateway.Output = """{"assignments":[{"discussionId":"a","group":"","label":"Inventory","icon":"layout"}],"groups":[]}""";
+        world.Later();
         var refreshed = await world.Refresh();
         Assert.Equal(refreshed.Fingerprint, refreshed.SourceFingerprint);
         Assert.Equal("Lands of Lore", Assert.Single(refreshed.Assignments).Group);
@@ -467,6 +473,7 @@ public sealed class DiscussionGroupingTests
 
         var cached = await world.Read();
         Assert.NotEqual(cached.Fingerprint, cached.SourceFingerprint);
+        world.Later();
         var refreshed = await world.Refresh();
 
         Assert.Equal(2, world.Records.Rows.Count);
@@ -483,6 +490,7 @@ public sealed class DiscussionGroupingTests
         world.Entities.Items.Single(e => e.Slug == DiscussionStore.Slug("b")).Data["title"] = "Lands of Lore palette";
         world.Gateway.Output = Output.Replace("\"discussionId\":\"b\",\"group\":\"Lands of Lore\"", "\"discussionId\":\"b\",\"group\":\"Art\"")
             .Replace("\"groups\":[", "\"groups\":[{\"name\":\"Art\",\"icon\":\"paint-brush\"},");
+        world.Later();
         var refreshed = await world.Refresh();
         var hinted = world.PromptData()["existingAssignments"]!.AsArray().Single(a => a!["discussionId"]!.GetValue<string>() == "b")!;
         Assert.Equal("Lands of Lore", hinted["group"]!.GetValue<string>());
@@ -514,6 +522,7 @@ public sealed class DiscussionGroupingTests
         world.Gateway.Output = """{"assignments":[{"discussionId":"a","group":"","label":"Inventory","icon":"layout"}],"groups":[]}""";
         world.Gateway.BeforeReturn = () => archived.Data["confidential"] = true;
 
+        world.Later();
         var refreshed = await world.Refresh();
         // The model was offered hints derived with that member, so its answer is not stored either.
         Assert.Empty(refreshed.Assignments);
@@ -522,6 +531,7 @@ public sealed class DiscussionGroupingTests
         Assert.Single(world.Records.Rows);
 
         world.Gateway.BeforeReturn = null;
+        world.Later();
         var cold = await world.Refresh();
         Assert.Empty(world.PromptData()["existingAssignments"]!.AsArray());
         Assert.Null(Assert.Single(cold.Assignments, a => a.DiscussionId == "a").Group);
@@ -546,6 +556,7 @@ public sealed class DiscussionGroupingTests
         Assert.NotEqual(pending.Fingerprint, pending.SourceFingerprint);
 
         world.Gateway.Output = "Incomplete JSON";
+        world.Later();
         var failed = await world.Refresh();
         Assert.Equal(pending.Assignments, failed.Assignments);
         Assert.Equal(pending.GroupOrder, failed.GroupOrder);
@@ -558,10 +569,10 @@ public sealed class DiscussionGroupingTests
         var world = new World();
         world.AddMessage("b", "Review inventory icons");
         world.AddMessage("b", "First reply", role: "assistant");
-        world.AddMessage("b", "Check the palette too");
         var saved = await world.Refresh();
 
-        world.AddMessage("b", "Second reply", role: "assistant");
+        // The third message crosses from the first step to the opening exchange.
+        world.AddMessage("b", "Check the palette too");
         var reads = world.Messages.Reads.Count;
         var pending = await world.Read();
         Assert.NotEqual(pending.Fingerprint, pending.SourceFingerprint);
@@ -573,29 +584,137 @@ public sealed class DiscussionGroupingTests
         var output = JsonNode.Parse(Output)!;
         output["assignments"]!.AsArray().Single(row => row!["discussionId"]!.GetValue<string>() == "b")!["group"] = "";
         world.Gateway.Output = output.ToJsonString();
+        world.Later();
         var updated = await world.Refresh();
         Assert.Equal(updated.Fingerprint, updated.SourceFingerprint);
         Assert.Equal("Lands of Lore", updated.Assignments.Single(row => row.DiscussionId == "b").Group);
         Assert.Equal(2, world.Gateway.Calls);
 
-        for (var i = 0; i < 8; i++) world.AddMessage("b", $"Early turn {i}");
-        var atEarlyLimit = await world.Refresh();
-        Assert.NotEqual(updated.SourceFingerprint, atEarlyLimit.SourceFingerprint);
+        for (var i = 0; i < 4; i++) world.AddMessage("b", $"Opening turn {i}");
+        world.Later();
+        Assert.Equal(updated.SourceFingerprint, (await world.Refresh()).SourceFingerprint);
+        Assert.Equal(2, world.Gateway.Calls);
+
+        world.AddMessage("b", "Eighth message");
+        world.Later();
+        var established = await world.Refresh();
+        Assert.NotEqual(updated.SourceFingerprint, established.SourceFingerprint);
         Assert.Equal(3, world.Gateway.Calls);
 
-        for (var i = 0; i < 7; i++) world.AddMessage("b", $"Ordinary later turn {i}");
-        Assert.Equal(atEarlyLimit.SourceFingerprint, (await world.Refresh()).SourceFingerprint);
+        // An established discussion is never reclassified for growth alone.
+        for (var i = 0; i < 24; i++) world.AddMessage("b", $"Later turn {i}");
+        world.Later();
+        Assert.Equal(established.SourceFingerprint, (await world.Refresh()).SourceFingerprint);
         Assert.Equal(3, world.Gateway.Calls);
-
-        world.AddMessage("b", "Next context checkpoint");
-        Assert.NotEqual(atEarlyLimit.SourceFingerprint, (await world.Refresh()).SourceFingerprint);
-        Assert.Equal(4, world.Gateway.Calls);
 
         var member = world.Entities.Items.Single(entity => entity.Slug == DiscussionStore.Slug("b"));
         member.Data["message_count"] = 2;
         Assert.DoesNotContain((await world.Read()).Assignments, row => row.DiscussionId == "b");
     }
 
+    [Theory]
+    [InlineData(-1, 0)]
+    [InlineData(0, 0)]
+    [InlineData(1, 1)]
+    [InlineData(2, 1)]
+    [InlineData(3, 3)]
+    [InlineData(7, 3)]
+    [InlineData(8, 8)]
+    [InlineData(9, 8)]
+    [InlineData(20, 8)]
+    [InlineData(1000, 8)]
+    public void Context_revisions_change_only_at_discrete_steps(int messageCount, int step)
+        => Assert.Equal(step, DiscussionGroupingPolicy.ContextRevision(messageCount));
+
+    [Fact]
+    public async Task Snapshots_saved_with_per_message_revisions_stay_grouped_across_the_upgrade()
+    {
+        var world = new World();
+        var saved = await world.Refresh();
+        // Before the step policy, revisions were raw counts (every message to 12, then every 8) under v9.
+        var projection = world.Records.Rows[0].Data["projection"]!.AsObject();
+        projection["fingerprint"] = "group-labels-v9-fingerprint";
+        foreach (var (id, revision, count) in new[] { ("a", 20, 23), ("b", 28, 29) })
+        {
+            projection["inputs"]!.AsArray().Single(input => input!["id"]!.GetValue<string>() == id)!["openingRevision"] = revision;
+            world.Entities.Items.Single(e => e.Slug == DiscussionStore.Slug(id)).Data["message_count"] = count;
+        }
+
+        // A restarted service on the new policy still shows the stored grouping while it schedules one pass.
+        var upgraded = await world.Service().ReadAsync("owner", Human(), default);
+        Assert.Equal(saved.Assignments, upgraded.Assignments);
+        Assert.Equal(["Lands of Lore"], upgraded.GroupOrder);
+        Assert.Equal(saved.Groups, upgraded.Groups);
+        Assert.NotEqual(upgraded.Fingerprint, upgraded.SourceFingerprint);
+
+        GroupingInput Old(int revision) => new("a", "Lands of Lore inventory", "agent", [], revision);
+        Assert.True(DiscussionGroupingPolicy.CanRetainAssignment(Old(28), Old(DiscussionGroupingPolicy.ContextRevision(9))));
+        Assert.True(DiscussionGroupingPolicy.CanRetainAssignment(Old(12), Old(DiscussionGroupingPolicy.ContextRevision(8))));
+        Assert.True(DiscussionGroupingPolicy.CanRetainAssignment(Old(5), Old(DiscussionGroupingPolicy.ContextRevision(7))));
+        // A shrunken discussion still loses its stale grouping.
+        Assert.False(DiscussionGroupingPolicy.CanRetainAssignment(Old(5), Old(DiscussionGroupingPolicy.ContextRevision(2))));
+        Assert.False(DiscussionGroupingPolicy.CanRetainAssignment(Old(20), Old(DiscussionGroupingPolicy.ContextRevision(7))));
+    }
+
+    [Fact]
+    public async Task The_pass_floor_returns_the_previous_grouping_without_inference_until_it_ends()
+    {
+        var world = new World();
+        // The floor is measured from the start of the previous pass, not its end.
+        world.Gateway.BeforeReturn = () => world.Clock.Advance(TimeSpan.FromSeconds(30));
+        var first = await world.Refresh();
+        world.Gateway.BeforeReturn = null;
+        Assert.Equal(first.Fingerprint, first.SourceFingerprint);
+        Assert.Equal(150, first.NextPassAfterSeconds);
+
+        world.Add("c", "A different project");
+        world.Clock.Advance(TimeSpan.FromSeconds(149));
+        foreach (var view in new[] { await world.Refresh(), await world.Refresh(), await world.Read() })
+        {
+            Assert.Equal(1, world.Gateway.Calls);
+            Assert.NotEqual(view.Fingerprint, view.SourceFingerprint);
+            Assert.Equal(1, view.NextPassAfterSeconds);
+            Assert.Equal(0, view.RetryAfterSeconds);
+            Assert.Equal(["a", "b"], view.Assignments.Select(a => a.DiscussionId).Order().ToArray());
+            Assert.All(view.Assignments, a => Assert.Equal("Lands of Lore", a.Group));
+            Assert.Equal(["Lands of Lore"], view.GroupOrder);
+        }
+        var deferred = await world.Refresh();
+        Assert.False(deferred.AttemptFailed);
+        Assert.Single(world.Records.Rows);
+
+        world.Clock.Advance(TimeSpan.FromSeconds(1));
+        var next = await world.Refresh();
+        Assert.Equal(2, world.Gateway.Calls);
+        Assert.Equal(next.Fingerprint, next.SourceFingerprint);
+        Assert.Equal(180, next.NextPassAfterSeconds);
+    }
+
+    [Fact]
+    public async Task A_failure_backoff_longer_than_the_pass_floor_still_applies()
+    {
+        var world = new World();
+        world.Gateway.Status = HttpStatusCode.GatewayTimeout;
+        world.Gateway.BeforeReturn = () => world.Clock.Advance(TimeSpan.FromSeconds(100));
+        var failed = await world.Refresh();
+        world.Gateway.BeforeReturn = null;
+        Assert.True(failed.AttemptFailed);
+        Assert.Equal(120, failed.RetryAfterSeconds);
+        Assert.Equal(80, failed.NextPassAfterSeconds);
+
+        world.Clock.Advance(TimeSpan.FromSeconds(80));
+        var waiting = await world.Refresh();
+        Assert.Equal(1, world.Gateway.Calls);
+        Assert.False(waiting.AttemptFailed);
+        Assert.Equal(40, waiting.RetryAfterSeconds);
+        Assert.Equal(0, waiting.NextPassAfterSeconds);
+
+        world.Clock.Advance(TimeSpan.FromSeconds(40));
+        world.Gateway.Status = HttpStatusCode.OK;
+        var recovered = await world.Refresh();
+        Assert.Equal(2, world.Gateway.Calls);
+        Assert.Equal(recovered.Fingerprint, recovered.SourceFingerprint);
+    }
 
     [Fact]
     public async Task Explicit_corrections_persist_independently_and_are_scoped_to_eligible_owner_rows()
@@ -751,6 +870,13 @@ public sealed class DiscussionGroupingTests
         Assert.False((await service.RefreshAsync("owner", Human(), default)).AttemptFailed);
         Assert.Equal(1, world.Gateway.Calls);
         clock.Advance(TimeSpan.FromSeconds(120));
+        // The backoff has ended, but the pass floor from the failed pass's start still holds.
+        var floor = await service.RefreshAsync("owner", Human(), default);
+        Assert.Equal(1, world.Gateway.Calls);
+        Assert.False(floor.AttemptFailed);
+        Assert.Equal(0, floor.RetryAfterSeconds);
+        Assert.Equal(60, floor.NextPassAfterSeconds);
+        clock.Advance(TimeSpan.FromSeconds(60));
         world.Gateway.Status = HttpStatusCode.OK;
         world.Gateway.Output = Output;
         var recovered = await service.RefreshAsync("owner", Human(), default);
@@ -770,6 +896,7 @@ public sealed class DiscussionGroupingTests
         world.Gateway.BeforeReturn = () =>
             world.Entities.Items.Single(e => e.Slug == DiscussionStore.Slug("b")).Data["confidential"] = true;
 
+        world.Later();
         var failed = await world.Refresh();
 
         Assert.True(failed.AttemptFailed);
@@ -807,6 +934,9 @@ public sealed class DiscussionGroupingTests
         public Records Records { get; } = new();
         public Gateway Gateway { get; } = new();
         public OpeningMessages Messages { get; } = new();
+        public GroupingClock Clock { get; } = new();
+        /// <summary>Moves past the pass floor so the next refresh may call the model again.</summary>
+        public void Later() => Clock.Advance(DiscussionGrouping.MinimumPassInterval);
         private readonly string _agentId = Guid.NewGuid().ToString();
         private readonly DiscussionGrouping _service;
         public World()
@@ -839,7 +969,7 @@ public sealed class DiscussionGroupingTests
         }
         public DiscussionGrouping Service(TimeProvider? time = null, ILogger<DiscussionGrouping>? logger = null)
             => new(new DiscussionStore(Entities, Messages), Records,
-                Agents, new RedComputeClient(Gateway), Entities, Messages, time: time, logger: logger);
+                Agents, new RedComputeClient(Gateway), Entities, Messages, time: time ?? Clock, logger: logger);
         private AgentDirectory? _agents;
         private AgentDirectory Agents => _agents ??= new AgentDirectory(Entities, new Events());
         public Task<DiscussionGroupingView> Read() => _service.ReadAsync("owner", Human(), default);

@@ -16,8 +16,11 @@ export interface DiscussionGroupingView {
   assignments: DiscussionGroupLabel[]
   groupOrder: string[]
   updatedAt: string | null
+  /** Remaining failure backoff. Only a failed pass sets it. */
   retryAfterSeconds: number
   attemptFailed?: boolean | null
+  /** Remaining wait before the server allows another pass. Not a failure. */
+  nextPassAfterSeconds?: number
 }
 export interface DiscussionSection { name: string | null; icon: string; thumbnailDiscussionId?: string; thumbnailTarget?: string; items: DiscussionInfo[] }
 type NamedDiscussionSection = DiscussionSection & { name: string }
@@ -50,11 +53,9 @@ const titleCollator = new Intl.Collator(undefined, { numeric: true, sensitivity:
 const icons = new Set(["chats-circle", "image", "paint-brush", "film-strip", "music-notes", "book-open", "code", "cloud", "hard-drives", "feather", "mountains", "leaf", "layout", "cube"])
 export const groupingIcon = (value: string | undefined) => value && icons.has(value) ? value : "chats-circle"
 
-// Keep the early limit and later interval in sync with DiscussionGroupingPolicy.
+// Keep these steps in sync with DiscussionGroupingPolicy.ContextRevision.
 function contextRevision(messageCount: number): number {
-  const count = Math.max(0, messageCount)
-  if (count <= 12) return count
-  return 12 + Math.floor((count - 12) / 8) * 8
+  return messageCount >= 8 ? 8 : messageCount >= 3 ? 3 : messageCount >= 1 ? 1 : 0
 }
 
 export function groupingInputKey(discussions: readonly DiscussionInfo[]): string {
@@ -184,4 +185,136 @@ export const groupingFailureVisible = (consecutiveFailures: number) => consecuti
 export function groupingAutoRetryDelayMs(consecutiveFailures: number, retryAfterSeconds: number): number | null {
   if (consecutiveFailures < 1 || consecutiveFailures > GROUPING_MAX_AUTO_RETRIES) return null
   return (Math.max(retryAfterSeconds, 5) + 1) * 1000
+}
+
+/** One re-check just after the server's pass floor ends. */
+export const groupingCooldownDelayMs = (nextPassAfterSeconds: number) => (nextPassAfterSeconds + 1) * 1000
+
+export const GROUPING_UNREACHABLE_RETRY_SECONDS = 30
+export const GROUPING_REFRESH_DEBOUNCE_MS = 600
+
+export interface GroupingRefreshHost {
+  read(signal: AbortSignal): Promise<DiscussionGroupingView>
+  refresh(signal: AbortSignal): Promise<DiscussionGroupingView>
+  /** The current grouping input key of the list. */
+  inputKey(): string
+  accept(view: DiscussionGroupingView): void
+  setLoading(loading: boolean): void
+  setUnavailable(unavailable: boolean): void
+  setRetryPending(pending: boolean): void
+}
+
+/**
+ * Keeps one refresh alive through list changes. A failure counts toward the banner and the bounded
+ * automatic retries; the server's pass floor (nextPassAfterSeconds) does neither and gets exactly one
+ * re-check when it ends. While any wait is scheduled, list changes start nothing.
+ */
+export function createGroupingRefresh(host: GroupingRefreshHost) {
+  const abort = new AbortController()
+  let failures = 0
+  let checkedKey: string | undefined
+  let busy = false
+  let manual = false
+  let timer: ReturnType<typeof setTimeout> | undefined
+
+  const schedule = (delay: number, next: () => void) => {
+    timer = setTimeout(() => {
+      timer = undefined
+      next()
+    }, delay)
+  }
+
+  const idle = (deferred: boolean) => {
+    busy = false
+    host.setLoading(false)
+    // When another tab started the wait, this request never spent the manual attempt.
+    manual = deferred && manual
+    host.setRetryPending(manual)
+  }
+
+  const succeeded = () => {
+    if (abort.signal.aborted) return
+    idle(false)
+    failures = 0
+    host.setUnavailable(false)
+    if (checkedKey !== host.inputKey()) void start()
+  }
+
+  const failed = (retryAfterSeconds: number, newFailure: boolean, deferred = false, nextPassAfterSeconds = 0) => {
+    if (abort.signal.aborted) return
+    idle(deferred)
+    if (newFailure || failures === 0) failures++
+    host.setUnavailable(groupingFailureVisible(failures))
+    const wait = Math.max(retryAfterSeconds, nextPassAfterSeconds)
+    const delay = manual ? (wait + 1) * 1000 : groupingAutoRetryDelayMs(failures, wait)
+    if (delay !== null) schedule(delay, () => void start())
+  }
+
+  const coolingDown = (nextPassAfterSeconds: number, deferred: boolean) => {
+    if (abort.signal.aborted) return
+    idle(deferred)
+    if (!deferred) {
+      // A pass ran and succeeded; the list only moved on meanwhile.
+      failures = 0
+      host.setUnavailable(false)
+    }
+    schedule(groupingCooldownDelayMs(nextPassAfterSeconds), () => void start())
+  }
+
+  const accept = (view: DiscussionGroupingView) => {
+    if (abort.signal.aborted) return false
+    host.accept(view)
+    return true
+  }
+
+  const refresh = async () => {
+    checkedKey = host.inputKey()
+    host.setLoading(true)
+    try {
+      const result = await host.refresh(abort.signal)
+      if (!accept(result)) return
+      const deferred = result.attemptFailed === false
+      const nextPass = result.nextPassAfterSeconds ?? 0
+      if (result.fingerprint === result.sourceFingerprint) succeeded()
+      else if (result.retryAfterSeconds > 0) failed(result.retryAfterSeconds, !deferred, deferred, nextPass)
+      else if (nextPass > 0) coolingDown(nextPass, deferred)
+      else succeeded()
+    } catch {
+      failed(GROUPING_UNREACHABLE_RETRY_SECONDS, true)
+    }
+  }
+
+  const start = async () => {
+    busy = true
+    checkedKey = host.inputKey()
+    try {
+      const cached = await host.read(abort.signal)
+      if (!accept(cached)) return
+      const nextPass = cached.nextPassAfterSeconds ?? 0
+      if (cached.fingerprint === cached.sourceFingerprint) succeeded()
+      else if (cached.retryAfterSeconds > 0) failed(cached.retryAfterSeconds, false, true, nextPass)
+      else if (nextPass > 0) coolingDown(nextPass, true)
+      else schedule(GROUPING_REFRESH_DEBOUNCE_MS, () => void refresh())
+    } catch {
+      failed(GROUPING_UNREACHABLE_RETRY_SECONDS, true)
+    }
+  }
+
+  return {
+    start: () => void start(),
+    listChanged: () => {
+      if (!busy && timer === undefined && checkedKey !== host.inputKey()) void start()
+    },
+    /** Never bypasses a scheduled wait: it only marks the attempt as the person's. */
+    retry: () => {
+      if (busy || manual) return
+      manual = true
+      host.setRetryPending(true)
+      if (timer === undefined) void start()
+    },
+    dispose: () => {
+      clearTimeout(timer)
+      abort.abort()
+    },
+  }
 }

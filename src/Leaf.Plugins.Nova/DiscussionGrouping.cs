@@ -22,14 +22,12 @@ public sealed record DiscussionGroupingSnapshot(string Fingerprint, GroupingInpu
     DiscussionGroupLabel[] Assignments, string[] GroupOrder, DateTimeOffset UpdatedAt, DiscussionGroupVisual[]? Groups = null);
 public sealed record DiscussionGroupingView(string Fingerprint, string? SourceFingerprint,
     DiscussionGroupLabel[] Assignments, string[] GroupOrder, DateTimeOffset? UpdatedAt, int RetryAfterSeconds = 0,
-    DiscussionGroupVisual[]? Groups = null, bool? AttemptFailed = null);
+    DiscussionGroupVisual[]? Groups = null, bool? AttemptFailed = null, int NextPassAfterSeconds = 0);
 
 /// <summary>Pure validation/projection policy. Never writes a discussion or trusts model IDs/URLs.</summary>
 public static class DiscussionGroupingPolicy
 {
     public const int MaxDiscussions = 80;
-    private const int EarlyContextLimit = 12;
-    private const int LaterContextInterval = 8;
     public static readonly string[] Icons = ["chats-circle", "image", "paint-brush", "film-strip", "music-notes",
         "book-open", "code", "cloud", "hard-drives", "feather", "mountains", "leaf", "layout", "cube"];
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
@@ -45,15 +43,21 @@ public static class DiscussionGroupingPolicy
             (d.Worktrees ?? []).Select(w => w.RepositoryName).Distinct().Order(StringComparer.Ordinal).ToArray(),
             ContextRevision(d.MessageCount), d.SessionId)).ToArray();
 
-    private static int ContextRevision(int count)
+    /// <summary>
+    /// A row is reclassified when its first messages arrive, after its opening exchange, and once it is
+    /// established; later growth never starts another pass. Keep in sync with contextRevision in the web client.
+    /// Idempotent, so a revision stored under the older per-message policy maps onto the same steps.
+    /// </summary>
+    internal static int ContextRevision(int count) => count switch
     {
-        count = Math.Max(0, count);
-        if (count <= EarlyContextLimit) return count;
-        return EarlyContextLimit + (count - EarlyContextLimit) / LaterContextInterval * LaterContextInterval;
-    }
+        <= 0 => 0,
+        <= 2 => 1,
+        <= 7 => 3,
+        _ => 8,
+    };
 
     public static string Fingerprint(GroupingInput[] inputs)
-        => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("group-labels-v9:" + JsonSerializer.Serialize(inputs, Json))));
+        => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("group-labels-v10:" + JsonSerializer.Serialize(inputs, Json))));
 
     public static bool StillReadable(DiscussionGroupingSnapshot snapshot, GroupingInput[] current)
     {
@@ -88,11 +92,12 @@ public static class DiscussionGroupingPolicy
         };
     }
 
-    // Growing context can make classification stale while its previous result stays visible.
+    // Growing context can make classification stale while its previous result stays visible. Revisions are
+    // compared as steps: snapshots saved before the step policy hold raw counts such as 20 or 28.
     internal static bool CanRetainAssignment(GroupingInput left, GroupingInput right)
         => left.Id == right.Id && left.Title == right.Title && left.AgentId == right.AgentId
             && (left.SessionId is null || left.SessionId == right.SessionId)
-            && left.OpeningRevision <= right.OpeningRevision && left.Repositories is not null
+            && ContextRevision(left.OpeningRevision) <= ContextRevision(right.OpeningRevision) && left.Repositories is not null
             && left.Repositories.SequenceEqual(right.Repositories, StringComparer.Ordinal);
 
     public static DiscussionGroupingSnapshot RetainOpen(DiscussionGroupingSnapshot snapshot, GroupingInput[] remaining)
@@ -306,6 +311,13 @@ public sealed class DiscussionGrouping(
     private readonly TimeProvider _time = time ?? TimeProvider.System;
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _gates = new();
     private readonly ConcurrentDictionary<string, DateTimeOffset> _retryAt = new();
+    private readonly ConcurrentDictionary<string, DateTimeOffset> _passStartedAt = new();
+
+    /// <summary>
+    /// At most one model pass per subject in this interval, measured from the start of the previous pass whatever
+    /// its outcome. Enforced here so several tabs or devices cannot multiply passes. Not a failure.
+    /// </summary>
+    public static readonly TimeSpan MinimumPassInterval = TimeSpan.FromMinutes(3);
 
     public static string? Subject(HttpContext context)
     {
@@ -427,10 +439,14 @@ public sealed class DiscussionGrouping(
         IReadOnlyDictionary<string, string?> corrections)
     {
         var valid = previous is not null && DiscussionGroupingPolicy.StillReadable(previous, inputs);
-        var retry = _retryAt.TryGetValue(subject, out var until) ? Math.Max(0, (int)Math.Ceiling((until - _time.GetUtcNow()).TotalSeconds)) : 0;
+        var now = _time.GetUtcNow();
+        static int SecondsUntil(DateTimeOffset until, DateTimeOffset now) => Math.Max(0, (int)Math.Ceiling((until - now).TotalSeconds));
+        var retry = _retryAt.TryGetValue(subject, out var retryAt) ? SecondsUntil(retryAt, now) : 0;
+        var nextPass = _passStartedAt.TryGetValue(subject, out var started) ? SecondsUntil(started + MinimumPassInterval, now) : 0;
         var fingerprint = DiscussionGroupingPolicy.Fingerprint(inputs);
         var view = new DiscussionGroupingView(fingerprint, inputs.Length == 0 ? fingerprint : valid && previous!.Groups is not null ? previous.Fingerprint : null,
-            valid ? previous!.Assignments : [], valid ? previous!.GroupOrder : [], valid ? previous!.UpdatedAt : null, retry, valid ? previous!.Groups : []);
+            valid ? previous!.Assignments : [], valid ? previous!.GroupOrder : [], valid ? previous!.UpdatedAt : null, retry, valid ? previous!.Groups : [],
+            NextPassAfterSeconds: nextPass);
         return DiscussionGroupingPolicy.ApplyCorrections(view, inputs, corrections);
     }
 
@@ -457,7 +473,9 @@ public sealed class DiscussionGrouping(
             var corrections = await LoadCorrectionsAsync(subject, ct);
             var view = View(subject, inputs, display, corrections);
             if (view.SourceFingerprint == view.Fingerprint || inputs.Length == 0) return view;
-            if (view.RetryAfterSeconds > 0) return view with { AttemptFailed = false };
+            // A failure backoff or the pass floor only defers the pass; the client waits for the larger of the two.
+            if (view.RetryAfterSeconds > 0 || view.NextPassAfterSeconds > 0) return view with { AttemptFailed = false };
+            _passStartedAt[subject] = _time.GetUtcNow();
             // Prior choices for still-eligible rows keep names and memberships stable across passes. They are
             // only offered when every row that left the list is verified closed (display is not null), so
             // nothing derived from a now-private source reaches the model.
