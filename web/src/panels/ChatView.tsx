@@ -5,7 +5,7 @@ import { JOURNAL_ROUTE, isJournalPath, journalPath } from "../lib/journal"
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger, MasterDetailLayout, PanelHeader, Popover, PopoverContent, PopoverHeader, PopoverTitle, PopoverTrigger, Tabs, TabsList, TabsTrigger, normalizeIcon, useToast, useUiEnvironment } from "@redbamboo/ui"
 import { useOfflineSessionNodes } from "@redbamboo/chat"
 import { useDiscussionToolFields } from "../hooks/use-discussion-tool-fields"
-import { ChatPanel, ConversationActionsMenu, EditableTitle, MESSAGE_PARAM, PendingContextAttachment, SessionInfoButton, createSessionNodeSettingsClient, type SessionInferenceSettingsClient, ShareDialog, discussionShareSource, fetchTranscriptPayload, messageDeepLinkStep, useConversationShortcuts, useGoToMessage, useMaintenanceStatus, useShare, useTitleUpdate, withoutMessageParam, useComposerFocusSettings, usePushToTalkSettings, useChatJobs, type AttachmentTransport, type ChatJob, type ChatInputPart, type ChatQueueSnapshot, type ChatQueueTransport, type ChatQueuedItem, type ImageAttachment, type OutgoingMessageDraft, type SendOptions, type MessageBlock, type ParsedEvent, type RenderEventDetails, type PermissionDecisionPayload, type ProviderUsageSnapshot, type AccessLevel, type QuestionAnswerPayload, type TranscriptPayloadLoader, type TranscriptPayloadRef, type UploadedAttachment, ChatBlockRenderersProvider, CardHostProvider, eventInputMessageUid, parseEventPart, type EventQueueStatus, type ResolveEventQueueStatus, type SessionInfoSkills } from "@redbamboo/chat"
+import { ChatPanel, ConversationActionsMenu, EditableTitle, MESSAGE_PARAM, PendingContextAttachment, SessionInfoButton, createProviderUsageReset, createSessionNodeSettingsClient, type SessionInferenceSettingsClient, ShareDialog, discussionShareSource, fetchTranscriptPayload, messageDeepLinkStep, useConversationShortcuts, useGoToMessage, useMaintenanceStatus, useShare, useTitleUpdate, withoutMessageParam, useComposerFocusSettings, usePushToTalkSettings, useChatJobs, type AttachmentTransport, type ChatJob, type ChatInputPart, type ChatQueueSnapshot, type ChatQueueTransport, type ChatQueuedItem, type ImageAttachment, type OutgoingMessageDraft, type SendOptions, type MessageBlock, type ParsedEvent, type RenderEventDetails, type PermissionDecisionPayload, type ProviderUsageSnapshot, type AccessLevel, type QuestionAnswerPayload, type TranscriptPayloadLoader, type TranscriptPayloadRef, type UploadedAttachment, ChatBlockRenderersProvider, CardHostProvider, eventInputMessageUid, parseEventPart, type EventQueueStatus, type ResolveEventQueueStatus, type SessionInfoSkills } from "@redbamboo/chat"
 import { LiveReportBlock, LiveReportHostProvider, type LiveReportHost } from "../components/live-report/live-report"
 import { LIVE_REPORT_LANGUAGE } from "../lib/live-report"
 import { captureVisibleAppContext, useBreadcrumbLabel, formatContextMessage, getEntityHref, PluginExtensionSlot, runUiSurfaceAction, useCommand, useUiSurface, VisibleAppContextCaptureError, type UiSurfaceActionResult, type VisibleAppContext } from "@redbamboo/utility"
@@ -87,6 +87,7 @@ import { VoiceSessionPanel, voiceSessionPanelProps } from "../components/voice-s
 import { useCardHost } from "../hooks/use-card-host"
 
 const nodeSettingsClient = createSessionNodeSettingsClient(api)
+const resetProviderUsage = createProviderUsageReset(api)
 const inferenceSettingsClient: SessionInferenceSettingsClient = {
   load: sessionId => api.get(`/ai-session/sessions/${encodeURIComponent(sessionId)}/inference-settings`),
   set: (sessionId, change) => api.put(`/ai-session/sessions/${encodeURIComponent(sessionId)}/inference-settings`, change),
@@ -1278,6 +1279,7 @@ export function ChatView({
       iconSvgPath: p.iconSvgPath,
     })),
     loadProviderUsage: recordedUsageLoader,
+    resetProviderUsage,
     usageCost: activeDiscussion && <DiscussionCostPanel usage={discussionCost} />,
     overviewUsageCost: <DelegatedCostSummary usage={discussionCost} />,
     open: sessionInfoOpen,
