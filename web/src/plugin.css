@@ -472,6 +472,10 @@
   box-shadow: none;
   backdrop-filter: none;
 }
+@media (min-width: 48rem) {
+  /* Keep the desktop message actions inside the clipped call transcript. */
+  .nova-voice-stage__chat [data-message-uid] { margin-inline: 1rem; }
+}
 .nova-voice-stage__caption {
   flex: 0 0 auto;
   max-height: 6rem;
