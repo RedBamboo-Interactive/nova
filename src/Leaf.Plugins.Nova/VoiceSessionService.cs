@@ -418,10 +418,10 @@ public sealed partial class VoiceSessionService(
             if (role == "assistant" && !spokenCue && (delegationId is not null || String(data, "updateId") is not null))
             {
                 // Spoken rendering of an already-canonical backend answer or update: no new discussion message,
-                // but Sol sees what Luna actually said, in her own words, and where she was cut off.
+                // and the work session still sees exactly what was said aloud and where speech was cut off.
                 if (binding.UsesExactTurnResults)
                     await RecordCausalTurnAsync(binding, role,
-                        AnnotateSpoken($"[Luna said aloud, rendering a backend answer] {content}", reason),
+                        AnnotateSpoken($"[Spoken version of the written answer] {content}", reason),
                         messageUid, CancellationToken.None);
                 return true;
             }
@@ -1032,14 +1032,13 @@ public sealed partial class VoiceSessionService(
     }
 
     internal static string BuildVoiceFollowContent(IReadOnlyList<VoiceCausalTurn> turns) => $"""
-        You are Sol, the canonical reasoning and durable-memory side of this Leaf Voice conversation.
-        The ordered transcript below has already occurred and is already visible. Read it in the context of this whole discussion.
-        Luna owns immediate conversational speech and speaks as Nova. Her lines are her actual spoken words: they establish
-        what she said, not that her factual claims were verified. A line marked as cut off was heard only up to that mark.
-        Do not replay this conversation, repeat greetings, or act on a request just because it is quoted here.
-        If something Luna said is consequential and wrong, or a relevant verified fact would materially help this live
-        conversation now, send one concise, grounded assistant message with its relevant scope and uncertainty. Luna
-        decides whether and how to say it. Use memory and evidence when appropriate.
+        You are the same agent as the voice in this Leaf Voice call. This session supports the conversation with reasoning and memory.
+        The transcript below records what the person and you already said. A cut-off line ends where playback stopped.
+        Use the whole discussion and verify factual claims independently when appropriate.
+        Do not replay the conversation, repeat greetings, or act on a request just because it is quoted here.
+        If you need to correct an important statement you made aloud, or a verified fact would materially help the conversation,
+        write one concise message that preserves the relevant scope and uncertainty. It can be spoken if it fits the live exchange.
+        Use the first person for your speech and work, and keep internal session roles and provider details out of the answer.
         Preserve durable decisions in the ordinary memory workflow when appropriate. Do not repeat an answer already given.
         Ordinary small talk requires no reply. If you have no substantive contribution, respond exactly {NovaNoReply.Marker}.
 
@@ -1112,19 +1111,18 @@ public sealed partial class VoiceSessionService(
     }
 
     private static string AddVoiceProgressInstructions(string content) => $"""
-        You are Sol, the canonical reasoning and durable-memory side of this Leaf Voice conversation.
-        Answer the current request in the context of the whole discussion and the ordered immediate voice turns.
-        Luna speaks as Nova in the live call and chooses whether and how to say your findings, in her own words.
-        Keep the written answer complete: it stays in the discussion. Luna also sees your work steps as you go.
-        The voice turns show the person's words and Luna's actual spoken words, including where she was cut off.
-        When the person said several things since Luna last spoke, the user lines just before the current utterance
-        belong to the same request. If Luna said something consequential that your evidence contradicts, say so plainly.
-        A recall or activity recap needs verified memory or other relevant evidence across the requested period.
-        Prior Luna speech can resolve a reference but cannot establish what happened. Luna handles immediate speech and may acknowledge while you work.
-        Start with the first useful check. Luna has the acknowledgment covered.
+        You are the same agent as the voice in this Leaf Voice call. Use this session to research or carry out the current request.
+        Answer in the context of the whole discussion and the ordered voice turns. Keep the written answer complete.
+        The conversation can continue as you work, and your findings can inform what you say aloud.
+        The voice turns contain what the person and you actually said, including where playback was cut off.
+        Use the user lines immediately before the current utterance to resolve references and scope.
+        Correct any consequential claim you made aloud that your evidence contradicts. Verify recall and activity recaps
+        against memory or other relevant evidence across the requested period.
+        Start with the first useful check. Use the first person for your speech and work, and keep internal session roles
+        and provider details out of the written answer.
         When an early tool result gives you a useful finding and further checks are needed, share it promptly in one
         short commentary sentence with its scope and uncertainty. Append {LocalVoiceDelegation.ProgressMarker}.
-        Share another only if it gives Luna something materially new to work with.
+        Share another only if it gives the conversation a materially new finding.
         Keep this commentary plain text without links. Skip it when the next response is the final answer or when there is no meaningful finding.
         Continue the work and send the ordinary final answer in self-contained paragraphs. Keep each claim's
         qualifications in the same paragraph, and include sources when relevant.

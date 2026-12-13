@@ -33,7 +33,7 @@ public sealed class VoiceBackendForwarder(ILogger<VoiceBackendForwarder>? logger
 {
     public const string Speak = "speak";
     public const string Context = "context";
-    /// <summary>What Sol is doing now. Never spoken and never a verified fact.</summary>
+    /// <summary>Current work activity. Never spoken verbatim or treated as a verified fact.</summary>
     public const string Activity = "activity";
     internal const int SpokenMaxChars = 1_200;
     internal const int ContextMaxChars = 1_500;
@@ -228,7 +228,7 @@ public sealed class VoiceBackendForwarder(ILogger<VoiceBackendForwarder>? logger
     private async Task DeliverAsync(Tracked tracked, BackendFinal final, string mode, CancellationToken ct)
     {
         var sender = _sender;
-        // Leaf Voice projects the original Markdown before Luna composes the delivery.
+        // Leaf Voice projects the original Markdown before composing the spoken delivery.
         var content = mode != Speak ? PrepareContextContent(final.Content)
             : tracked.ExactVoiceTurns ? Bound(final.Content.Trim(), 3_800)
             : PrepareSpokenContent(final.Content);

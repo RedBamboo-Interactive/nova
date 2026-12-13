@@ -40,7 +40,7 @@ public sealed class VoiceSessionServiceTests
     }
 
     [Fact]
-    public void Luna_sees_each_new_Sol_step_once_with_only_its_declared_purpose()
+    public void Voice_activity_includes_each_new_step_once_with_its_declared_purpose()
     {
         const string turn = "voice:vs_1:deleg_1:user";
         var seen = new HashSet<long>();
@@ -50,11 +50,11 @@ public sealed class VoiceSessionServiceTests
         var link = Step(4, turn, "WebFetch", """{"url":"https://example.org","prompt":"see https://example.org"}""");
 
         var first = LocalVoiceDelegation.SelectActivity([read, search, other], turn, seen);
-        Assert.Equal("Sol is using Read; then Sol is using Bash: Search the calendar export for Friday", first);
+        Assert.Equal("Using Read; then Using Bash: Search the calendar export for Friday", first);
         Assert.DoesNotContain("secret", first);
         Assert.DoesNotContain("rg -n", first);
         Assert.Null(LocalVoiceDelegation.SelectActivity([read, search, other], turn, seen));
-        Assert.Equal("Sol is using WebFetch", LocalVoiceDelegation.SelectActivity([read, search, link], turn, seen));
+        Assert.Equal("Using WebFetch", LocalVoiceDelegation.SelectActivity([read, search, link], turn, seen));
 
         static SessionMessage Step(long id, string turnId, string tool, string input)
             => new() { Id = id, Sequence = id, Role = "assistant", EventType = "tool_use", TurnId = turnId,
@@ -65,7 +65,7 @@ public sealed class VoiceSessionServiceTests
     [InlineData("barge_in", "Friday looks clear except… [cut off here by the person: the rest was not heard]")]
     [InlineData("completed", "Friday looks clear except…")]
     [InlineData(null, "Friday looks clear except…")]
-    public void Sol_knows_exactly_where_Luna_was_cut_off(string? reason, string expected)
+    public void Voice_context_records_where_speech_was_cut_off(string? reason, string expected)
         => Assert.Equal(expected, VoiceSessionService.AnnotateSpoken("Friday looks clear except…", reason));
 
     [Fact]
@@ -325,7 +325,7 @@ public sealed class VoiceSessionServiceTests
     }
 
     [Fact]
-    public void Sol_follow_input_includes_recent_luna_turns_in_order_and_can_settle_silently()
+    public void Voice_follow_input_includes_recent_turns_in_order_and_can_settle_silently()
     {
         var turns = new[]
         {
@@ -335,6 +335,7 @@ public sealed class VoiceSessionServiceTests
         };
         var prompt = VoiceSessionService.BuildVoiceFollowContent(turns);
         Assert.Contains("[{\"role\":\"user\",\"content\":\"Good evening\"},{\"role\":\"assistant\",\"content\":\"How was the replay?\"},{\"role\":\"user\",\"content\":\"Much smoother\"}]", prompt);
+        Assert.Contains("You are the same agent as the voice", prompt);
         Assert.Contains(NovaNoReply.Marker, prompt);
         Assert.DoesNotContain("<voice-current-utterance>", prompt);
     }

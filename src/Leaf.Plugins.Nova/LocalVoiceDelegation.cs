@@ -50,7 +50,7 @@ internal sealed class LocalVoiceDelegation(RedComputeClient compute)
                 if ((onProgress is not null || onActivity is not null) && !settled.IsCompleted && pendingTurn == promptUid)
                 {
                     var snapshot = await compute.GetSessionAsync(sessionId, token, tail: 64, provenance: provenance);
-                    // Luna follows Sol's work as it unfolds: new steps of this exact turn, reported as activity.
+                    // Report new steps of this exact turn to the call as work activity.
                     if (onActivity is not null && SelectActivity(snapshot?.Messages ?? [], pendingTurn, seenSteps) is { } steps)
                     {
                         try { await onActivity(steps, token); }
@@ -130,7 +130,7 @@ internal sealed class LocalVoiceDelegation(RedComputeClient compute)
     private const int ActivitySummaryChars = 90;
 
     /// <summary>
-    /// A compact, content-light line about Sol's newest tool steps in one exact turn: the tool and its declared
+    /// A compact line about the latest tool steps in one exact turn: the tool and its declared
     /// purpose, never its raw input or output. Null when nothing new happened.
     /// </summary>
     internal static string? SelectActivity(IEnumerable<SessionMessage> transcript, string turnId, ISet<long> seen)
@@ -151,7 +151,7 @@ internal sealed class LocalVoiceDelegation(RedComputeClient compute)
         var tool = step.ToolName?.Trim();
         if (string.IsNullOrEmpty(tool) || tool.Any(char.IsControl)) return null;
         var purpose = DeclaredPurpose(step.ToolInput);
-        return purpose is null ? $"Sol is using {tool}" : $"Sol is using {tool}: {purpose}";
+        return purpose is null ? $"Using {tool}" : $"Using {tool}: {purpose}";
     }
 
     // Only a field a tool uses to state its own purpose. Commands, paths and payloads stay in the transcript.

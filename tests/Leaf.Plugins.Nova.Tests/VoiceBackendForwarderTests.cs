@@ -40,7 +40,7 @@ public sealed class VoiceBackendForwarderTests
     }
 
     [Fact]
-    public async Task Sol_follow_is_notified_only_by_a_settled_backend_for_the_exact_call()
+    public async Task Voice_follow_is_notified_only_by_a_settled_backend_for_the_exact_call()
     {
         var forwarder = new VoiceBackendForwarder();
         var settled = new List<string>();

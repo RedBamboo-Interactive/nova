@@ -107,7 +107,6 @@ const renderVoiceEventDetails: RenderEventDetails = (event, { navigation }) => {
         {navigation && <div className="mr-7 shrink-0">{navigation}</div>}
       </DialogHeader>
       <div className="overflow-y-auto p-4 min-h-0 font-serif text-sm leading-relaxed markdown-body">
-        <p className="font-sans text-xs text-muted-foreground">Sol · Completed</p>
         <MarkdownRenderer content={event.text} />
       </div>
     </>

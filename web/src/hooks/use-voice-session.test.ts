@@ -50,9 +50,9 @@ test("abandoned and previous-transport previews cannot become committed transcri
   assert.equal(recordVoiceEvent(ended, event, 1, now), ended)
 })
 
-test("delegation activity follows an observed handoff and stays on its transport", () => {
+test("work activity follows the matching start event and stays on its transport", () => {
   const now = "2026-12-11T00:00:00Z"
-  const event = { type: "session.delegation.created", event_id: "created", delegation: { id: "handoff-1" },
+  const event = { type: "session.delegation.created", event_id: "created", delegation: { id: "work-1" },
     utterance_id: "utt_one", offset_ms: 800 }
   const state = recordVoiceEvent(openVoiceTranscript(1), event, 1, now)
   assert.equal(recordVoiceEvent(state, { ...event, event_id: "replayed" }, 1, now), state)
@@ -60,10 +60,10 @@ test("delegation activity follows an observed handoff and stays on its transport
     type: event.type, delegation_id: event.delegation.id, event_id: "flat-replay",
   }, 1, now), state)
 
-  const activity = { id: "handoff-1", state: "completed" as const, complete: true,
+  const activity = { id: "work-1", state: "completed" as const, complete: true,
     written: "The exact [written reply](/docs).", records: [] }
   assert.equal(applyVoiceActivity(state, 0, [activity]), state)
-  const unrelated = applyVoiceActivity(state, 1, [{ ...activity, id: "another-handoff" }])
+  const unrelated = applyVoiceActivity(state, 1, [{ ...activity, id: "other-work" }])
   assert.deepEqual(unrelated.rows, state.rows)
   const completed = applyVoiceActivity(state, 1, [activity])
   const [row] = completed.rows

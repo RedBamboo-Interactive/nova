@@ -27,7 +27,7 @@ test("separate same-speaker captions, event deduplication and exact barge-in sta
   assert.equal(projectVoiceMessages(state.rows, () => [])[3]?.parts[0]?.toolName, "event:voice-session")
 })
 
-test("interrupted progress leaves the same Sol delegation eligible for its final answer", () => {
+test("interrupted progress leaves the same work item eligible for its final answer", () => {
   let state = openVoiceTranscript(1)
   const apply = (event: Record<string, unknown>) => { state = recordVoiceEvent(state, event, 1, timestamp) }
   apply({ type: output, caption_id: "ack", caption_final: true, caption_reason: "acknowledgment", delegation_id: "dune", delta: "I'll check the listings." })
@@ -76,7 +76,7 @@ test("replies follow audio preview revisions and settle once without a second re
   assert.equal(projectVoiceMessages(state.rows, () => [])[0].parts[0].content, "Hello. Second sentence.")
 })
 
-test("independent work shows real tools without a handoff row", () => {
+test("independent work shows real tools without a synthetic activity row", () => {
   let state = recordVoiceEvent(openVoiceTranscript(1), {
     type: "session.delegation.created", delegation: { id: "work" }, background_work: true,
   }, 1, timestamp)
@@ -91,23 +91,23 @@ test("independent work shows real tools without a handoff row", () => {
   }])[0].parts, parts)
 })
 
-test("Luna's first visible acknowledgment places the matching Sol activity after speech", () => {
+test("the first visible acknowledgment places matching work activity after speech", () => {
   let state = openVoiceTranscript(1)
   const apply = (event: Record<string, unknown>, at = timestamp) => { state = recordVoiceEvent(state, event, 1, at) }
-  const handoff = (id: string) => apply({ type: "session.delegation.created", delegation: { id } })
+  const startWork = (id: string) => apply({ type: "session.delegation.created", delegation: { id } })
   const ack = { type: "session.output_transcript.preview", caption_id: "ack", caption_reason: "acknowledgment", delegation_id: "d1" }
   const d1 = "voice:1:activity:d1"
   const d2 = "voice:1:activity:d2"
 
   apply({ type: input, caption_id: "question", caption_final: true, delta: "Okay, try now." })
-  handoff("d1")
-  handoff("d2")
+  startWork("d1")
+  startWork("d2")
   assert.equal(state.rows[1].id, d1)
 
   const speechAt = "2026-12-08T15:41:03Z"
   apply({ ...ack, delta: "I" }, speechAt)
   assert.deepEqual(state.rows.map(row => row.id), ["voice:1:user:question", d2, "voice:1:assistant:ack", d1])
-  assert.equal(projectVoiceMessages(state.rows, () => [])[2].parts[0].content, "I")
+  assert.equal(projectVoiceMessages(state.rows, () => [])[1].parts[0].content, "I")
 
   const record = { id: 1, role: "assistant", eventType: "tool_use", timestamp }
   state = applyVoiceActivity(state, 1, [{ id: "d1", state: "pending", complete: false, records: [record] }])
@@ -116,11 +116,10 @@ test("Luna's first visible acknowledgment places the matching Sol activity after
     { type: "tool_result" as const, content: "Found", toolUseId: "read" },
   ]
   const blocks = () => projectVoiceMessages(state.rows, records => records.length
-    ? [{ id: "sol", role: "assistant", timestamp, parts: tools }] : [])
-  assert.equal(blocks()[3].id, d1)
-  assert.equal(blocks()[3].timestamp, speechAt)
-  assert.equal(JSON.parse(blocks()[3].parts[0].toolInput!).timestamp, timestamp)
-  assert.deepEqual(blocks()[3].parts.slice(1), tools)
+    ? [{ id: "tools", role: "assistant", timestamp, parts: tools }] : [])
+  assert.equal(blocks()[2].id, d1)
+  assert.equal(blocks()[2].timestamp, speechAt)
+  assert.deepEqual(blocks()[2].parts, tools)
 
   apply({ ...ack, delta: "I'll check" })
   apply({ ...ack, type: output, delta: "I'll check.", caption_final: true })
@@ -128,12 +127,11 @@ test("Luna's first visible acknowledgment places the matching Sol activity after
   apply({ type: output, caption_id: "progress", caption_reason: "progress", delegation_id: "d2", delta: "Still working.", caption_final: true })
   apply({ type: output, caption_id: "answer", delegation_id: "d1", delta: "Here it is.", caption_final: true })
   assert.deepEqual(blocks().map(block => block.parts[0].content), [
-    "Okay, try now.", "Luna handed this request to Sol.", "I'll check.",
-    "Luna handed this request to Sol.", "Still working.", "Here it is.",
+    "Okay, try now.", "I'll check.", "Read evidence", "Still working.", "Here it is.",
   ])
 })
 
-test("a handoff without an acknowledgment stays before later progress and results", () => {
+test("older activity events without tool records render only spoken captions", () => {
   let state = openVoiceTranscript(1)
   const events = [
     { type: "session.delegation.created", delegation: { id: "d1" } },
@@ -142,7 +140,7 @@ test("a handoff without an acknowledgment stays before later progress and result
   ]
   for (const event of events) state = recordVoiceEvent(state, event, 1, timestamp)
   assert.deepEqual(projectVoiceMessages(state.rows, () => []).map(block => block.parts[0].content), [
-    "Luna handed this request to Sol.", "Still working.", "Here it is.",
+    "Still working.", "Here it is.",
   ])
 })
 
@@ -165,13 +163,13 @@ test("late activity goes below earlier speech and results stay with their invoca
   ]
   state = applyVoiceActivity(state, 1, [{ id: "d1", state: "pending", complete: false, records }])
   const blocks = projectVoiceMessages(state.rows, input => [{
-    id: "sol", role: "assistant", timestamp: at("26"),
+    id: "tools", role: "assistant", timestamp: at("26"),
     parts: input.map(record => ({
       type: record.eventType as "tool_use" | "tool_result", content: String(record.id),
       toolUseId: record.messageId ?? undefined,
     })),
   }])
   assert.deepEqual(blocks.map(block => block.parts.map(part => part.content)), [
-    ["I'll check."], ["Luna handed this request to Sol.", "1", "3"], ["I found the journal."], ["2"],
+    ["I'll check."], ["1", "3"], ["I found the journal."], ["2"],
   ])
 })

@@ -20,8 +20,6 @@ export function projectVoiceMessages(
   const times = rows.map(row => Date.parse(row.role === "activity" ? row.displayTimestamp ?? row.timestamp : row.timestamp))
   const messages = rows.map((row, anchor): MessageBlock => {
     if (row.role === "activity") {
-      const handoff = row.backgroundWork ? []
-        : [activityPart("delegation", "Handoff", "Luna handed this request to Sol.", row.timestamp)]
       const records = row.activity?.records ?? []
       const starts = new Map<string, string>()
       for (const record of records) {
@@ -29,7 +27,7 @@ export function projectVoiceMessages(
         if (key && record.eventType === "tool_use" && !starts.has(key)) starts.set(key, record.timestamp)
       }
       const initial: MessageBlock = {
-        id: row.id, role: "assistant", timestamp: row.displayTimestamp ?? row.timestamp, parts: handoff,
+        id: row.id, role: "assistant", timestamp: row.displayTimestamp ?? row.timestamp, parts: [],
       }
       const groups = new Map([[anchor, initial]])
       let lastSlot = anchor

@@ -46,7 +46,7 @@ export type VoiceTranscriptRow =
   | { id: string; timestamp: string; role: "interruption" }
   | {
       id: string; timestamp: string; role: "activity"; delegationId: string; transport: number
-      activity?: VoiceDelegationActivity; unavailable?: boolean; displayTimestamp?: string; backgroundWork?: boolean
+      activity?: VoiceDelegationActivity; unavailable?: boolean; displayTimestamp?: string
     }
 
 interface VoiceTranscriptState {
@@ -136,8 +136,7 @@ export function recordVoiceEvent(
     if (!delegationId) return state
     const id = "voice:" + transport + ":activity:" + delegationId
     if (state.rows.some(row => row.id === id)) return state
-    const row = { id, timestamp, role: "activity" as const, delegationId, transport,
-      ...(event.background_work === true ? { backgroundWork: true } : {}) }
+    const row = { id, timestamp, role: "activity" as const, delegationId, transport }
     return { ...state, seen, rows: [...state.rows, row] }
   }
 
@@ -214,15 +213,14 @@ export function recordVoiceEvent(
     ...(speaker ? { speaker: existing?.speaker ?? speaker } : {}),
     ...(isOutputPreview ? { spoken: committed } : existing?.spoken !== undefined ? { spoken: text } : {}),
   } as const
-  // Sol can start before Luna's acknowledgment reaches playback. Once its
-  // first caption is visible, show that exact handoff after the spoken line.
-  const handoff = !existing && isOutput && rawDelegationId && event.caption_reason === "acknowledgment"
+  // Work can start before the acknowledgment plays. Put its activity after the spoken line.
+  const activity = !existing && isOutput && rawDelegationId && event.caption_reason === "acknowledgment"
     ? state.rows.find(current => current.role === "activity" &&
       current.transport === transport && current.delegationId === rawDelegationId)
     : undefined
   const rows = existing
     ? state.rows.map(current => current.id === id ? row : current)
-    : handoff ? [...state.rows.filter(current => current !== handoff), row, { ...handoff, displayTimestamp: row.timestamp }] : [...state.rows, row]
+    : activity ? [...state.rows.filter(current => current !== activity), row, { ...activity, displayTimestamp: row.timestamp }] : [...state.rows, row]
   return {
     ...state,
     rows,
