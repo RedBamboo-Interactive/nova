@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { runOnSessionNode } from "./run-on.ts"
+import { runOnSessionNode, withDiscussionSessionCapabilities } from "./run-on.ts"
 
 const list = {
   nodes: [
@@ -26,4 +26,21 @@ test("nothing is guessed: no node, a node this person cannot see, or no list", (
   assert.equal(runOnSessionNode(list, "node_01SOMEONE_ELSES"), null)
   assert.equal(runOnSessionNode({}, "node_01ZERO"), null)
   assert.equal(runOnSessionNode({ nodes: [{ id: "node_01ZERO", isLocal: true }] }, "node_01ZERO"), null, "an unnamed node")
+})
+
+test("versioned managed start makes the paired node eligible for the discussion picker", () => {
+  const nodeZero = { ...list.nodes[0], capabilities: [{ slug: "ai-session" }] }
+  const attachOnly = { ...list.nodes[1], capabilities: [{ slug: "ai-session.v1" }] }
+  const managed = {
+    id: "node_01LEAFLAB", isLocal: false, placement: { eligible: false, reason: "offline" },
+    capabilities: [{ slug: "ai-session.typed-start.v1" }, { slug: "ai-session.v1" }],
+  }
+  const unavailable = { ...managed, capabilities: [{ slug: "ai-session.typed-start.v1", available: false }] }
+  const body = { ...list, nodes: [nodeZero, attachOnly, unavailable, managed] }
+  const adaptedManaged = { ...managed, capabilities: [...managed.capabilities, { slug: "ai-session" }] }
+  const adapted = { ...body, nodes: [nodeZero, attachOnly, unavailable, adaptedManaged] }
+  assert.deepEqual(withDiscussionSessionCapabilities(body), adapted)
+  assert.deepEqual(withDiscussionSessionCapabilities(adapted), adapted)
+  assert.deepEqual(withDiscussionSessionCapabilities([managed]), [adaptedManaged])
+  assert.equal(managed.capabilities.length, 2)
 })

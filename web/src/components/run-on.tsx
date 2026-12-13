@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react"
 import { NodeIcon, RunOnChoice, fetchRunOnNodes, parseRunOnNodes, runOnCompactLabel, runOnView } from "@redbamboo/ui"
-import { runOnSessionNode, type NodeListBody } from "../lib/run-on"
+import { runOnSessionNode, withDiscussionSessionCapabilities, type NodeListBody } from "../lib/run-on"
 
 /**
  * @redbamboo/ui is the kernel's shared copy: a kernel built before RunOnChoice has none of these exports. Nova then
@@ -17,6 +17,10 @@ export const runOnCompactAvailable = runOnAvailable && !!runOnCompactLabel && !!
 
 /** The work a discussion's sessions do: nodes without AI sessions are listed disabled. */
 export const AI_SESSION = { slug: "ai-session", name: "AI sessions" }
+
+export async function loadDiscussionRunOnNodes(signal: AbortSignal): Promise<unknown> {
+  return withDiscussionSessionCapabilities(await fetchRunOnNodes(signal))
+}
 
 /** The compact trigger beside Provider and Tier: their height, their muted hover. */
 export const RUN_ON_COMPACT = "[&_[data-slot=run-on-choice-trigger]]:h-[26px] [&_[data-slot=run-on-choice-trigger]]:hover:bg-overlay-5"
@@ -42,7 +46,7 @@ export function DiscussionRunOnSetting({ nodeId, sessionNodeId, hasSession, disa
   const [list, setList] = useState<NodeListBody | null>(null)
   useEffect(() => {
     const controller = new AbortController()
-    fetchRunOnNodes(controller.signal)
+    loadDiscussionRunOnNodes(controller.signal)
       .then(body => { if (!controller.signal.aborted) setList(body as NodeListBody) })
       .catch(() => { /* no list: the row says nothing it cannot back */ })
     return () => controller.abort()

@@ -23,7 +23,7 @@ import {
   RunOnChoice,
   useUiEnvironment,
 } from "@redbamboo/ui"
-import { AI_SESSION, RUN_ON_COMPACT, runOnCompactAvailable } from "./run-on"
+import { AI_SESSION, RUN_ON_COMPACT, loadDiscussionRunOnNodes, runOnCompactAvailable } from "./run-on"
 
 interface QualityTierInfo { slug: string; label: string; color?: string; icon?: string; isDefault: boolean }
 interface ProviderInfo {
@@ -340,7 +340,7 @@ export function NewDiscussionPicker({ open, onClose, onSelect }: Props) {
                 opening, so the node list is read fresh each time. */}
             {runOnCompactAvailable && open && (
               <RunOnChoice compact value={runOn} onChange={setRunOn} capability={AI_SESSION} disabled={starting}
-                className={RUN_ON_COMPACT} />
+                loadNodes={loadDiscussionRunOnNodes} className={RUN_ON_COMPACT} />
             )}
           </div>
           <div className="flex items-center gap-2">
