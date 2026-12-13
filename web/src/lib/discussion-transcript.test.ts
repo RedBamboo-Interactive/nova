@@ -50,6 +50,22 @@ test("Voice message details preserve spoken provenance and label exact work turn
     ["Fast reply", "Written background result", undefined])
 })
 
+test("Reloaded records label direct voice and written work with their exact durable IDs", () => {
+  const base = projectedBlock("speech", "session-transcript", "2026-12-13T19:00:00Z")
+  const fast = { ...base, id: "voice:vs_ab12:utt_ba43:assistant" }
+  const written = { ...base, id: "opaque:segment:2", metadata: { messageUid: "opaque" } }
+  const ordinary = { ...base, id: "ordinary" }
+  const explicit = { ...fast, metadata: { voiceReply: "Background work update" } }
+  const records = [{
+    id: 1, timestamp: base.timestamp, role: "assistant", eventType: "text",
+    messageUid: "opaque", turnId: "voice:vs_ab12:deleg_1_ba43:work",
+  }]
+
+  assert.deepEqual(withVoiceReplyDetails([fast, written, ordinary, explicit], records)
+    .map(block => block.metadata?.voiceReply),
+  ["Fast reply", "Written background result", undefined, "Background work update"])
+})
+
 test("discussion projection keeps commentary and final answer in one canonical turn", () => {
   const commentary: MessageBlock = {
     id: "turn",

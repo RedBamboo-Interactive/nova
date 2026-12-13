@@ -45,13 +45,28 @@ export function mergeNovaMessageArrival(
   return [...current, block].sort(byTimestamp)
 }
 
-export function withVoiceReplyDetails(blocks: MessageBlock[]): MessageBlock[] {
+const voiceWorkTurn = /^voice:vs_[a-f0-9]+:deleg_[a-z0-9_]+:work$/
+const directVoiceReply = /^voice:vs_[a-f0-9]+:utt_[a-f0-9]+:assistant$/
+
+export function withVoiceReplyDetails(
+  blocks: MessageBlock[],
+  records: readonly (PersistedMessage & { turnId?: string | null })[] = [],
+): MessageBlock[] {
+  // The provider message UID identifies all segments of a written turn. Its
+  // durable turn ID identifies the Voice work that produced those segments.
+  const voiceWorkMessages = new Set<string>()
+  for (const record of records) {
+    if (record.role === "assistant" && record.messageUid && record.turnId && voiceWorkTurn.test(record.turnId))
+      voiceWorkMessages.add(record.messageUid)
+  }
   return blocks.map(block => {
     if (block.role !== "assistant" || block.metadata?.voiceReply) return block
-    const turnUid = assistantTurnUid(block) ?? block.id
-    const voiceReply = /^voice:vs_[a-f0-9]+:deleg_[a-z0-9_]+:work$/.test(turnUid)
-      ? "Written background result"
-      : /^voice-follow:vs_[a-f0-9]+:\d+$/.test(turnUid) ? "Written background reply" : undefined
+    const messageUid = assistantTurnUid(block) ?? block.id
+    const writtenWork = voiceWorkMessages.has(messageUid) || voiceWorkTurn.test(messageUid)
+    const voiceReply = writtenWork ? "Written background result"
+      : directVoiceReply.test(messageUid) ? "Fast reply"
+      : /^voice-follow:vs_[a-f0-9]+:\d+$/.test(messageUid) ? "Written background reply"
+      : undefined
     return voiceReply ? { ...block, metadata: { ...block.metadata, voiceReply } } : block
   })
 }

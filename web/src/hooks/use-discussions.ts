@@ -143,7 +143,10 @@ function stripContextBlocks(m: MessageBlock): MessageBlock | null {
 
 /** Canonical blocks, each internal input still marked as one and each event frame naming its source. */
 function rebuildNovaBlocks(records: PersistedMessage[]): MessageBlock[] {
-  return markEventFrameSources(markInternalInputs(rebuildBlocks(records), records), records)
+  return withVoiceReplyDetails(
+    markEventFrameSources(markInternalInputs(rebuildBlocks(records), records), records),
+    records,
+  )
 }
 
 function hideVoiceProgressMarker(blocks: MessageBlock[]): MessageBlock[] {
