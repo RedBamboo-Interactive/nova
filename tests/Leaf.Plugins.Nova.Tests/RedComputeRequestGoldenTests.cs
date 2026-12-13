@@ -104,54 +104,36 @@ public sealed class RedComputeRequestGoldenTests : IDisposable
     private const string NodeList =
         """{"nodes":[{"id":"node_01ZERO","isLocal":true},{"id":"node_01STUDIO","isLocal":false}],"legacyNodeId":"node_01LEGACY"}""";
 
-    private static readonly string[] Registry = ["node_01ZERO", "node_01STUDIO"];
+    [WindowsGoldenFact]
+    public Task Automatic_reads_no_node_list_and_sends_the_golden_body()
+        => RunOnAsync(null, NodeList, localPaths: true);
 
     [WindowsGoldenFact]
-    public async Task Automatic_reads_no_node_list_and_sends_the_golden_body()
-    {
-        var gateway = await RunOnAsync(runOnNodeId: null, nodeList: NodeList);
-        Assert.Empty(gateway.NodeReads);
-    }
+    public Task Explicit_node_zero_sends_the_legacy_local_paths()
+        => RunOnAsync("node_01ZERO", NodeList, localPaths: true);
 
     [WindowsGoldenFact]
-    public async Task A_listed_node_comes_first_in_the_placement_and_nothing_else_changes()
-    {
-        var gateway = await RunOnAsync("node_01STUDIO", NodeList,
-            """{"nodeId":"node_01STUDIO","workspace":{"agentId":"<agent-id>"},"scratch":{"owner":"nova","executionKey":"target"}}""");
-        // Read for the discussion's owner: the Agent counts as the person it works for.
-        Assert.Single(gateway.NodeReads);
-    }
+    public Task A_selected_remote_node_has_typed_placement_without_node_zero_paths()
+        => RunOnAsync("node_01STUDIO", NodeList);
 
     [WindowsGoldenFact]
-    public Task A_node_RedCompute_no_longer_lists_is_never_sent()
-        => RunOnAsync("node_01GONE", NodeList);
+    public Task A_removed_node_receives_one_signed_refusal_without_falling_back()
+        => RunOnAsync("node_01GONE", NodeList, refusalCode: "node_not_found");
 
     [WindowsGoldenFact]
-    public Task A_node_list_that_cannot_be_read_starts_automatically()
-        => RunOnAsync("node_01STUDIO", nodeList: null);
+    public Task A_node_list_that_cannot_be_read_does_not_drop_the_selected_node()
+        => RunOnAsync("node_01STUDIO", nodeList: null, refusalCode: "workspace_unavailable");
 
     [WindowsGoldenFact]
-    public Task A_node_list_of_another_shape_starts_automatically()
+    public Task A_node_list_of_another_shape_does_not_drop_the_selected_node()
         => RunOnAsync("node_01STUDIO", """[{"id":"node_01STUDIO"}]""");
 
-    [Fact]
-    public void A_session_start_waits_at_most_three_seconds_for_the_node_list()
-        => Assert.Equal(TimeSpan.FromSeconds(3), MessagePipeline.DefaultNodeListTimeout);
+    [WindowsGoldenFact]
+    public Task A_hanging_node_list_does_not_drop_the_selected_node()
+        => RunOnAsync("node_01STUDIO", NodeList, hang: true);
 
     [WindowsGoldenFact]
-    public async Task A_node_list_that_hangs_starts_automatically_once_the_bound_runs_out()
-    {
-        var watch = System.Diagnostics.Stopwatch.StartNew();
-        var gateway = await RunOnAsync("node_01STUDIO", NodeList, hang: true, bound: TimeSpan.FromMilliseconds(200));
-
-        // The same body and placement as Automatic, after the bound and not the client's own timeout.
-        Assert.Single(gateway.NodeReads);
-        Assert.Single(gateway.Creations);
-        Assert.InRange(watch.Elapsed, TimeSpan.FromMilliseconds(150), TimeSpan.FromSeconds(10));
-    }
-
-    [WindowsGoldenFact]
-    public async Task The_callers_cancellation_during_a_hanging_node_list_still_cancels_the_start()
+    public async Task The_callers_cancellation_during_a_hanging_node_list_cancels_the_start()
     {
         using var f = new CallbackDeliveryTests.Fixture();
         var gateway = new Recorder { NodeList = NodeList, HangNodeList = true };
@@ -163,38 +145,44 @@ public sealed class RedComputeRequestGoldenTests : IDisposable
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pipeline.TryCreateSessionAsync(
             f.AgentId.ToString(), "test-owner", ct: caller.Token, discussionId: "target", runOnNodeId: "node_01STUDIO"));
 
-        // Cancelled by its caller, it is not taken for an unreadable list: no session starts automatically.
         Assert.Single(gateway.NodeReads);
         Assert.Empty(gateway.Creations);
     }
 
-    /// <summary>
-    /// A discussion session with <paramref name="runOnNodeId"/>: the legacy members are the discussion golden's,
-    /// byte for byte, and the placement is <paramref name="expectedPlacement"/> (default: Automatic's).
-    /// </summary>
-    private async Task<Recorder> RunOnAsync(string? runOnNodeId, string? nodeList, string? expectedPlacement = null,
-        bool hang = false, TimeSpan? bound = null)
+    private async Task RunOnAsync(string? runOnNodeId, string? nodeList, bool localPaths = false,
+        string? refusalCode = null, bool hang = false)
     {
         using var f = new CallbackDeliveryTests.Fixture();
-        var gateway = new Recorder { NodeList = nodeList, HangNodeList = hang };
+        var gateway = new Recorder { NodeList = nodeList, HangNodeList = hang, SessionRefusal = refusalCode };
         var scratchSpace = new RecordingScratch(scratch);
         var pipeline = new MessagePipeline(null!, null!, f.Entities, null!, new RedComputeClient(gateway), f.Agents,
             new AgentWorkspaces(f.Agents, new FixedWorkspace(workspace)), scratchSpace,
-            null!, null!, NullLogger<MessagePipeline>.Instance) { NodeListTimeout = bound ?? MessagePipeline.DefaultNodeListTimeout };
+            null!, null!, NullLogger<MessagePipeline>.Instance) { NodeListTimeout = TimeSpan.FromMilliseconds(200) };
 
+        SessionCreateRefusal? refusal = null;
         var sessionId = await pipeline.TryCreateSessionAsync(f.AgentId.ToString(), "test-owner",
-            discussionId: "target", runOnNodeId: runOnNodeId);
+            discussionId: "target", runOnNodeId: runOnNodeId, refused: value => refusal = value);
 
-        Assert.Equal("session-1", sessionId);
-        Verify("discussion-mounted-workspace", Capture(gateway, scratchSpace), f.AgentId);
-        var placement = Assert.Single(placements);
-        Assert.Equal((expectedPlacement ?? DiscussionPlacement).Replace("<agent-id>", f.AgentId.ToString("D")),
-            placement!.ToJsonString());
-        Assert.Null(PlacementRules.Problem(new JsonObject { ["placement"] = placement.DeepClone() },
-            PlacementRules.Route.Session, registry: Registry));
-        if (runOnNodeId is not null && nodeList is not null && nodeList.StartsWith('{'))
-            Assert.Single(gateway.NodeReads);
-        return gateway;
+        Assert.Equal(refusalCode is null ? "session-1" : null, sessionId);
+        Assert.Equal(refusalCode, refusal?.Code);
+        Assert.Equal(runOnNodeId is null ? 0 : 1, gateway.NodeReads.Count);
+        var request = Assert.Single(gateway.Creations);
+        var body = JsonNode.Parse(request.Body)!.AsObject();
+        var placement = Assert.IsType<JsonObject>(body["placement"]);
+        Assert.Equal(runOnNodeId, (string?)placement["nodeId"]);
+        Assert.Equal(f.AgentId.ToString("D"), (string?)placement["workspace"]!["agentId"]);
+        Assert.Equal("target", (string?)placement["scratch"]!["executionKey"]);
+        if (localPaths)
+        {
+            Verify("discussion-mounted-workspace", Capture(gateway, scratchSpace), f.AgentId);
+        }
+        else
+        {
+            Assert.Empty(scratchSpace.Calls);
+            Assert.False(body.ContainsKey("projectPath"));
+            Assert.False(body.ContainsKey("scratchDir"));
+            Assert.False(body.ContainsKey("addDirs"));
+        }
     }
 
     // ── NovaSessionActionHandler: the nova-session automation action ───────────────────────────
@@ -449,6 +437,8 @@ public sealed class RedComputeRequestGoldenTests : IDisposable
         /// <summary>GET /nodes never answers.</summary>
         public bool HangNodeList { get; set; }
 
+        public string? SessionRefusal { get; set; }
+
         /// <summary>Each GET /nodes, with the beneficiary it was read for.</summary>
         public List<string?> NodeReads { get; } = [];
 
@@ -471,6 +461,11 @@ public sealed class RedComputeRequestGoldenTests : IDisposable
                     if (request.Headers.TryGetValues(header, out var values))
                         headers[header] = string.Join(",", values);
                 Creations.Add(new(request.Method.Method, path, headers, raw));
+                if (path == "/ai-session/sessions" && SessionRefusal is { } refusal)
+                    return new(refusal == "node_not_found" ? HttpStatusCode.NotFound : HttpStatusCode.UnprocessableEntity)
+                    {
+                        Content = new StringContent(JsonSerializer.Serialize(new { error = refusal })),
+                    };
                 return Json(path == "/ai-session/sessions"
                     ? """{"id":"session-1"}"""
                     : """{"success":true,"text":"{\"success\":true,\"summary\":\"done\"}"}""");

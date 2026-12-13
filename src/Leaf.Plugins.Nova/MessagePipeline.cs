@@ -219,17 +219,41 @@ public sealed class MessagePipeline(
             return null;
         }
         var scratchKey = discussionId ?? parentJobId ?? Guid.NewGuid().ToString("N");
-        var scratch = scratchSpace.PrepareExecution(agent.Name, scratchKey);
-        var workspace = await workspaces.GetForSessionAsync(agent, scratch, ct);
-        workspace.GenerateClaudeMd();
-
-        var body = new Dictionary<string, object?>
+        var placement = ComputePlacement.ForAgent(agent.Id, agent.Name, scratchKey);
+        if (runOnNodeId is not null && (placement is null || !ComputePlacement.IsText(runOnNodeId)))
         {
-            ["projectPath"] = workspace.WorkspacePath,
-            ["qualityTier"] = qualityTierOverride ?? agent.QualityTier,
-            ["scratchDir"] = scratch.Path,
-            ["addDirs"] = new[] { scratch.Path },
-        };
+            refused?.Invoke(new SessionCreateRefusal(422, "invalid_placement", "The selected node or Agent placement is invalid."));
+            return null;
+        }
+
+        var beneficiary = await NovaComputeProvenance.ResolveBeneficiaryAsync(entities, ownerId, ct);
+        var context = new List<ComputeContextReference>();
+        if (discussionId != null) context.Add(new ComputeContextReference("discussion", discussionId));
+        if (additionalContext != null) context.AddRange(additionalContext);
+        // The session the caller runs in, from its verified token (never a request field), so RedCompute
+        // starts this one at that session's level and cap and unattended, not at the policy default.
+        if (!string.IsNullOrWhiteSpace(callerSessionId)
+            && !context.Any(item => item.Kind == "session"))
+            context.Add(new ComputeContextReference("session", callerSessionId));
+        var provenance = await NovaComputeProvenance.CreateAsync(entities, agent, beneficiary,
+            entrypointRoute, context, correlationId: correlationId, parentJobId: parentJobId, ct: ct,
+            cause: cause);
+        var localPaths = runOnNodeId is null || await IsLocalRunOnNodeAsync(runOnNodeId, provenance, ct);
+        var body = new Dictionary<string, object?>();
+        if (localPaths)
+        {
+            var scratch = scratchSpace.PrepareExecution(agent.Name, scratchKey);
+            var workspace = await workspaces.GetForSessionAsync(agent, scratch, ct);
+            workspace.GenerateClaudeMd();
+            body["projectPath"] = workspace.WorkspacePath;
+            body["qualityTier"] = qualityTierOverride ?? agent.QualityTier;
+            body["scratchDir"] = scratch.Path;
+            body["addDirs"] = new[] { scratch.Path };
+        }
+        else
+        {
+            body["qualityTier"] = qualityTierOverride ?? agent.QualityTier;
+        }
         var effectiveProvider = providerOverride ?? agent.Provider;
         if (effectiveProvider != null)
             body["provider"] = effectiveProvider;
@@ -252,26 +276,9 @@ public sealed class MessagePipeline(
         // progress-line reminder, whose status sentence would open the public reply. An older RedCompute ignores it.
         if (deliveredAsOneMessage)
             body["deliveredAsOneMessage"] = true;
-        // Placement by reference, stage A: the same workspace and scratch, by reference, after every legacy
-        // member (which RedCompute still uses). None at all when a part is not well formed.
-        var placement = ComputePlacement.ForAgent(agent.Id, agent.Name, scratchKey);
-
-        var beneficiary = await NovaComputeProvenance.ResolveBeneficiaryAsync(entities, ownerId, ct);
-        var context = new List<ComputeContextReference>();
-        if (discussionId != null) context.Add(new ComputeContextReference("discussion", discussionId));
-        if (additionalContext != null) context.AddRange(additionalContext);
-        // The session the caller runs in, from its verified token (never a request field), so RedCompute
-        // starts this one at that session's level and cap and unattended, not at the policy default.
-        if (!string.IsNullOrWhiteSpace(callerSessionId)
-            && !context.Any(item => item.Kind == "session"))
-            context.Add(new ComputeContextReference("session", callerSessionId));
-        var provenance = await NovaComputeProvenance.CreateAsync(entities, agent, beneficiary,
-            entrypointRoute, context, correlationId: correlationId, parentJobId: parentJobId, ct: ct,
-            cause: cause);
-        // "Run on": the discussion's node, only when one was chosen and RedCompute still lists it. Automatic makes
-        // no extra call and sends exactly the body above.
+        // Signed admission decides whether the requested node can run the session.
         if (runOnNodeId is not null)
-            placement = await WithRunOnNodeAsync(placement, runOnNodeId, agent.Id, provenance, ct);
+            placement = ComputePlacement.WithNode(placement, runOnNodeId);
         ComputePlacement.AddTo(body, placement);
         var (sessionId, refusal) = await redCompute.CreateSessionWithReasonAsync(body, provenance, ct);
         if (sessionId is null)
@@ -290,56 +297,23 @@ public sealed class MessagePipeline(
         return sessionId;
     }
 
-    /// <summary>
-    /// <paramref name="placement"/> with the chosen node when RedCompute's registry lists it for this session's
-    /// identity. An unknown node would refuse the start with 404, so a node that is no longer listed (forgotten or
-    /// unpaired), or a list that cannot be read, starts the session automatically instead, with a warning. A listed
-    /// node that cannot run work (offline, not eligible) is still sent: RedCompute says so (409) rather than the
-    /// session quietly running somewhere the person did not choose.
-    /// </summary>
-    /// <summary>How long a session start waits for RedCompute's node list before starting automatically.</summary>
     internal static readonly TimeSpan DefaultNodeListTimeout = TimeSpan.FromSeconds(3);
-
-    /// <summary>The bound on the "Run on" node-list read; tests shorten it.</summary>
     internal TimeSpan NodeListTimeout { get; init; } = DefaultNodeListTimeout;
 
-    private async Task<System.Text.Json.Nodes.JsonObject?> WithRunOnNodeAsync(
-        System.Text.Json.Nodes.JsonObject? placement, string nodeId, string agentId,
-        ComputeProvenance provenance, CancellationToken ct)
+    private async Task<bool> IsLocalRunOnNodeAsync(string nodeId, ComputeProvenance provenance, CancellationToken ct)
     {
-        IReadOnlySet<string>? listed;
-        // Bounded: a RedCompute that hangs on /nodes must not hold the discussion's start. The caller's own
-        // cancellation still propagates; only the bound running out is treated as an unreadable list.
         using var bounded = CancellationTokenSource.CreateLinkedTokenSource(ct);
         bounded.CancelAfter(NodeListTimeout);
         try
         {
-            listed = await redCompute.ListNodeIdsAsync(provenance, bounded.Token);
+            return nodeId == await redCompute.ReadLocalNodeIdAsync(provenance, bounded.Token);
         }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        catch (Exception ex) when (!ct.IsCancellationRequested
+            && ex is HttpRequestException or IOException or System.Text.Json.JsonException or OperationCanceledException)
         {
-            logger.LogWarning("RedCompute's node list did not answer within {Timeout} for agent {AgentId}",
-                NodeListTimeout, agentId);
-            listed = null;
+            logger.LogDebug(ex, "Could not confirm whether Run on node {NodeId} is local", nodeId);
+            return false;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            logger.LogWarning(ex, "Could not read RedCompute's nodes for agent {AgentId}", agentId);
-            listed = null;
-        }
-        if (listed is null)
-        {
-            logger.LogWarning("RedCompute's node list could not be read: the session for agent {AgentId} starts "
-                + "automatically, not on its Run on node {NodeId}", agentId, nodeId);
-            return placement;
-        }
-        if (!listed.Contains(nodeId))
-        {
-            logger.LogWarning("Run on node {NodeId} is not in RedCompute's node list: the session for agent "
-                + "{AgentId} starts automatically", nodeId, agentId);
-            return placement;
-        }
-        return ComputePlacement.WithNode(placement, nodeId);
     }
 
     public Task<SendMessageOutcome> SendAsync(

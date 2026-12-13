@@ -213,12 +213,8 @@ public sealed class RedComputeClient(IComputeGateway gateway)
         }
     }
 
-    /// <summary>
-    /// The node ids RedCompute's registry lists (<c>GET /nodes</c>) for the session's identity: the Agent working
-    /// for its beneficiary, who sees node zero and their own nodes. Null when the list cannot be read, so a caller
-    /// never sends a node it could not confirm.
-    /// </summary>
-    public async Task<IReadOnlySet<string>?> ListNodeIdsAsync(ComputeProvenance provenance, CancellationToken ct = default)
+    /// <summary>Finds the local node for legacy local launch paths. Signed session admission checks the selected node.</summary>
+    public async Task<string?> ReadLocalNodeIdAsync(ComputeProvenance provenance, CancellationToken ct = default)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, "/nodes");
         using var response = await gateway.SendAsync(request, provenance, ct);
@@ -227,12 +223,13 @@ public sealed class RedComputeClient(IComputeGateway gateway)
         if (body.ValueKind != JsonValueKind.Object || !body.TryGetProperty("nodes", out var nodes)
             || nodes.ValueKind != JsonValueKind.Array)
             return null;
-        var ids = new HashSet<string>(StringComparer.Ordinal);
+
         foreach (var node in nodes.EnumerateArray())
-            if (node.ValueKind == JsonValueKind.Object && node.TryGetProperty("id", out var id)
-                && id.ValueKind == JsonValueKind.String && id.GetString() is { Length: > 0 } value)
-                ids.Add(value);
-        return ids;
+            if (node.ValueKind == JsonValueKind.Object && node.TryGetProperty("isLocal", out var local)
+                && local.ValueKind == JsonValueKind.True && node.TryGetProperty("id", out var id)
+                && id.ValueKind == JsonValueKind.String)
+                return id.GetString();
+        return null;
     }
 
     /// <summary>

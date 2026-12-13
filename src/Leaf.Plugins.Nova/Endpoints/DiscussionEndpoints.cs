@@ -1739,7 +1739,7 @@ public static partial class DiscussionEndpoints
             var discussion = await store.GetAsync(id, ctx.RequestAborted);
             return discussion is null ? NotFound() : await SetRunOnNodeAsync(discussion, request, ctx, store, events);
         })
-            .WithSummary("Sets the node a discussion's new sessions run on (\"Run on\"). Body: nodeId (a node id from GET /compute/nodes, or null for Automatic: RedCompute routes). The current session stays on its node; the change applies from the next session. A node RedCompute no longer lists is skipped at the next start, which then runs automatically. Same access as the LIVE timeline setting; the discussion carries nodeId.");
+            .WithSummary("Sets the node a discussion's new sessions run on (\"Run on\"). Body: nodeId (a node id from GET /compute/nodes, or null for Automatic: RedCompute routes). The current session stays on its node; the change applies from the next session. If the selected node is unavailable, the next start reports the placement refusal. Same access as the LIVE timeline setting; the discussion carries nodeId.");
 
         group.MapGet("/live/timeline", (HttpContext ctx, DiscussionStore store, IDiscussions discussions, AgentDirectory agents)
                 => ReadLiveTimelineAsync(ctx, store, discussions, agents))

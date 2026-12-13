@@ -12,7 +12,7 @@ namespace Leaf.Plugins.Nova;
 /// sends a partial or doubtful one: it is built only from values the caller already holds, checked
 /// against RedCompute's parser rules (<c>PlacementParser</c>: ids are entity UUIDs; text is non-blank, at
 /// most 512 characters, no control characters), and when any part fails the caller sends no
-/// <c>placement</c> at all. <c>nodeId</c> is never sent yet: absent means "route", which is node zero.
+/// <c>placement</c> at all. An absent <c>nodeId</c> requests automatic placement.
 /// </para>
 /// </summary>
 internal static class ComputePlacement
@@ -69,8 +69,8 @@ internal static class ComputePlacement
     /// <summary>
     /// <paramref name="placement"/> with the node the person chose in "Run on" first:
     /// <c>{nodeId, workspace?, repository?, scratch?, scratchAs?}</c>, or <c>{nodeId}</c> alone when there is no
-    /// reference. Callers pass only a node RedCompute's registry lists (an unknown one is a 404 before the start);
-    /// a node id that is not well formed leaves the placement as it was.
+    /// reference. RedCompute validates the chosen node at session admission. A malformed node id leaves
+    /// the placement as it was.
     /// </summary>
     public static JsonObject? WithNode(JsonObject? placement, string? nodeId)
     {
