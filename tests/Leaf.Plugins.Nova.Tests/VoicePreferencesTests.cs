@@ -67,12 +67,12 @@ public sealed class VoicePreferencesTests
         var stored = new VoicePreferences(Language: "fr", Voice: "bella", TalkQualityTier: "fast").Patch();
         stored[VoicePreferences.AvatarModeKey] = "locavatar";
         var read = VoicePreferences.Read(stored);
-        Assert.Equal(new VoicePreferences(Language: "fr", Voice: "bella", AvatarMode: "portrait",
+        Assert.Equal(new VoicePreferences(Language: "fr", ListeningLanguage: "fr", Voice: "bella", AvatarMode: "portrait",
             TalkQualityTier: "fast"), read);
         Assert.Equal("portrait", read.Over(new VoicePreferences(AvatarMode: "liveportrait")).AvatarMode);
 
         var account = JsonNode.Parse("""{"avatarMode":"locavatar","listeningLanguage":"fr","voice":"bella"}""");
-        Assert.Equal(new VoicePreferences(ListeningLanguage: "fr", Voice: "bella", AvatarMode: "portrait"),
+        Assert.Equal(new VoicePreferences(Language: "fr", ListeningLanguage: "fr", Voice: "bella", AvatarMode: "portrait"),
             VoicePreferences.ReadSettings(account));
         Assert.Equal("portrait", new VoicePreferences(AvatarMode: "locavatar").Patch()[VoicePreferences.AvatarModeKey]?.GetValue<string>());
     }
