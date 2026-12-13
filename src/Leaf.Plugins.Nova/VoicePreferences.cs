@@ -64,7 +64,7 @@ public sealed record VoicePreferences(
             var parsed = settings?.Deserialize<VoicePreferences>(JsonSerializerOptions.Web);
             if (parsed is null) return null;
             var normalized = parsed with { AvatarMode = NormalizeAvatarMode(parsed.AvatarMode) };
-            return normalized.IsValid ? normalized : null;
+            return normalized.IsValid ? normalized.WithUnifiedLanguage() : null;
         }
         catch (JsonException) { return null; }
     }
@@ -73,19 +73,29 @@ public sealed record VoicePreferences(
     {
         "en" => "English",
         "fr" => "French",
+        "de" => "German",
+        "es" => "Spanish",
+        "it" => "Italian",
         "zh" => "Chinese",
         "ja" => "Japanese",
         "ko" => "Korean",
         _ => null,
     };
 
+    private string? ConversationLanguage => Language
+        ?? (LanguageName(ListeningLanguage) is not null ? ListeningLanguage : null);
+
+    internal VoicePreferences WithUnifiedLanguage()
+        => this with { Language = ConversationLanguage, ListeningLanguage = ConversationLanguage };
+
     internal VoicePreferences Over(VoicePreferences inherited)
     {
+        var language = ConversationLanguage ?? inherited.ConversationLanguage;
         var sameProvider = Provider is null || Provider == inherited.Provider;
         var sameSpeech = SpeechProvider is null || SpeechProvider == inherited.SpeechProvider;
         return new(
-            Language ?? inherited.Language,
-            ListeningLanguage ?? inherited.ListeningLanguage,
+            language,
+            language,
             Provider ?? inherited.Provider,
             SpeechProvider ?? (sameProvider ? inherited.SpeechProvider : null),
             Voice ?? (sameProvider && sameSpeech ? inherited.Voice : null),

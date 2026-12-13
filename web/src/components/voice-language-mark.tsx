@@ -1,6 +1,5 @@
 /** Decorative locale marks. Labels remain language names in the field and menu. */
 export function VoiceLanguageMark({ language }: { language?: string | null }) {
-  if (language === "auto") return <i className="ph ph-waveform text-muted-foreground" aria-hidden="true" />
   if (!language) return <i className="ph ph-translate text-muted-foreground" aria-hidden="true" />
   return (
     <svg aria-hidden="true" focusable="false" viewBox="0 0 24 16" className="nova-voice-settings__flag">
@@ -14,6 +13,20 @@ export function VoiceLanguageMark({ language }: { language?: string | null }) {
       {language === "fr" && <>
         <path fill="#183c80" d="M0 0h8v16H0z" /><path fill="#fff" d="M8 0h8v16H8z" />
         <path fill="#e53c42" d="M16 0h8v16h-8z" />
+      </>}
+      {language === "de" && <>
+        <path fill="#161616" d="M0 0h24v16H0z" />
+        <path fill="#d1141d" d="M0 5.33h24v10.67H0z" />
+        <path fill="#ffce31" d="M0 10.67h24V16H0z" />
+      </>}
+      {language === "es" && <>
+        <path fill="#b51d31" d="M0 0h24v16H0z" />
+        <path fill="#f4c541" d="M0 4h24v8H0z" />
+      </>}
+      {language === "it" && <>
+        <path fill="#008c52" d="M0 0h8v16H0z" />
+        <path fill="#fff" d="M8 0h8v16H8z" />
+        <path fill="#d52b3b" d="M16 0h8v16h-8z" />
       </>}
       {language === "ja" && <>
         <path fill="#fff" d="M0 0h24v16H0z" /><circle cx="12" cy="8" r="4.7" fill="#bc002d" />

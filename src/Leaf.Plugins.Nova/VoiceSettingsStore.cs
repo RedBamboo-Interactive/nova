@@ -47,6 +47,7 @@ public sealed class VoiceSettingsStore(
             var current = await ReadAccountAsync(owner, ct);
             var before = JsonSerializer.SerializeToNode(current, Json)!.AsObject();
             var merged = (JsonObject)before.DeepClone();
+            before.Remove("listeningLanguage");
             foreach (var (key, value) in patch)
             {
                 if (key == "voiceByProvider" || !merged.ContainsKey(key) || value is not (JsonValue or null))
@@ -54,10 +55,18 @@ public sealed class VoiceSettingsStore(
                 merged[key] = value?.DeepClone();
             }
 
+            // Accept the old field as an alias. An explicit reply-language choice takes precedence.
+            if (patch.TryGetPropertyValue("language", out var language))
+                merged["listeningLanguage"] = language?.DeepClone();
+            else if (patch.TryGetPropertyValue("listeningLanguage", out var listening))
+                merged["language"] = listening is JsonValue legacyValue
+                    && legacyValue.TryGetValue<string>(out var mode) && mode == "auto" ? null : listening?.DeepClone();
+
             var updated = VoicePreferences.ReadSettings(merged)?.RememberSelection(current);
             if (updated is not null)
             {
                 var data = JsonSerializer.SerializeToNode(updated, Json)!.AsObject();
+                data.Remove("listeningLanguage");
                 if (!JsonNode.DeepEquals(before, data))
                     await records.AppendAsync(Stream, data, userId: owner, ct: ct);
             }

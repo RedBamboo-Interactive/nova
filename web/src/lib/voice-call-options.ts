@@ -5,7 +5,6 @@ export interface VoiceCallSelection {
   speechProvider?: string
   voice?: string
   language?: string
-  listeningLanguage?: string
 }
 
 export interface VoiceOption {
@@ -26,7 +25,6 @@ interface VoiceChoices extends VoiceOption {
 }
 
 export interface CallProvider extends VoiceChoices {
-  defaultListeningLanguage?: string | null
   defaultSpeechProvider?: string | null
   speechProviders?: VoiceChoices[] | null
   talkQualityTiers?: string[] | null
@@ -35,7 +33,7 @@ export interface CallProvider extends VoiceChoices {
 export interface VoiceCallCatalog {
   defaultProvider?: string | null
   providers: CallProvider[]
-  settings?: (VoiceCallDraft & { voiceByProvider?: Record<string, string> | null }) | null
+  settings?: (VoiceCallDraft & { listeningLanguage?: string | null; voiceByProvider?: Record<string, string> | null }) | null
   discussionQualityTier?: string | null
   qualityTiers?: { slug: string; label: string; icon?: string | null; color?: string | null }[] | null
 }
@@ -46,15 +44,17 @@ export interface VoiceCallDraft {
   voice?: string
   customVoice?: string
   language?: string
-  listeningLanguage?: string
   avatarMode?: VoiceVisualMode
   talkQualityTier?: string
 }
 
-const settingFields = ["language", "listeningLanguage", "provider", "speechProvider", "voice", "avatarMode", "talkQualityTier"] as const
+const settingFields = ["language", "provider", "speechProvider", "voice", "avatarMode", "talkQualityTier"] as const
 
-export function editableVoiceSettings(values?: VoiceCallDraft | null): VoiceCallDraft {
-  return Object.fromEntries(settingFields.flatMap(key => values?.[key] == null ? [] : [[key, values[key]]]))
+export function editableVoiceSettings(values?: VoiceCallCatalog["settings"]): VoiceCallDraft {
+  const draft: VoiceCallDraft = Object.fromEntries(settingFields.flatMap(key => values?.[key] == null ? [] : [[key, values[key]]]))
+  const listening = values?.listeningLanguage
+  if (!draft.language && listening && listening !== "auto") draft.language = listening
+  return draft
 }
 
 export function voiceSettingsChanges(before: VoiceCallDraft, after: VoiceCallDraft) {
@@ -80,7 +80,6 @@ export function resolveVoiceCall(catalog: VoiceCallCatalog | null, draft: VoiceC
   const selection: VoiceCallSelection | undefined = provider && (!engines || speech) && validVoiceId(voiceId)
     ? { provider: provider.id, speechProvider: speech?.id, voice: voiceId,
         ...(draft.language && { language: draft.language }),
-        ...(provider.defaultListeningLanguage && draft.listeningLanguage && { listeningLanguage: draft.listeningLanguage }),
       } : undefined
   return { providers, provider, engines, speech, source, voice, selection,
     reason: missing ?? provider?.unavailableReason ?? speech?.unavailableReason }
@@ -104,8 +103,10 @@ export function liveVoiceSettings(catalog: VoiceCallCatalog, active: VoiceCallSe
   const update: LiveVoiceSettings = {}
   if ("avatarMode" in changed) update.avatarMode = draft.avatarMode ?? "portrait"
   if (active.provider !== "voice-pipeline") return update
-  if ("language" in changed) update.replyLanguage = draft.language ?? ""
-  if ("listeningLanguage" in changed) update.listeningLanguage = draft.listeningLanguage ?? ""
+  if ("language" in changed) {
+    update.replyLanguage = draft.language ?? ""
+    update.listeningLanguage = update.replyLanguage
+  }
   if ("voice" in changed) {
     const selection = resolveVoiceCall(catalog, {
       ...draft, provider: active.provider, speechProvider: active.speechProvider,

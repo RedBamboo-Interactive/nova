@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { editableVoiceSettings, rememberedVoice, voiceSettingsChanges, type VoiceCallCatalog } from "./voice-call-options.ts"
+import { editableVoiceSettings, liveVoiceSettings, rememberedVoice, voiceSettingsChanges, type VoiceCallCatalog } from "./voice-call-options.ts"
 
 test("settings saves send only changed fields and clear reset values", () => {
   const before = editableVoiceSettings({ avatarMode: "liveportrait", language: "en", talkQualityTier: "fast" })
@@ -25,4 +25,23 @@ test("restores listed voices of the selected provider only", () => {
   assert.equal(rememberedVoice(catalog, "openai-live"), "marin")
   assert.equal(rememberedVoice(catalog, "voice-pipeline", "elevenlabs"), "eliza")
   assert.equal(rememberedVoice(catalog, "voice-pipeline"), undefined)
+})
+
+test("one language update controls both sides of a live call", () => {
+  const catalog = { providers: [] }
+  const active = { provider: "voice-pipeline" }
+  for (const language of ["de", "es", "it"]) {
+    const draft = { language }
+    const changed = voiceSettingsChanges({}, draft)
+    assert.deepEqual(changed, { language })
+    assert.deepEqual(liveVoiceSettings(catalog, active, draft, changed), {
+      replyLanguage: language,
+      listeningLanguage: language,
+    })
+    assert.deepEqual(editableVoiceSettings({ listeningLanguage: language }), draft)
+  }
+  assert.deepEqual(liveVoiceSettings(catalog, active, {}, { language: null }), {
+    replyLanguage: "",
+    listeningLanguage: "",
+  })
 })

@@ -223,25 +223,22 @@ function CallReferenceField({ label, type, options, value, inherited, disabled, 
     items={items} disabled={disabled} onChange={onChange} />
 }
 
-const replyLanguages = { en: "English", fr: "French", zh: "Chinese", ja: "Japanese", ko: "Korean" }
-const listeningLanguages = { auto: "Auto-detect", ...replyLanguages }
+const languages: Readonly<Record<string, string>> = {
+  en: "English", fr: "French", de: "German", es: "Spanish", it: "Italian", zh: "Chinese", ja: "Japanese", ko: "Korean",
+}
 
-function LanguageField({ label, value, inherited, items, onChange, disabled }: {
+function LanguageField({ label, value, onChange, disabled }: {
   label: string
   value?: string
-  inherited?: string | null
-  items: Readonly<Record<string, string>>
   onChange: (value?: string) => void
   disabled?: boolean
 }) {
-  const defaultLabel = inherited ? items[inherited] ?? inherited : "Use default"
-  const selected = value ?? inherited
-  const labelFor = (code: string | null | undefined, text: string) => <span className="nova-voice-settings__option"><VoiceLanguageMark language={code} />{text}</span>
+  const labelFor = (code: string | undefined, text: string) => <span className="nova-voice-settings__option"><VoiceLanguageMark language={code} />{text}</span>
   return <VoiceChoice label={label} checked={value ?? inheritOption} disabled={disabled}
-    selected={labelFor(selected, (selected && items[selected]) || defaultLabel)}
+    selected={labelFor(value, (value && languages[value]) || "Use default")}
     items={[
-      { value: inheritOption, content: labelFor(inherited, "Use default") },
-      ...Object.entries(items).map(([code, name]) => ({ value: code, content: labelFor(code, name), title: name })),
+      { value: inheritOption, content: labelFor(undefined, "Use default") },
+      ...Object.entries(languages).map(([code, name]) => ({ value: code, content: labelFor(code, name), title: name })),
     ]}
     onChange={onChange} />
 }
@@ -264,7 +261,7 @@ function VoicePreferencesForm({ draft, catalog, update, retry, avatarModes, inCa
   const defaultCall = resolveVoiceCall(catalog, {})
   const defaultSpeech = resolveVoiceCall(catalog, { provider: values.provider }).speech
   const defaultVoice = resolveVoiceCall(catalog, { provider: values.provider, speechProvider: values.speechProvider }).voice
-  const languageLabel = "Default reply language"
+  const languageLabel = "Conversation language"
   const custom = values.voice === CUSTOM_VOICE
   const voices = source?.voices ?? []
   const inheritedVoice = defaultVoice === CUSTOM_VOICE ? null : defaultVoice
@@ -288,19 +285,11 @@ function VoicePreferencesForm({ draft, catalog, update, retry, avatarModes, inCa
       <section className="nova-voice-settings__group" aria-label="Language">
         <h3><i className="ph ph-translate" aria-hidden="true" />Language</h3>
         <SettingRow label={languageLabel} hint={requiresNewCall ? newCallHint
-          : pipeline ? "Used for the next spoken reply and saved for future replies." : "Used for replies in chat and calls."}>
-          <LanguageField label={languageLabel} items={replyLanguages} disabled={requiresNewCall}
+          : "Used to recognize speech and for replies in chat and calls."}>
+          <LanguageField label={languageLabel} disabled={requiresNewCall}
             value={requiresNewCall ? active?.language : values.language}
             onChange={language => set({ language })} />
         </SettingRow>
-        {provider?.defaultListeningLanguage && (
-          <SettingRow label="Listening language" hint={requiresNewCall ? newCallHint
-            : "Used to recognize what you say. Auto-detect follows the language you speak."}>
-            <LanguageField label="Listening language" items={listeningLanguages} disabled={requiresNewCall}
-              value={requiresNewCall ? active?.listeningLanguage : values.listeningLanguage} inherited={provider.defaultListeningLanguage}
-              onChange={listeningLanguage => set({ listeningLanguage })} />
-          </SettingRow>
-        )}
       </section>
       <section className="nova-voice-settings__group" aria-label="Call audio">
         <h3><i className="ph ph-headphones" aria-hidden="true" />Call audio</h3>

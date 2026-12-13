@@ -5,15 +5,31 @@ namespace Leaf.Plugins.Nova.Tests;
 
 public sealed class VoicePreferencesTests
 {
-    [Fact]
-    public void Discussion_retains_reply_language_while_overriding_listening_mode()
+    [Theory]
+    [InlineData("de", "German")]
+    [InlineData("es", "Spanish")]
+    [InlineData("it", "Italian")]
+    public void Conversation_language_is_shared_by_replies_and_listening(string code, string name)
     {
-        var agent = new VoicePreferences("en", "fr", "voice-pipeline", "elevenlabs", "alexandra");
-        var discussion = new VoicePreferences(ListeningLanguage: "auto");
+        var updated = new VoicePreferences(code).Over(new VoicePreferences("en", "fr"));
 
-        Assert.Equal(agent with { ListeningLanguage = "auto" }, discussion.Over(agent));
-        Assert.Equal("en", agent.Language);
-        Assert.Equal(discussion, VoicePreferences.Read(discussion.Patch()));
+        Assert.Equal(name, VoicePreferences.LanguageName(code));
+        Assert.Equal(code, updated.Language);
+        Assert.Equal(code, updated.ListeningLanguage);
+        Assert.Equal(updated, VoicePreferences.Read(updated.Patch()));
+    }
+
+    [Fact]
+    public void Legacy_language_prefers_reply_then_explicit_listening()
+    {
+        var split = VoicePreferences.Read(new VoicePreferences("en", "fr").Patch());
+        Assert.Equal(new VoicePreferences("en", "en"), split);
+
+        var listenOnly = VoicePreferences.Read(new VoicePreferences(ListeningLanguage: "it").Patch());
+        Assert.Equal(new VoicePreferences("it", "it"), listenOnly);
+
+        Assert.Equal(VoicePreferences.Empty,
+            VoicePreferences.Read(new VoicePreferences(ListeningLanguage: "auto").Patch()));
     }
 
     [Fact]
@@ -21,8 +37,8 @@ public sealed class VoicePreferencesTests
     {
         var agent = new VoicePreferences("en", "auto", "voice-pipeline", "elevenlabs", "alexandra");
 
-        Assert.Equal(new VoicePreferences("en", "auto", "openai-live"), new VoicePreferences(Provider: "openai-live").Over(agent));
-        Assert.Equal(new VoicePreferences("en", "auto", "voice-pipeline", "tts-local"),
+        Assert.Equal(new VoicePreferences("en", "en", "openai-live"), new VoicePreferences(Provider: "openai-live").Over(agent));
+        Assert.Equal(new VoicePreferences("en", "en", "voice-pipeline", "tts-local"),
             new VoicePreferences(SpeechProvider: "tts-local").Over(agent));
     }
 

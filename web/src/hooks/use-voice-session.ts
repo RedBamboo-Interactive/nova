@@ -596,8 +596,7 @@ export function useVoiceSession() {
       const selection = {
         ...active,
         voice: update.voice ?? active.voice,
-        language: update.replyLanguage ?? active.language,
-        listeningLanguage: update.listeningLanguage ?? active.listeningLanguage,
+        language: update.replyLanguage === "" ? undefined : update.replyLanguage ?? active.language,
       }
       selectionRef.current = selection
       setActiveSelection(selection)
