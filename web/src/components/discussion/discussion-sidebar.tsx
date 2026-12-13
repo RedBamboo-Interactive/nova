@@ -132,7 +132,7 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
     titleOf: discussionTitleLookup(discussions), offlineSessionNodes }),
   [delegationActivity, backgroundTasks, awaitingAnswer, summaryViews, heartbeatAgents, discussions, offlineSessionNodes])
   const sections = useMemo(() => discussionSections(chat, grouping, groupSort), [chat, grouping, groupSort])
-  const groupNames = useMemo(() => sections.flatMap(section => section.name === null ? [] : [section.name]), [sections])
+  const groupNames = useMemo(() => sections.flatMap(section => section.key === null ? [] : [section.key]), [sections])
   const draggedGroup = useRef<string | null>(null)
   const [dropTarget, setDropTarget] = useState<string | null>(null)
 
@@ -457,26 +457,26 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
                   <button type="button" className="hover:text-contrast" onClick={onRetryGrouping} disabled={groupingLoading || groupingRetryPending}>Retry</button>
                 </div>}
                 {sections.map((section, index) => {
-                  const name = section.name
+                  const { key, name } = section
                   const heading = name ?? (hasNamedSections ? "Ungrouped" : null)
-                  const reorderable = groupSort.mode === "manual" && name !== null && groupNames.length > 1
-                  const collapsed = heading !== null && collapsedGroups.includes(section.name)
+                  const reorderable = groupSort.mode === "manual" && key !== null && groupNames.length > 1
+                  const collapsed = heading !== null && collapsedGroups.includes(key)
                   const containsSelection = collapsed && section.items.some(discussion => discussion.id === activeDiscussionId)
                   const listId = `${groupListId}-${index}`
                   return (
                     <section
                       className="flex flex-col gap-2"
-                      key={JSON.stringify(section.name)}
+                      key={JSON.stringify(key)}
                       aria-label={heading ?? "Other discussions"}
                       data-discussion-group={section.name ?? "ungrouped"}
                     >
                       {heading && <div
-                        className={`flex items-center rounded-md ${reorderable && dropTarget === name ? "outline outline-1 -outline-offset-1 outline-accent-teal" : ""}`}
+                        className={`flex items-center rounded-md ${reorderable && dropTarget === key ? "outline outline-1 -outline-offset-1 outline-accent-teal" : ""}`}
                         onDragOver={reorderable ? event => {
-                          if (!draggedGroup.current || draggedGroup.current === name) return
+                          if (!draggedGroup.current || draggedGroup.current === key) return
                           event.preventDefault()
                           event.dataTransfer.dropEffect = "move"
-                          setDropTarget(name)
+                          setDropTarget(key)
                         } : undefined}
                         onDragLeave={reorderable ? event => {
                           if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropTarget(null)
@@ -486,7 +486,7 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
                           if (!source) return
                           event.preventDefault()
                           clearGroupDrag()
-                          onReorderGroups(source, name, groupNames)
+                          onReorderGroups(source, key, groupNames)
                         } : undefined}
                       >
                         <h3 className="min-w-0 flex-1">
@@ -494,7 +494,7 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
                             type="button"
                             aria-expanded={!collapsed}
                             aria-controls={listId}
-                            onClick={() => onToggleGroup(section.name)}
+                            onClick={() => onToggleGroup(key)}
                             className={`flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-xs font-medium transition-colors hover:bg-overlay-6 hover:text-contrast focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-accent-teal ${containsSelection ? "text-contrast" : "text-text-muted"}`}
                           >
                             <i aria-hidden="true" className={`ph-bold ph-caret-${collapsed ? "right" : "down"} shrink-0 text-[10px]`} />
@@ -525,7 +525,7 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
                               draggable
                               className="flex size-7 cursor-grab items-center justify-center active:cursor-grabbing"
                               onDragStart={event => {
-                                draggedGroup.current = name
+                                draggedGroup.current = key
                                 event.dataTransfer.effectAllowed = "move"
                                 event.dataTransfer.setData("application/x-nova-discussion-group", "move")
                               }}
@@ -543,7 +543,7 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
                                 aria-disabled={!target}
                                 title={`Move ${move}`}
                                 className="flex size-8 items-center justify-center rounded-md aria-disabled:opacity-40 aria-[disabled=false]:hover:bg-overlay-6 aria-[disabled=false]:hover:text-contrast focus-visible:outline focus-visible:outline-accent-teal"
-                                onClick={() => { if (target) onReorderGroups(name, target, groupNames) }}
+                                onClick={() => { if (target) onReorderGroups(key, target, groupNames) }}
                               >
                                 <i aria-hidden="true" className={`ph-bold ph-caret-${move}`} />
                               </button>

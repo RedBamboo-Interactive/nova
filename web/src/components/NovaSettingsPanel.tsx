@@ -2,7 +2,7 @@ import { useEffect, useId, useState } from "react"
 import { KeyCaptureInput, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, SettingRow, SectionHeader, Switch, useToast, useUiEnvironment } from "@redbamboo/ui"
 import { composerFocusSettingsStore, normalizePushToTalkKey, pushToTalkSettingsStore, useComposerFocusSettings, usePushToTalkSettings, type ComposerAutoFocusMode } from "@redbamboo/chat"
 import { useLocalSettings } from "../hooks/use-local-settings"
-import { discussionGroupSortOptions, groupedDiscussionSortOptions, type DiscussionGroupSortMode, type GroupedDiscussionSortMode } from "../lib/discussion-grouping"
+import { discussionGroupingMode, discussionGroupingOptions, discussionGroupSortOptions, groupedDiscussionSortOptions, type DiscussionGroupingMode, type DiscussionGroupSortMode, type GroupedDiscussionSortMode } from "../lib/discussion-grouping"
 import { setSettings as setLocalSettings } from "../lib/settings-store"
 import { VoiceDeviceSettings } from "./VoiceDeviceSettings"
 import { FriezeMarkerSettings } from "./FriezeMarkerSettings"
@@ -17,6 +17,9 @@ const WORK_STEP_OPTIONS = [["detailed", "Detailed"], ["quiet", "Quiet"], ["minim
 
 export function NovaSettingsPanel() {
   const localSettings = useLocalSettings()
+  const groupingMode = discussionGroupingMode(localSettings)
+  const groupingEnabled = groupingMode !== "none"
+  const projectGrouping = groupingMode === "project"
   const groupingHeadingId = useId()
   const workStepsName = useId()
   const pushToTalk = usePushToTalkSettings()
@@ -62,19 +65,25 @@ export function NovaSettingsPanel() {
       </SettingRow>
       <div role="group" aria-labelledby={groupingHeadingId} className="mb-4 mt-2 rounded-lg bg-overlay-4 px-3 py-2.5">
         <h3 id={groupingHeadingId} className="text-sm font-medium text-contrast">Grouping</h3>
-        <SettingRow label="Group by project" hint="Nova uses titles and excerpts from the conversation to group open discussions in the sidebar by project or topic. Discussions without a clear match stay ungrouped.">
-          <Switch
-            aria-label="Group by project"
-            checked={localSettings.groupDiscussions}
-            onCheckedChange={(groupDiscussions) => setLocalSettings({ groupDiscussions })}
-          />
+        <SettingRow label="Group by" hint="Project uses titles and conversation excerpts. Node follows the discussion’s Run on setting.">
+          <Select
+            value={groupingMode}
+            onValueChange={value => setLocalSettings({ discussionGrouping: value as DiscussionGroupingMode })}
+          >
+            <SelectTrigger className="w-40" aria-label="Group by">
+              <SelectValue>{discussionGroupingOptions.find(option => option.value === groupingMode)?.label}</SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              {discussionGroupingOptions.map(({ value, label }) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
+            </SelectContent>
+          </Select>
         </SettingRow>
         <div className="ms-2 border-s border-overlay-10 ps-3">
           <SettingRow label="Refine titles" hint="Show concise sidebar labels for grouped discussions. Turn this off to see their full titles.">
             <Switch
               aria-label="Refine titles"
               checked={localSettings.refineDiscussionTitles}
-              disabled={!localSettings.groupDiscussions}
+              disabled={!projectGrouping}
               onCheckedChange={(refineDiscussionTitles) => setLocalSettings({ refineDiscussionTitles })}
             />
           </SettingRow>
@@ -82,14 +91,14 @@ export function NovaSettingsPanel() {
             <Switch
               aria-label="Use thumbnail images"
               checked={localSettings.useDiscussionThumbnails}
-              disabled={!localSettings.groupDiscussions}
+              disabled={!projectGrouping}
               onCheckedChange={(useDiscussionThumbnails) => setLocalSettings({ useDiscussionThumbnails })}
             />
           </SettingRow>
-          <SettingRow label="Sort groups" hint="Choose how project headings are ordered. In Manual, drag a heading using its handle or use its move buttons.">
+          <SettingRow label="Sort groups" hint="Choose how group headings are ordered. In Manual, drag a heading using its handle or use its move buttons.">
             <Select
               value={localSettings.discussionGroupSort}
-              disabled={!localSettings.groupDiscussions}
+              disabled={!groupingEnabled}
               onValueChange={value => setLocalSettings({ discussionGroupSort: value as DiscussionGroupSortMode })}
             >
               <SelectTrigger className="w-40" aria-label="Sort groups">
@@ -103,7 +112,7 @@ export function NovaSettingsPanel() {
           <SettingRow label="Sort discussions" hint="Choose the discussion order within each section of the grouped sidebar.">
             <Select
               value={localSettings.groupedDiscussionSort}
-              disabled={!localSettings.groupDiscussions}
+              disabled={!groupingEnabled}
               onValueChange={value => setLocalSettings({ groupedDiscussionSort: value as GroupedDiscussionSortMode })}
             >
               <SelectTrigger className="w-40" aria-label="Sort discussions">

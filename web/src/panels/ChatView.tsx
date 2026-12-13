@@ -15,7 +15,7 @@ import { DiscussionStateDetails } from "../components/discussion/discussion-summ
 import { currentDiscussionSummary } from "../lib/discussion-summaries"
 import { composerPlaceholder } from "../lib/discussion-runtime"
 import { DiscussionThumbnail, DiscussionThumbnailCacheContext, useDiscussionThumbnailCache } from "../components/discussion/discussion-thumbnail"
-import { discussionGroupSortOptions, discussionLabel, discussionSections, groupedDiscussionSortOptions, groupingIcon, moveDiscussionGroup, type DiscussionGroupSortMode, type GroupedDiscussionSortMode } from "../lib/discussion-grouping"
+import { discussionGroupingMode, discussionGroupingOptions, discussionGroupSortOptions, discussionLabel, discussionSections, groupedDiscussionSortOptions, groupingIcon, moveDiscussionGroup, type DiscussionGroupingMode, type DiscussionGroupSortMode, type GroupedDiscussionSortMode } from "../lib/discussion-grouping"
 import { isMobileClient } from "../components/floating-nova-support"
 import { DISCUSSION_SHORTCUTS, discussionActionEntries } from "../components/discussion/discussion-actions"
 import { ArtifactsSurface } from "../components/discussion/artifacts-surface"
@@ -38,12 +38,11 @@ import { createNovaSpeechBackend } from "../lib/speech"
 import { useLocalSettings } from "../hooks/use-local-settings"
 import { JOB_MARKER_KEY, friezeMarkerScope, friezeMarkerVisibility, normalizeFriezeDensity, normalizeHiddenFriezeMarkers } from "../lib/frieze-marker-settings"
 import { computeJobHref, createDiscussionJobsTransport, jobFrameConcernsDiscussion, stopDiscussionJob } from "../lib/discussion-jobs"
-import { useAgents } from "../hooks/use-agents"
 import { versionedAvatarSrc } from "../lib/agent-directory-sync"
 import { recordingUsageLoader, resolveLiveProvider, usageKey } from "../lib/provider-usage-store"
 import { LiveQuotaContext, providerUsageStore, type LiveQuotaContextValue } from "../components/discussion/live-quota-ring"
 import { useReactions } from "../hooks/use-reactions"
-import { useDisc, useNovaPendingContext, useSidebarGrouping } from "../App"
+import { useDisc, useNovaAgents, useNovaPendingContext, useSidebarGrouping } from "../App"
 import { useSessionStats } from "../hooks/use-session-stats"
 import { ProviderRecoveryNotice } from "../components/discussion/provider-recovery-notice"
 import { StateActionButton } from "../components/discussion/state-action-button"
@@ -55,7 +54,7 @@ import { useSessionInfoSources } from "../hooks/use-session-info-sources"
 import { DiscussionRunOnSetting, runOnAvailable } from "../components/run-on"
 import { useFullAccessEnabled } from "../hooks/use-full-access-enabled"
 import { FULL_ACCESS_SETTINGS_HREF, changeAccessLevel, openSettingsFromLink, raiseAccessCap } from "../lib/session-access"
-import { getSettings, setSettings } from "../lib/settings-store"
+import { discussionGroupPreferences, getSettings, saveDiscussionGroupPreferences, setSettings } from "../lib/settings-store"
 import { api, novaExecution } from "../lib/api"
 import { findCurrentLive, findLiveHeartbeatPair } from "../lib/live-heartbeat"
 import { getAdjacentSidebarDiscussion, getSidebarDiscussionOrder } from "../lib/discussion-navigation"
@@ -367,7 +366,7 @@ export function ChatView({
     syncAndRefresh,
   } = disc
 
-  const { agents, getAgent, defaultAgentId, refreshAgents, avatarRevision } = useAgents()
+  const { agents, getAgent, defaultAgentId, refreshAgents, avatarRevision } = useNovaAgents()
 
   // The Journal is a route beside a discussion, and the chat under it stays on the Agent's Live.
   // Floating has no route of its own to stand on, so it keeps its two tabs.
@@ -475,30 +474,36 @@ export function ChatView({
   const multiAgent = agents.length > 1
   const settings = useLocalSettings()
   const pushToTalk = usePushToTalkSettings()
-  const { agentFilter, collapsedDiscussionGroups, discussionGroupSort, groupedDiscussionSort } = settings
-  const { grouping, groupSort } = useSidebarGrouping()
+  const { agentFilter, discussionGroupSort, groupedDiscussionSort } = settings
+  const { grouping, groupSort, groupingMode, collapsedGroups } = useSidebarGrouping()
+  const groupingEnabled = groupingMode !== "none"
+  const projectGrouping = groupingMode === "project"
 
   const toggleDiscussionGroup = useCallback((group: string | null) => {
-    const collapsed = getSettings().collapsedDiscussionGroups
-    setSettings({
-      collapsedDiscussionGroups: collapsed.includes(group)
-        ? collapsed.filter(name => name !== group)
-        : [...collapsed, group],
+    const current = getSettings()
+    const mode = discussionGroupingMode(current)
+    const preferences = discussionGroupPreferences(current, mode)
+    const { collapsed } = preferences
+    saveDiscussionGroupPreferences(current, mode, {
+      ...preferences,
+      collapsed: collapsed.includes(group) ? collapsed.filter(key => key !== group) : [...collapsed, group],
     })
   }, [])
 
   const thumbnails = useDiscussionThumbnailCache(discussions)
   const reorderDiscussionGroups = useCallback((source: string, target: string, visibleNames: readonly string[]) => {
     const current = getSettings()
-    if (!current.groupDiscussions || current.discussionGroupSort !== "manual") return
-    const sections = discussionSections(discussions, grouping.view, { mode: "manual", manualOrder: current.discussionGroupOrder })
-    const order = new Set(current.discussionGroupOrder)
+    const mode = discussionGroupingMode(current)
+    if (mode === "none" || current.discussionGroupSort !== "manual") return
+    const preferences = discussionGroupPreferences(current, mode)
+    const order = new Set(preferences.order)
+    const sections = discussionSections(discussions, grouping.view, { ...groupSort, manualOrder: preferences.order })
     for (const section of sections) {
-      if (section.name !== null) order.add(section.name)
+      if (section.key !== null) order.add(section.key)
     }
     const next = moveDiscussionGroup([...order], visibleNames, source, target)
-    if (next) setSettings({ discussionGroupOrder: next })
-  }, [discussions, grouping.view])
+    if (next) saveDiscussionGroupPreferences(current, mode, { ...preferences, order: next })
+  }, [discussions, grouping.view, groupSort])
   const filteredDiscussions = getSidebarDiscussionOrder(discussions, agentFilter)
   // From the unfiltered list: the sidebar order drops Heartbeat discussions.
   const heartbeatAgents = useMemo(() => agentsWithHeartbeat(discussions), [discussions])
@@ -815,7 +820,7 @@ export function ChatView({
     discussions,
     groupOf: (discussionId) => {
       const discussion = discussions.find(d => d.id === discussionId)
-      const label = discussion && settings.groupDiscussions ? discussionLabel(discussion, grouping.view) : undefined
+      const label = discussion && projectGrouping ? discussionLabel(discussion, grouping.view) : undefined
       if (!label?.group) return null
       const visual = grouping.view?.groups?.find(group => group.name === label.group)
       return { name: label.group, icon: `ph-bold ph-${groupingIcon(visual?.icon)}` }
@@ -826,7 +831,7 @@ export function ChatView({
       delegationActivity, backgroundTasks: backgroundTasksByDiscussion, awaitingAnswer: awaitingAnswerByDiscussion,
       summaryViews: disc.summaryViews, heartbeatAgents, titleOf: discussionTitleLookup(discussions), offlineSessionNodes,
     }),
-  }), [discussions, grouping.view, handleSend, settings.groupDiscussions, delegationActivity, backgroundTasksByDiscussion, awaitingAnswerByDiscussion, disc.summaryViews, heartbeatAgents, offlineSessionNodes])
+  }), [discussions, grouping.view, handleSend, projectGrouping, delegationActivity, backgroundTasksByDiscussion, awaitingAnswerByDiscussion, disc.summaryViews, heartbeatAgents, offlineSessionNodes])
 
   // Cards in the Agent's replies remember what the person chose, and Send is the person's own message.
   const cardHost = useCardHost(activeDiscussionId, activeAgent?.name, useCallback((text: string) => { void handleSend(text) }, [handleSend]))
@@ -990,7 +995,7 @@ export function ChatView({
         return
       }
       const direction = action === "next-discussion" ? 1 : -1
-      const adjacent = getAdjacentSidebarDiscussion(discussions, activeDiscussionId, direction, agentFilter, grouping.view, collapsedDiscussionGroups, groupSort)
+      const adjacent = getAdjacentSidebarDiscussion(discussions, activeDiscussionId, direction, agentFilter, grouping.view, collapsedGroups, groupSort)
       if (adjacent) handleSelectDiscussion(adjacent.id)
     }
 
@@ -1019,7 +1024,7 @@ export function ChatView({
       environment.document.removeEventListener("keydown", handleKeyDown)
       environment.document.removeEventListener(FLOATING_NOVA_NAVIGATION_EVENT, handleNavigationEvent)
     }
-  }, [activeDiscussionId, agentFilter, collapsedDiscussionGroups, discussions, grouping.view, groupSort, environment.document, floating, handleSelectDiscussion, openNewDiscussion])
+  }, [activeDiscussionId, agentFilter, collapsedGroups, discussions, grouping.view, groupSort, environment.document, floating, handleSelectDiscussion, openNewDiscussion])
 
   const handleConfidentialToggle = useCallback(async (checked: boolean) => {
     if (!activeDiscussionId || confidentialityPending) return
@@ -1274,7 +1279,7 @@ export function ChatView({
     infoSources.skills, serverRequests, skillRequests])
   // Discussion grouping, as the sidebar row uses it: no label (grouping off, confidential, closed or a
   // stale title) changes nothing in the hero.
-  const groupLabel = activeDiscussion && settings.groupDiscussions ? discussionLabel(activeDiscussion, grouping.view) : undefined
+  const groupLabel = activeDiscussion && projectGrouping ? discussionLabel(activeDiscussion, grouping.view) : undefined
   const groupVisual = groupLabel?.group ? grouping.view?.groups?.find(group => group.name === groupLabel.group) : undefined
   const sessionInfoProps = {
     stats: sessionStats,
@@ -1703,20 +1708,26 @@ export function ChatView({
             <>
               <DropdownMenuGroup>
                 <DropdownMenuLabel>Grouping</DropdownMenuLabel>
-                <DropdownMenuCheckboxItem checked={!!settings.groupDiscussions} onCheckedChange={checked => setSettings({ groupDiscussions: checked === true })}>
-                  Group by project
-                </DropdownMenuCheckboxItem>
+                <DropdownMenuRadioGroup
+                  aria-label="Group by"
+                  value={groupingMode}
+                  onValueChange={value => setSettings({ discussionGrouping: value as DiscussionGroupingMode })}
+                >
+                  {discussionGroupingOptions.map(({ value, label }) => (
+                    <DropdownMenuRadioItem key={value} value={value}>{label}</DropdownMenuRadioItem>
+                  ))}
+                </DropdownMenuRadioGroup>
                 <div className="ms-3 border-s border-border ps-1">
                   <DropdownMenuCheckboxItem
                     checked={settings.refineDiscussionTitles}
-                    disabled={!settings.groupDiscussions}
+                    disabled={!projectGrouping}
                     onCheckedChange={checked => setSettings({ refineDiscussionTitles: checked === true })}
                   >
                     Refine titles
                   </DropdownMenuCheckboxItem>
                   <DropdownMenuCheckboxItem
                     checked={settings.useDiscussionThumbnails}
-                    disabled={!settings.groupDiscussions}
+                    disabled={!projectGrouping}
                     onCheckedChange={checked => setSettings({ useDiscussionThumbnails: checked === true })}
                   >
                     Use thumbnail images
@@ -1728,7 +1739,7 @@ export function ChatView({
                     onValueChange={value => setSettings({ discussionGroupSort: value as DiscussionGroupSortMode })}
                   >
                     {discussionGroupSortOptions.map(({ value, label }) => (
-                      <DropdownMenuRadioItem key={value} value={value} disabled={!settings.groupDiscussions}>
+                      <DropdownMenuRadioItem key={value} value={value} disabled={!groupingEnabled}>
                         {label}
                       </DropdownMenuRadioItem>
                     ))}
@@ -1740,7 +1751,7 @@ export function ChatView({
                     onValueChange={value => setSettings({ groupedDiscussionSort: value as GroupedDiscussionSortMode })}
                   >
                     {groupedDiscussionSortOptions.map(({ value, label }) => (
-                      <DropdownMenuRadioItem key={value} value={value} disabled={!settings.groupDiscussions}>
+                      <DropdownMenuRadioItem key={value} value={value} disabled={!groupingEnabled}>
                         {label}
                       </DropdownMenuRadioItem>
                     ))}
@@ -2423,14 +2434,14 @@ export function ChatView({
                   heartbeatAgents={heartbeatAgents}
                   showAvatars={showDiscussionAvatars}
                   grouping={grouping.view}
-                  groupingEnabled={!!settings.groupDiscussions}
+                  groupingEnabled={groupingEnabled}
                   refineTitles={settings.refineDiscussionTitles}
                   useThumbnails={settings.useDiscussionThumbnails}
                   groupingLoading={grouping.loading}
                   groupingUnavailable={grouping.unavailable}
                   groupingRetryPending={grouping.retryPending}
                   onRetryGrouping={grouping.retry}
-                  collapsedGroups={collapsedDiscussionGroups}
+                  collapsedGroups={collapsedGroups}
                   onToggleGroup={toggleDiscussionGroup}
                   groupSort={groupSort}
                   onReorderGroups={reorderDiscussionGroups}

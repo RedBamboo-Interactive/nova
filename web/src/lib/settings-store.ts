@@ -1,14 +1,19 @@
 import type { FriezeDensity } from "@redbamboo/chat"
 import { createLocalStore } from "@redbamboo/utility"
-import type { DiscussionGroupSortMode, GroupedDiscussionSortMode } from "./discussion-grouping"
+import type { DiscussionGroupingMode, DiscussionGroupSortMode, GroupedDiscussionSortMode, MetadataGroupingMode } from "./discussion-grouping"
 import type { HiddenFriezeMarkers } from "./frieze-marker-settings"
 
 export type LocalSettings = {
   showAvatar: boolean
   /** Agent avatars on discussion rows; off shows the plain status icon. */
   showDiscussionAvatars: boolean
-  /** Optional automatic project sections in the open discussion list. */
+  /** Previous project toggle, read when a saved profile has no grouping mode yet. */
   groupDiscussions: boolean
+  discussionGrouping?: DiscussionGroupingMode
+  metadataGroupPreferences: Partial<Record<MetadataGroupingMode, {
+    order: string[]
+    collapsed: (string | null)[]
+  }>>
   refineDiscussionTitles: boolean
   useDiscussionThumbnails: boolean
   discussionGroupSort: DiscussionGroupSortMode
@@ -31,6 +36,7 @@ export const settingsStore = createLocalStore<LocalSettings>("nova_settings", {
   showAvatar: true,
   showDiscussionAvatars: true,
   groupDiscussions: false,
+  metadataGroupPreferences: {},
   refineDiscussionTitles: true,
   useDiscussionThumbnails: true,
   discussionGroupSort: "activity",
@@ -47,6 +53,26 @@ export const settingsStore = createLocalStore<LocalSettings>("nova_settings", {
   hiddenFriezeMarkers: { live: [], discussions: [] },
   friezeDensity: "detailed",
 })
+
+const emptyGroupPreferences = { order: [], collapsed: [] }
+
+export function discussionGroupPreferences(settings: LocalSettings, mode: DiscussionGroupingMode) {
+  return mode === "agent" || mode === "node"
+    ? settings.metadataGroupPreferences[mode] ?? emptyGroupPreferences
+    : { order: settings.discussionGroupOrder, collapsed: settings.collapsedDiscussionGroups }
+}
+
+export function saveDiscussionGroupPreferences(
+  settings: LocalSettings,
+  mode: DiscussionGroupingMode,
+  preferences: { order: string[]; collapsed: (string | null)[] },
+) {
+  if (mode === "agent" || mode === "node") {
+    settingsStore.set({ metadataGroupPreferences: { ...settings.metadataGroupPreferences, [mode]: preferences } })
+  } else {
+    settingsStore.set({ discussionGroupOrder: preferences.order, collapsedDiscussionGroups: preferences.collapsed })
+  }
+}
 
 export const getSettings = settingsStore.get
 export const setSettings = settingsStore.set

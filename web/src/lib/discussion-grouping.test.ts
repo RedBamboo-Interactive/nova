@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { discussionLabel, discussionSections, groupingInputKey, groupingStillVisible, moveDiscussionGroup, type DiscussionGroupingSort, type DiscussionGroupSortMode, type DiscussionGroupingView } from "./discussion-grouping.ts"
+import { discussionGroupingMode, discussionLabel, discussionSections, metadataDiscussionGroup, groupingInputKey, groupingStillVisible, moveDiscussionGroup, type DiscussionGroupingSort, type DiscussionGroupSortMode, type DiscussionGroupingView } from "./discussion-grouping.ts"
 import { getAdjacentSidebarDiscussion, getSidebarDiscussionOrder } from "./discussion-navigation.ts"
 import type { DiscussionInfo } from "./types.ts"
 const make = (id: string, title = id, extra: Partial<DiscussionInfo> = {}): DiscussionInfo => ({ id, entityId: id, title, type: "chat", status: "idle", sessionId: null, agentId: "nova", messageCount: 1, lastReadAt: null, createdAt: "2026-11-19T00:00:00Z", lastActivity: "2026-11-19T00:00:00Z", ...extra })
@@ -17,6 +17,46 @@ test("groups every visible chat once and keeps live outside groups", () => {
   assert.equal(new Set(order).size, order.length)
   assert.deepEqual(getSidebarDiscussionOrder(rows, null).map(d => d.id), ["live", "triage", "hud", "icons", "roleplay", "cloud"])
 })
+test("new grouping choices preserve the legacy project preference", () => {
+  assert.equal(discussionGroupingMode({ groupDiscussions: true }), "project")
+  assert.equal(discussionGroupingMode({ groupDiscussions: false }), "none")
+  assert.equal(discussionGroupingMode({ groupDiscussions: true, discussionGrouping: "none" }), "none")
+  assert.equal(discussionGroupingMode({ groupDiscussions: true, discussionGrouping: "node" }), "node")
+})
+
+test("Agent grouping uses stable identity and shares filtered and collapsed order with navigation", () => {
+  const data = [
+    make("one"), make("two", "two", { agentId: "other" }), make("three", "three", { confidential: true }),
+    rows[5], rows[6],
+  ]
+  const names = new Map([["nova", "Same name"], ["other", "Same name"]])
+  const sort: DiscussionGroupingSort = {
+    mode: "manual", manualOrder: ["agent:other", "agent:nova"],
+    groupFor: discussion => metadataDiscussionGroup(discussion, "agent", names),
+  }
+  const sections = discussionSections(data, null, sort)
+  assert.deepEqual(sections.slice(0, 2).map(section => [section.key, section.name]), [
+    ["agent:other", "Same name"], ["agent:nova", "Same name"],
+  ])
+  assert.deepEqual(getSidebarDiscussionOrder(data, null, null, [], sort).map(row => row.id), ["live", "two", "one", "three"])
+  assert.equal(getAdjacentSidebarDiscussion(data, "live", 1, null, null, ["agent:other"], sort)?.id, "one")
+  assert.deepEqual(getSidebarDiscussionOrder(data, "nova", null, [], sort).map(row => row.id), ["live", "one", "three"])
+})
+
+test("Node grouping follows configured placement and handles automatic and unavailable nodes", () => {
+  const names = new Map([["studio", "Studio PC"]])
+  const data = [make("automatic"), make("pinned", "Pinned", { nodeId: "studio" }), make("missing", "Missing", { nodeId: "retired" })]
+  const sort: DiscussionGroupingSort = {
+    mode: "alphabetical", manualOrder: [],
+    groupFor: discussion => metadataDiscussionGroup(discussion, "node", names),
+  }
+  assert.deepEqual(discussionSections(data, null, sort).map(section => [section.name, section.items[0].id]), [
+    ["Automatic", "automatic"], ["Studio PC", "pinned"], ["Unavailable node", "missing"],
+  ])
+  assert.equal(metadataDiscussionGroup({ ...data[1], status: "archiving" }, "node", names), undefined)
+  assert.equal(discussionLabel(data[1], null), undefined)
+})
+
 test("keyboard navigation follows grouped visible order", () => {
   assert.equal(getAdjacentSidebarDiscussion(rows, "icons", 1, null, view)?.id, "triage")
   assert.equal(getAdjacentSidebarDiscussion(rows, "hud", -1, null, view)?.id, "live")

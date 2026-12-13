@@ -22,8 +22,41 @@ export interface DiscussionGroupingView {
   /** Remaining wait before the server allows another pass. Not a failure. */
   nextPassAfterSeconds?: number
 }
-export interface DiscussionSection { name: string | null; icon: string; thumbnailDiscussionId?: string; thumbnailTarget?: string; items: DiscussionInfo[] }
-type NamedDiscussionSection = DiscussionSection & { name: string }
+export interface DiscussionSection { key: string | null; name: string | null; icon: string; thumbnailDiscussionId?: string; thumbnailTarget?: string; items: DiscussionInfo[] }
+type NamedDiscussionSection = DiscussionSection & { key: string; name: string }
+
+export const discussionGroupingOptions = [
+  { value: "none", label: "None" },
+  { value: "project", label: "Project" },
+  { value: "agent", label: "Agent" },
+  { value: "node", label: "Node" },
+] as const
+
+export type DiscussionGroupingMode = typeof discussionGroupingOptions[number]["value"]
+export type MetadataGroupingMode = Extract<DiscussionGroupingMode, "agent" | "node">
+
+export function discussionGroupingMode(settings: { discussionGrouping?: DiscussionGroupingMode; groupDiscussions: boolean }): DiscussionGroupingMode {
+  return settings.discussionGrouping ?? (settings.groupDiscussions ? "project" : "none")
+}
+
+export interface DiscussionGroupIdentity { key: string; name: string; icon: string }
+
+export function metadataDiscussionGroup(
+  discussion: DiscussionInfo,
+  mode: MetadataGroupingMode,
+  names: ReadonlyMap<string, string>,
+): DiscussionGroupIdentity | undefined {
+  if (discussion.type !== "chat" || discussion.status === "archiving" || discussion.status === "archived") return undefined
+  if (mode === "agent") {
+    const name = discussion.agentId && names.get(discussion.agentId)
+    return name ? { key: "agent:" + discussion.agentId, name, icon: "user" }
+      : { key: "agent:unknown", name: "Unknown agent", icon: "user" }
+  }
+  if (!discussion.nodeId) return { key: "automatic", name: "Automatic", icon: "shuffle" }
+  const name = names.get(discussion.nodeId)
+  return name ? { key: "node:" + discussion.nodeId, name, icon: "desktop-tower" }
+    : { key: "unavailable", name: "Unavailable node", icon: "desktop-tower" }
+}
 
 export const discussionGroupSortOptions = [
   { value: "activity", label: "Most recent activity" },
@@ -47,10 +80,11 @@ export interface DiscussionGroupingSort {
   manualOrder: readonly string[]
   discussionMode?: GroupedDiscussionSortMode
   refineTitles?: boolean
+  groupFor?: (discussion: DiscussionInfo) => DiscussionGroupIdentity | undefined
 }
 
 const titleCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" })
-const icons = new Set(["chats-circle", "image", "paint-brush", "film-strip", "music-notes", "book-open", "code", "cloud", "hard-drives", "feather", "mountains", "leaf", "layout", "cube"])
+const icons = new Set(["chats-circle", "image", "paint-brush", "film-strip", "music-notes", "book-open", "code", "cloud", "hard-drives", "feather", "mountains", "leaf", "layout", "cube", "user", "shuffle", "desktop-tower"])
 export const groupingIcon = (value: string | undefined) => value && icons.has(value) ? value : "chats-circle"
 
 // Keep these steps in sync with DiscussionGroupingPolicy.ContextRevision.
@@ -100,12 +134,14 @@ export function discussionSections(
   const sections = new Map<string, NamedDiscussionSection>()
   const loose: DiscussionInfo[] = []
   for (const discussion of discussions) {
-    const label = discussionLabel(discussion, view)
-    if (!label?.group) { loose.push(discussion); continue }
-    const visual = view?.groups?.find(g => g.name === label.group)
-    const group = sections.get(label.group) ?? { name: label.group, icon: groupingIcon(visual?.icon), items: [] }
+    const project = discussionLabel(discussion, view)?.group
+    const visual = view?.groups?.find(g => g.name === project)
+    const identity = sort?.groupFor ? sort.groupFor(discussion)
+      : project ? { key: project, name: project, icon: groupingIcon(visual?.icon) } : undefined
+    if (!identity) { loose.push(discussion); continue }
+    const group = sections.get(identity.key) ?? { ...identity, items: [] }
     group.items.push(discussion)
-    sections.set(label.group, group)
+    sections.set(identity.key, group)
   }
   const result: NamedDiscussionSection[] = []
   for (const name of [...(view?.groupOrder ?? []), ...sections.keys()]) {
@@ -124,7 +160,7 @@ export function discussionSections(
   const mode = sort?.mode ?? "activity"
   if (mode === "manual") {
     const ranks = new Map(sort?.manualOrder.map((name, index) => [name, index]))
-    const rank = (section: NamedDiscussionSection) => ranks.get(section.name) ?? ranks.size
+    const rank = (section: NamedDiscussionSection) => ranks.get(section.key) ?? ranks.size
     result.sort((a, b) => rank(a) - rank(b))
   } else if (mode === "alphabetical") {
     result.sort((a, b) => titleCollator.compare(a.name, b.name))
@@ -143,10 +179,10 @@ export function discussionSections(
     for (const section of result) sortDiscussionRows(section.items, view, discussionMode, sort.refineTitles ?? true)
     sortDiscussionRows(loose, view, discussionMode, sort.refineTitles ?? true)
   }
-  return loose.length ? [...result, { name: null, icon: "chats-circle", items: loose }] : result
+  return loose.length ? [...result, { key: null, name: null, icon: "chats-circle", items: loose }] : result
 }
 
-/** Move among visible projects while leaving hidden projects in their saved slots. */
+/** Move among visible groups while leaving hidden groups in their saved slots. */
 export function moveDiscussionGroup(
   order: readonly string[],
   visibleNames: readonly string[],

@@ -3,10 +3,9 @@ import { useNavigate } from "react-router-dom"
 import { useCommand } from "@redbamboo/utility"
 import { DiscussionSearchOpenContext, SearchOverlay } from "../../components/discussion/search-overlay"
 import { NewDiscussionPicker } from "../../components/new-discussion-picker"
-import { useAgents } from "../../hooks/use-agents"
 import { useLocalSettings } from "../../hooks/use-local-settings"
 import { getAdjacentSidebarDiscussion } from "../../lib/discussion-navigation"
-import { useDisc, useSidebarGrouping } from "../../App"
+import { useDisc, useNovaAgents, useSidebarGrouping } from "../../App"
 import { OPEN_CHAT_STATE } from "../../lib/new-discussion-draft"
 import { novaExecution } from "../../lib/api"
 
@@ -23,8 +22,8 @@ function DiscussionCommands({ navigate, onNewDiscussion }: { navigate: (path: st
     archiveDiscussion,
     interruptDiscussion,
   } = useDisc()
-  const { agentFilter, collapsedDiscussionGroups } = useLocalSettings()
-  const { grouping, groupSort } = useSidebarGrouping()
+  const { agentFilter } = useLocalSettings()
+  const { grouping, groupSort, collapsedGroups } = useSidebarGrouping()
 
   useCommand("nova-new-discussion", {
     label: "New Discussion",
@@ -42,7 +41,7 @@ function DiscussionCommands({ navigate, onNewDiscussion }: { navigate: (path: st
     shortcut: "Alt+ArrowDown",
     keywords: ["switch", "cycle", "next", "tab"],
     action: () => {
-      const next = getAdjacentSidebarDiscussion(discussions, activeDiscussionId, 1, agentFilter, grouping.view, collapsedDiscussionGroups, groupSort)
+      const next = getAdjacentSidebarDiscussion(discussions, activeDiscussionId, 1, agentFilter, grouping.view, collapsedGroups, groupSort)
       if (next) navigate(`/apps/nova/chat/${next.id}`)
     },
   })
@@ -54,7 +53,7 @@ function DiscussionCommands({ navigate, onNewDiscussion }: { navigate: (path: st
     shortcut: "Alt+ArrowUp",
     keywords: ["switch", "cycle", "previous", "prev", "tab"],
     action: () => {
-      const prev = getAdjacentSidebarDiscussion(discussions, activeDiscussionId, -1, agentFilter, grouping.view, collapsedDiscussionGroups, groupSort)
+      const prev = getAdjacentSidebarDiscussion(discussions, activeDiscussionId, -1, agentFilter, grouping.view, collapsedGroups, groupSort)
       if (prev) navigate(`/apps/nova/chat/${prev.id}`)
     },
   })
@@ -121,7 +120,7 @@ function SearchCommand({ onOpen }: { onOpen: () => void }) {
 }
 
 function AppDiscussionSearch({ onClose, onNavigate }: { onClose: () => void; onNavigate: (id: string) => void }) {
-  const { agents } = useAgents()
+  const { agents } = useNovaAgents()
   return <SearchOverlay agents={agents} onClose={onClose} onNavigate={onNavigate} />
 }
 

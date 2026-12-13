@@ -20,11 +20,11 @@ export function getSidebarDiscussionOrder(
     if (discussion.type === "live") live.push(discussion)
     else if (discussion.type === "chat") chat.push(discussion)
   }
-  if (!grouping) return [...live, ...chat]
+  if (!grouping && !groupSort?.groupFor) return [...live, ...chat]
 
   const sections = discussionSections(chat, grouping, groupSort)
   if (!sections.some(section => section.name !== null)) return [...live, ...chat]
-  return [...live, ...sections.flatMap(section => collapsedGroups.includes(section.name) ? [] : section.items)]
+  return [...live, ...sections.flatMap(section => collapsedGroups.includes(section.key) ? [] : section.items)]
 }
 
 /** Resolve Alt+Up/Down against visible sidebar rows, including wraparound. */

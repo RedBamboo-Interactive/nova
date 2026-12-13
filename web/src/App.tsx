@@ -1,16 +1,18 @@
-import { useRef, useMemo, createContext, useContext } from "react"
+import { useEffect, useRef, useMemo, useState, createContext, useContext } from "react"
 import { useRoutes, useLocation } from "react-router-dom"
 import {
   useWsSubscribe,
   usePluginBreadcrumbs,
 } from "@redbamboo/utility"
-import { useUiEnvironment } from "@redbamboo/ui"
+import { fetchRunOnNodes, parseRunOnNodes, useUiEnvironment } from "@redbamboo/ui"
 import { AppShell } from "./components/layout/app-shell"
 import { useDiscussions } from "./hooks/use-discussions"
 import { useEventTypes } from "./hooks/use-event-types"
 import { useDiscussionGrouping } from "./hooks/use-discussion-grouping"
 import { useLocalSettings } from "./hooks/use-local-settings"
-import type { DiscussionGroupingSort } from "./lib/discussion-grouping"
+import { discussionGroupingMode, metadataDiscussionGroup, type DiscussionGroupingMode, type DiscussionGroupingSort } from "./lib/discussion-grouping"
+import { discussionGroupPreferences } from "./lib/settings-store"
+import { useAgents } from "./hooks/use-agents"
 import type { WsEvent } from "./lib/types"
 import { createRoutes } from "./routes"
 import { resolveKnownDiscussion } from "./lib/archive-discussion-store"
@@ -23,6 +25,9 @@ interface AppContext {
   disc: DiscussionsHook
   grouping: ReturnType<typeof useDiscussionGrouping>
   groupSort: DiscussionGroupingSort
+  groupingMode: DiscussionGroupingMode
+  collapsedGroups: readonly (string | null)[]
+  agentDirectory: ReturnType<typeof useAgents>
   pendingContext: PendingVisibleContextController
 }
 
@@ -33,8 +38,35 @@ export function useDisc(): DiscussionsHook {
 }
 
 export function useSidebarGrouping() {
-  const { grouping, groupSort } = useContext(AppContextValue)
-  return { grouping, groupSort }
+  const { grouping, groupSort, groupingMode, collapsedGroups } = useContext(AppContextValue)
+  return { grouping, groupSort, groupingMode, collapsedGroups }
+}
+
+export function useNovaAgents() {
+  return useContext(AppContextValue).agentDirectory
+}
+
+const emptyNodeNames: ReadonlyMap<string, string> = new Map()
+
+function useGroupingNodeNames(enabled: boolean, connected: boolean) {
+  const [names, setNames] = useState(emptyNodeNames)
+  const [revision, setRevision] = useState(0)
+  useWsSubscribe(event => {
+    if (enabled && event.type === "node.updated") setRevision(value => value + 1)
+  })
+
+  useEffect(() => {
+    if (!enabled || !connected || !fetchRunOnNodes || !parseRunOnNodes) return
+    const controller = new AbortController()
+    void fetchRunOnNodes(controller.signal)
+      .then(body => {
+        if (!controller.signal.aborted) setNames(new Map(parseRunOnNodes(body).map(node => [node.id, node.name])))
+      })
+      .catch(() => { /* Keep names from the last successful directory read. */ })
+    return () => controller.abort()
+  }, [enabled, connected, revision])
+
+  return names
 }
 
 export function useNovaPendingContext(): PendingVisibleContextController {
@@ -94,19 +126,35 @@ export function NovaRuntimeProvider({
 }) {
   const { resolve: resolveEventType } = useEventTypes()
   const disc = useDiscussions(resolveEventType)
-  const { groupDiscussions, discussionGroupSort, discussionGroupOrder, groupedDiscussionSort, refineDiscussionTitles } = useLocalSettings()
-  const grouping = useDiscussionGrouping(groupDiscussions && !disc.archiveMode, disc.discussions)
-  const groupSort = useMemo<DiscussionGroupingSort>(() => ({
-    mode: discussionGroupSort,
-    manualOrder: discussionGroupOrder,
-    discussionMode: groupedDiscussionSort,
-    refineTitles: refineDiscussionTitles,
-  }), [discussionGroupSort, discussionGroupOrder, groupedDiscussionSort, refineDiscussionTitles])
+  const settings = useLocalSettings()
+  const groupingMode = discussionGroupingMode(settings)
+  const activeGroupingMode = disc.archiveMode ? "none" : groupingMode
+  const grouping = useDiscussionGrouping(activeGroupingMode === "project", disc.discussions)
+  const agentDirectory = useAgents()
+  const agentNames = useMemo(() => new Map(agentDirectory.agents.map(agent => [agent.id, agent.name])), [agentDirectory.agents])
+  const nodeNames = useGroupingNodeNames(activeGroupingMode === "node", disc.upstreamConnected)
+  const { order, collapsed: collapsedGroups } = discussionGroupPreferences(settings, groupingMode)
+  const { discussionGroupSort, groupedDiscussionSort, refineDiscussionTitles } = settings
+  const groupSort = useMemo<DiscussionGroupingSort>(() => {
+    const groupFor: DiscussionGroupingSort["groupFor"] =
+      activeGroupingMode === "agent" || activeGroupingMode === "node"
+        ? discussion => metadataDiscussionGroup(discussion, activeGroupingMode, activeGroupingMode === "agent" ? agentNames : nodeNames)
+        : undefined
+    return {
+      mode: discussionGroupSort,
+      manualOrder: order,
+      discussionMode: groupedDiscussionSort,
+      refineTitles: refineDiscussionTitles,
+      groupFor,
+    }
+  }, [activeGroupingMode, agentNames, nodeNames, order, discussionGroupSort, groupedDiscussionSort, refineDiscussionTitles])
   const discRef = useRef(disc)
   discRef.current = disc
   const pendingContext = usePendingVisibleContext()
 
-  const appCtx = useMemo<AppContext>(() => ({ disc, grouping, groupSort, pendingContext }), [disc, grouping, groupSort, pendingContext])
+  const appCtx = useMemo<AppContext>(() => ({
+    disc, grouping, groupSort, groupingMode, collapsedGroups, agentDirectory, pendingContext,
+  }), [disc, grouping, groupSort, groupingMode, collapsedGroups, agentDirectory, pendingContext])
   return (
     <>
       <WsDiscussionBridge discRef={discRef} />
