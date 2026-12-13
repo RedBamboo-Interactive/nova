@@ -27,7 +27,7 @@ An explicit event from the voice layer can supply controls for a scene. It takes
       "controls": { "smile": 0.62, "squint": 0.19, "tilt": 0.28 }
     }
 
-The automatic path works from current caption events. Luna and Sol can later emit the explicit event. Optional actions are separate authored scene images resolved by the exact outfit fingerprint. An action cue such as `pet_cat` can use an image supplied for that outfit. The expression renderer continues to respond to dialogue without an action library.
+The automatic path works from current caption events. The agent can later emit the explicit event. Optional actions are separate authored scene images resolved by the exact outfit fingerprint. An action cue such as `pet_cat` can use an image supplied for that outfit. The expression renderer continues to respond to dialogue without an action library.
 
 ## Local renderer
 

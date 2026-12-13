@@ -66,13 +66,13 @@ The mobile PWA depends on foreground browser microphone access.
 
 ## Call activity
 
-A Luna handoff creates a square in the call transcript. For exact-turn Voice
-Pipeline delegations, Nova correlates the call, delegation, authorized input
-queue receipt and canonical Sol turn. While a handoff is pending, the shell
-reads the call's private activity projection. Nova pages the compact transcript
-within the matched turn, deduplicates by durable record ID and stops following
-when it has collected the settled activity. The spoken captions and canonical
-discussion history keep their existing paths.
+The same agent can keep talking while a work session researches or acts on the
+request. The call transcript shows actual work activity, spoken captions and
+written replies. Nova correlates each work item with the call, its authorized
+input queue receipt and the exact discussion turn. While work is pending, the
+shell reads the call's private activity projection. Nova pages the matched
+turn's compact transcript, deduplicates by durable record ID and stops
+following when it has collected the settled activity.
 
 The call uses the same thinking and tool squares, details, and navigation as
 a regular Nova discussion. Session details are available on opening a square. A verified
