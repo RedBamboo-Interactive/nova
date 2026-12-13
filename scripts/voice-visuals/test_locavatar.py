@@ -10,7 +10,7 @@ from locavatar import LocAvatar
 
 
 class AcceptedCall:
-    def __init__(self, worker, call, number):
+    def __init__(self, worker, call, number, image):
         self.started = asyncio.Event()
         self.receiving = False
 

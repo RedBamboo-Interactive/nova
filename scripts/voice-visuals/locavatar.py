@@ -9,7 +9,9 @@ import tempfile
 from pathlib import Path
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageOps
+
+from locavatar_stabilizer import PortraitStabilizer
 
 SIZE = 512
 FPS = 24
@@ -26,13 +28,31 @@ PROMPT = (
 log = logging.getLogger(__name__)
 
 
-def encode_frames(rgb: bytes) -> list[bytes]:
-    frames = []
-    for start in range(0, len(rgb), FRAME_BYTES):
-        output = io.BytesIO()
-        Image.frombytes("RGB", (SIZE, SIZE), rgb[start:start + FRAME_BYTES]).save(output, format="JPEG", quality=82)
-        frames.append(output.getvalue())
-    return frames
+class FrameEncoder:
+    def __init__(self, image: bytes):
+        self.image = image
+        self.stabilizer = None
+
+    def encode(self, rgb: bytes) -> list[bytes]:
+        if self.image is not None:
+            image, self.image = self.image, None
+            try:
+                with Image.open(io.BytesIO(image)) as portrait:
+                    if max(portrait.size) <= 4096:
+                        reference = ImageOps.fit(ImageOps.exif_transpose(portrait).convert("RGB"), (SIZE, SIZE),
+                                                 Image.Resampling.LANCZOS)
+                        self.stabilizer = PortraitStabilizer.prepare(np.asarray(reference))
+            except (OSError, ValueError, Image.DecompressionBombError):
+                log.warning("Could not prepare the LocAvatar portrait for stabilization", exc_info=True)
+
+        frames = []
+        for pixels in np.frombuffer(rgb, np.uint8).reshape(-1, SIZE, SIZE, 3):
+            if self.stabilizer is not None:
+                pixels = self.stabilizer.apply(pixels)
+            output = io.BytesIO()
+            Image.fromarray(pixels).save(output, format="JPEG", quality=82)
+            frames.append(output.getvalue())
+        return frames
 
 
 class LocAvatar:
@@ -104,10 +124,10 @@ class LocAvatar:
 
     async def _prepare_portrait(self, image: bytes, extension: str, identity: bytes, request_id: int):
         try:
-            with tempfile.NamedTemporaryFile(dir=self.directory, suffix=extension) as file:
-                file.write(image)
-                file.flush()
-                await self.send({"prepare_portrait": file.name, "id": request_id})
+            with tempfile.TemporaryDirectory(dir=self.directory) as directory:
+                file = Path(directory) / ("portrait" + extension)
+                file.write_bytes(image)
+                await self.send({"prepare_portrait": str(file), "id": request_id})
                 reply = await asyncio.wait_for(self.header(), PORTRAIT_WORKER_TIMEOUT)
             if reply.get("id") == request_id and reply.get("event") == "portrait_error":
                 log.warning("LocAvatar rejected portrait: %s", str(reply.get("message", ""))[:500])
@@ -148,7 +168,7 @@ class LocAvatar:
                     if (not self.ready or self.process is None or self.process.returncode is not None
                             or call.closed or self.identity != identity):
                         return False
-                    self.active = runner = RollingCall(self, call, self.calls)
+                    self.active = runner = RollingCall(self, call, self.calls, image)
                     self.task = asyncio.create_task(runner.run())
                     await runner.started.wait()
                     return runner.receiving
@@ -181,8 +201,9 @@ class LocAvatar:
 
 
 class RollingCall:
-    def __init__(self, worker: LocAvatar, call, number: int):
+    def __init__(self, worker: LocAvatar, call, number: int, image: bytes):
         self.worker, self.call, self.number = worker, call, number
+        self.encoder = FrameEncoder(image)
         self.pending = deque()
         self.sent = 0
         self.receiving = False
@@ -241,7 +262,7 @@ class RollingCall:
                 block += 1
                 self.pending.popleft().unlink(missing_ok=True)
                 if self.receiving:
-                    for jpeg in await asyncio.to_thread(encode_frames, rgb):
+                    for jpeg in await asyncio.to_thread(self.encoder.encode, rgb):
                         self.call.publish(frame, jpeg)
                         frame += 1
         except (OSError, RuntimeError, ValueError, KeyError, asyncio.TimeoutError, asyncio.IncompleteReadError):

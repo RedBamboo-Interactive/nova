@@ -168,6 +168,7 @@ export class VoiceVisualLeg {
   private image: Blob | undefined
   private renderer: RendererAttempt | null = null
   private retryTimer = 0
+  private portraitFallbackTimer = 0
   private failures = 0
   private disposed = false
 
@@ -380,6 +381,7 @@ export class VoiceVisualLeg {
     if (this.mode !== "locavatar" || !ctx || this.disposed) return
     this.audioCutTime = ctx.currentTime
     this.renderer?.timeline.discardFrames()
+    window.clearTimeout(this.portraitFallbackTimer)
     this.surface.publish(null)
     const nodes = this.delayNodes
     if (!nodes) return
@@ -408,6 +410,7 @@ export class VoiceVisualLeg {
   private present(renderer: RendererAttempt, frame: VisualFrame) {
     if (!renderer.presented) {
       renderer.presented = true
+      window.clearTimeout(this.portraitFallbackTimer)
       this.failures = 0
       this.onStatus(null)
     }
@@ -426,11 +429,16 @@ export class VoiceVisualLeg {
   private fail(renderer: RendererAttempt, reason: string) {
     if (this.renderer !== renderer || this.disposed) return
     const closed = this.closeRenderer(renderer)
-    this.surface.publish(null)
     if (this.mode === "liveportrait") {
       this.close()
       this.onStatus(reason)
       return
+    }
+    if (renderer.presented) {
+      // A short video reconnect can resume from the last image without flashing
+      // to the portrait. If recovery takes longer, release the frozen expression.
+      this.portraitFallbackTimer = window.setTimeout(() => this.surface.publish(null),
+        (avatarAudioDelaySeconds + 2) * 1000)
     }
     // The audio graph keeps playing on its original clock. The new frame stream
     // anchors to the first fresh PCM block it accepts and shares no old audio backlog.
@@ -458,6 +466,7 @@ export class VoiceVisualLeg {
     this.preload?.abort()
     if (this.renderer) void this.closeRenderer(this.renderer)
     window.clearTimeout(this.retryTimer)
+    window.clearTimeout(this.portraitFallbackTimer)
     cancelAnimationFrame(this.frameRequest)
     window.clearTimeout(this.cueTimer)
     window.clearTimeout(this.silenceTimer)
