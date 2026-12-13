@@ -203,7 +203,8 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
         onClick={() => onSelect(discussion.id)}
         icon={
           <LiveQuotaBorder discussion={discussion}>
-            <DiscussionRowVisual state={state} mode={iconMode} icon="broadcast" agent={agent} />
+            {/* Live always shows its Agent: the discussion icon setting covers ordinary discussions only. */}
+            <DiscussionRowVisual state={state} mode="agent-avatar" icon="broadcast" agent={agent} />
           </LiveQuotaBorder>
         }
         className={[
@@ -230,7 +231,7 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
       />
       </DiscussionRowTarget>
     )
-  }, [sidebarSelectionId, activeDiscussionId, liveDividerAfter, onSelect, onRotate, onRowAction, onFloat, getAgent, iconMode, stateOf])
+  }, [sidebarSelectionId, activeDiscussionId, liveDividerAfter, onSelect, onRotate, onRowAction, onFloat, getAgent, stateOf])
 
   const renderChatItem = useCallback((discussion: DiscussionInfo) => {
     const label = discussionLabel(discussion, grouping)
@@ -322,7 +323,8 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
         <ItemListRow
           selected={discussion.id === activeDiscussionId}
           onClick={() => onSelect(discussion.id)}
-          icon={<DiscussionRowVisual state={state} mode={iconMode} icon={discussion.type === "live" ? "broadcast" : "archive"} agent={agent} dimmed />}
+          icon={<DiscussionRowVisual state={state} mode={discussion.type === "live" ? "agent-avatar" : iconMode}
+            icon={discussion.type === "live" ? "broadcast" : "archive"} agent={agent} dimmed />}
           title={
             <>
               {discussion.type === "live" && <i className="ph-bold ph-broadcast mr-1.5 text-[10px] text-status-live" />}
