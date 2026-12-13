@@ -8,6 +8,8 @@ const { chromium } = require(require.resolve('playwright', { paths: [path.join(s
 // wait as providerRetry on session.updated and every session read. The row must say why and count
 // down, survive a reload and a reconnect, clear as soon as the stream resumes or the turn ends, and
 // agree across two open clients.
+// RedCompute serializes every frame and read with WhenWritingNull, so a cleared retry arrives as a
+// snapshot WITHOUT providerRetry, never as providerRetry: null. The frames below are shaped that way.
 const retryIn = (seconds, extra) => ({
   reason: 'rate_limited', attempt: 2, maxAttempts: 5, httpStatus: 429, delaySeconds: seconds,
   retryAt: new Date(Date.now() + seconds * 1000).toISOString(), observedAt: new Date().toISOString(),
@@ -65,17 +67,16 @@ async function main() {
       await shot(page, '01-desktop-rate-limited')
       await page.waitForTimeout(2100)
       assert.notEqual(await rowText(page), first, 'the countdown moves')
-      await page.evaluate(() => {
-        retryTest.updated({ status: 'Active', providerRetry: null })
-        retryTest.stream({ type: 'text', content: ' Back.', messageId: 'msg-1', isPartial: true })
-      })
+      // 13 Dec: the live wire omits the null, and the first build kept the row up until the turn ended.
+      await page.evaluate(() => retryTest.updated({ status: 'Active' }))
       await retryRow(page).waitFor({ state: 'detached' })
+      await page.evaluate(() => retryTest.stream({ type: 'text', content: ' Back.', messageId: 'msg-1', isPartial: true }))
       assert.notEqual(await rowText(page), first)
       assert(!/retry|busy|capacity/i.test(await rowText(page)), 'Nova\'s normal activity label is back')
       await shot(page, '02-desktop-cleared')
       assert.deepEqual(errors, [])
       await close()
-      checks.push('live: session.updated providerRetry replaces Responding with "OpenAI busy (429), retry 2/5 in 5:46", ticks, carries the reason in its title, clears with the next delta')
+      checks.push('live: session.updated providerRetry replaces Responding with "OpenAI busy (429), retry 2/5 in 5:46", ticks, carries the reason in its title, clears on the next Active frame, which omits the field as the live wire does')
     }
 
     // ── Phone width, capacity ──
@@ -102,7 +103,7 @@ async function main() {
       assert.match(await rowText(page), /^Connection to OpenAI lost, retry 1\/5 in 1:(59|60|20)$|^Connection to OpenAI lost, retry 1\/5 in 2:00$/)
       checks.push('reload: the history page\'s session carries providerRetry and the row shows it')
 
-      await page.evaluate(() => { retryTest.session.providerRetry = null; retryTest.runtime.handleUpstreamDisconnect() })
+      await page.evaluate(() => { delete retryTest.session.providerRetry; retryTest.runtime.handleUpstreamDisconnect() })
       assert.equal(await rowText(page), 'Reconnecting...', 'reconnecting outranks the retry')
       await page.evaluate(() => retryTest.runtime.handleUpstreamReconnect())
       await retryRow(page).waitFor({ state: 'detached' })
@@ -112,14 +113,15 @@ async function main() {
       await retryRow(page).waitFor()
       checks.push('reconnect: a retry that started while disconnected appears from the reconnect read')
 
-      // A frame from an older RedCompute (no providerRetry key) says nothing and changes nothing.
-      await page.evaluate(() => retryTest.updated({ status: 'Active' }))
-      await page.waitForTimeout(100)
-      assert.equal(await retryRow(page).count(), 1)
-      checks.push('compatibility: a session.updated without the field leaves the status alone')
+      // The reconnect read without the field (the retry ended) clears it too.
+      await page.evaluate(() => { delete retryTest.session.providerRetry; retryTest.runtime.handleUpstreamDisconnect(); retryTest.runtime.handleUpstreamReconnect() })
+      await retryRow(page).waitFor({ state: 'detached' })
+      checks.push('wire shape: a session read without providerRetry (RedCompute omits nulls) clears the row')
 
       // The turn ends: Idle never shows a retry.
-      await page.evaluate(() => { retryTest.session = { id: 'session-live', status: 'Idle', providerRetry: null }; retryTest.updated({ status: 'Idle', providerRetry: null }) })
+      await page.evaluate(retry => retryTest.updated({ status: 'Active', providerRetry: retry }), retryIn(60))
+      await retryRow(page).waitFor()
+      await page.evaluate(() => { retryTest.session = { id: 'session-live', status: 'Idle' }; retryTest.updated({ status: 'Idle' }) })
       await retryRow(page).waitFor({ state: 'detached', timeout: 15000 })
       checks.push('turn end: an Idle session.updated removes the retry row')
       assert.deepEqual(errors, [])

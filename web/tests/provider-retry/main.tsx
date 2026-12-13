@@ -14,8 +14,8 @@ const discussion = { id: "live", entityId: "entity", title: "LIVE fixture", titl
 const page = { direction: "newest", epoch: null, oldestCursor: null, newestCursor: null, hasEarlier: false, hasLater: false, fromSequence: null, throughSequence: null, boundaryComplete: true }
 
 const test = {
-  /** What RedCompute's session reads return: the list, the session read and the history page. */
-  session: { id: "session-live", status: "Active", providerRetry: null as unknown },
+  /** What RedCompute's session reads return: the list, the session read and the history page. Nulls are left out, as on the wire. */
+  session: { id: "session-live", status: "Active" } as { id: string; status: string; providerRetry?: unknown },
   runtime: null as ReturnType<typeof useDiscussions> | null,
   stream: (event: object) => test.runtime!.handleWsEvent({ type: "session.stream", data: { sessionId: "session-live", event } }),
   /** A session.updated frame as RedCompute broadcasts it. */

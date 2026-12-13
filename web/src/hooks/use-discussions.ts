@@ -319,11 +319,11 @@ export function useDiscussions(eventResolver?: EventResolver) {
   // RedCompute's live providerRetry: the provider is waiting to retry a failed model request.
   const [providerRetryByDiscussion, setProviderRetryByDiscussion] = useState<Record<string, ProviderRetryStatus | null>>({})
   /**
-   * A session frame or read says whether its provider is retrying. Only an Active session can be;
-   * a frame from a RedCompute without the field says nothing and changes nothing.
+   * A session frame or read says whether its provider is retrying. Only an Active session can be.
+   * Both are whole session snapshots and RedCompute leaves null fields out of them, so a snapshot
+   * without providerRetry means the retry is over: the stream resumed inside the same turn.
    */
   const applyProviderRetry = useCallback((id: string, session: { status?: string; providerRetry?: unknown }) => {
-    if (session.status === "Active" && !("providerRetry" in session)) return
     const next = session.status === "Active" ? readProviderRetry(session.providerRetry) : null
     setProviderRetryByDiscussion(previous => (previous[id] ?? null) === null && next === null ? previous
       : { ...previous, [id]: next })
