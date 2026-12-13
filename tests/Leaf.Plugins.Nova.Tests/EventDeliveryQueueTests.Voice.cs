@@ -240,7 +240,7 @@ public sealed partial class EventDeliveryQueueTests
         var settings = new VoiceSettingsStore(records, world.Store, world.Agents, new(world.Store));
         var legacyValues = new JsonObject
         {
-            ["voice_preferences"] = new JsonObject { ["language"] = "fr", ["voice"] = "bella" },
+            ["voice_preferences"] = new JsonObject { ["language"] = "fr", ["listeningLanguage"] = "en", ["voice"] = "bella" },
             ["voice_avatar_mode"] = "locavatar",
             ["voice_talk_quality_tier"] = "deep",
         };
@@ -248,7 +248,7 @@ public sealed partial class EventDeliveryQueueTests
         await world.Store.PatchAsync(world.Store.DiscussionId, new JsonObject { ["voice_talk_quality_tier"] = "fast" });
 
         var ct = CancellationToken.None;
-        var expected = new VoicePreferences(Language: "fr", Voice: "bella", AvatarMode: "portrait", TalkQualityTier: "deep");
+        var expected = new VoicePreferences(Language: "fr", ListeningLanguage: "fr", Voice: "bella", AvatarMode: "portrait", TalkQualityTier: "deep");
         Assert.Equal(expected, await settings.ReadAsync(owner, ct));
         Assert.Equal(VoicePreferences.Empty, await settings.ReadAsync(second, ct));
         Assert.Null(await settings.SaveAsync(owner, new JsonObject { ["qualityTier"] = "fast" }, ct));
@@ -258,12 +258,19 @@ public sealed partial class EventDeliveryQueueTests
         await Task.WhenAll(
             settings.SaveAsync(owner, new JsonObject { ["talkQualityTier"] = null }, ct),
             settings.SaveAsync(owner, new JsonObject { ["avatarMode"] = "portrait" }, ct));
-        await settings.SaveAsync(second, new JsonObject { ["language"] = "en" }, ct);
+        await settings.SaveAsync(second, new JsonObject { ["language"] = "de", ["listeningLanguage"] = "es" }, ct);
         await world.Store.PatchAsync(world.Store.AgentId, new JsonObject { ["voice_talk_quality_tier"] = "standard" });
 
         Assert.Equal(expected with { AvatarMode = "portrait", TalkQualityTier = null },
             await new VoiceSettingsStore(records, world.Store, world.Agents, new(world.Store)).ReadAsync(owner, ct));
-        Assert.Equal(new VoicePreferences(Language: "en"), await settings.ReadAsync(second, ct));
+        Assert.Equal(new VoicePreferences(Language: "de", ListeningLanguage: "de"), await settings.ReadAsync(second, ct));
+
+        await settings.SaveAsync(second, new JsonObject { ["listeningLanguage"] = "it" }, ct);
+        Assert.Equal(new VoicePreferences(Language: "it", ListeningLanguage: "it"), await settings.ReadAsync(second, ct));
+
+        await settings.SaveAsync(second, new JsonObject { ["language"] = null }, ct);
+        Assert.Equal(VoicePreferences.Empty, await settings.ReadAsync(second, ct));
+        Assert.All(records.All, record => Assert.False(record.Data.ContainsKey("listeningLanguage")));
     }
 
     private sealed class VoiceFixture : IDisposable
