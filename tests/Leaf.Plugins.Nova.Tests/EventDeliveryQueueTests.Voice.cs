@@ -248,7 +248,7 @@ public sealed partial class EventDeliveryQueueTests
         await world.Store.PatchAsync(world.Store.DiscussionId, new JsonObject { ["voice_talk_quality_tier"] = "fast" });
 
         var ct = CancellationToken.None;
-        var expected = new VoicePreferences(Language: "fr", Voice: "bella", AvatarMode: "locavatar", TalkQualityTier: "deep");
+        var expected = new VoicePreferences(Language: "fr", Voice: "bella", AvatarMode: "portrait", TalkQualityTier: "deep");
         Assert.Equal(expected, await settings.ReadAsync(owner, ct));
         Assert.Equal(VoicePreferences.Empty, await settings.ReadAsync(second, ct));
         Assert.Null(await settings.SaveAsync(owner, new JsonObject { ["qualityTier"] = "fast" }, ct));

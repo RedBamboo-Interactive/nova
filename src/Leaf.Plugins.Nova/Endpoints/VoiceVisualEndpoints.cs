@@ -28,7 +28,7 @@ public static class VoiceVisualEndpoints
         group.MapMethods("/discussions/{id}/voice-sessions/{voiceSessionId}/visuals/{action}",
             ["GET", "POST", "DELETE"], RelayAsync)
             .WithSummary("Streams ephemeral avatar frames for the caller's current voice leg.")
-            .WithDescription("An initial LivePortrait or LocAvatar request supplies a portrait. The renderer accepts assistant audio or expression cues and streams its output over a separate channel.");
+            .WithDescription("An initial LivePortrait request supplies a portrait. The renderer streams updated stills in response to expression cues.");
     }
 
     private static async Task RelayAsync(string id, string voiceSessionId, string action, HttpContext ctx,
@@ -46,9 +46,8 @@ public static class VoiceVisualEndpoints
         var triplet = (ctx.Request.Method, action);
         var allowed = triplet switch
         {
-            ("POST", "liveportrait" or "locavatar") =>
+            ("POST", "liveportrait") =>
                 ctx.Request.ContentLength is > 0 and <= 4_194_304 && ctx.Request.ContentType is "image/png" or "image/jpeg" or "image/webp",
-            ("POST", "audio") => ctx.Request.ContentLength == 48_000 && ctx.Request.ContentType == "application/octet-stream",
             ("POST", "cue") => ctx.Request.ContentLength is > 0 and <= 1024 && ctx.Request.ContentType == "application/json",
             ("GET", "frames") or ("DELETE", "close") => ctx.Request.ContentLength is null or 0,
             _ => false,

@@ -42,8 +42,23 @@ public sealed class VoicePreferencesTests
 
         Assert.Equal("liveportrait", discussion.Over(agent).AvatarMode);
         Assert.Equal("portrait", (discussion with { AvatarMode = "portrait" }).Over(agent).AvatarMode);
-        Assert.Equal("locavatar", VoicePreferences.Read(new VoicePreferences(AvatarMode: "locavatar").Patch()).AvatarMode);
         Assert.False(new VoicePreferences(AvatarMode: "unknown").IsValid);
+    }
+
+    [Fact]
+    public void Retired_avatar_mode_falls_back_to_portrait_and_keeps_other_settings()
+    {
+        var stored = new VoicePreferences(Language: "fr", Voice: "bella", TalkQualityTier: "fast").Patch();
+        stored[VoicePreferences.AvatarModeKey] = "locavatar";
+        var read = VoicePreferences.Read(stored);
+        Assert.Equal(new VoicePreferences(Language: "fr", Voice: "bella", AvatarMode: "portrait",
+            TalkQualityTier: "fast"), read);
+        Assert.Equal("portrait", read.Over(new VoicePreferences(AvatarMode: "liveportrait")).AvatarMode);
+
+        var account = JsonNode.Parse("""{"avatarMode":"locavatar","listeningLanguage":"fr","voice":"bella"}""");
+        Assert.Equal(new VoicePreferences(ListeningLanguage: "fr", Voice: "bella", AvatarMode: "portrait"),
+            VoicePreferences.ReadSettings(account));
+        Assert.Equal("portrait", new VoicePreferences(AvatarMode: "locavatar").Patch()[VoicePreferences.AvatarModeKey]?.GetValue<string>());
     }
 
     [Fact]
@@ -66,13 +81,13 @@ public sealed class VoicePreferencesTests
     [Fact]
     public void Audio_only_patches_preserve_avatar_and_explicit_null_clears_it()
     {
-        var saved = new VoicePreferences(AvatarMode: "locavatar").Patch();
+        var saved = new VoicePreferences(AvatarMode: "liveportrait").Patch();
         var legacy = new VoicePreferences(Voice: "bella").Patch(writeAvatarMode: false);
         foreach (var property in legacy)
             saved[property.Key] = property.Value?.DeepClone();
 
         var afterLegacySave = VoicePreferences.Read(saved);
-        Assert.Equal("locavatar", afterLegacySave.AvatarMode);
+        Assert.Equal("liveportrait", afterLegacySave.AvatarMode);
         Assert.Equal("bella", afterLegacySave.Voice);
         var reset = afterLegacySave with { AvatarMode = null };
         Assert.Null(VoicePreferences.Read(reset.Patch()).AvatarMode);

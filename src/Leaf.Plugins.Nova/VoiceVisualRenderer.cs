@@ -47,13 +47,8 @@ public sealed class VoiceVisualRenderer : IDisposable
             var modes = json.RootElement.GetProperty("modes").EnumerateArray()
                 .Where(mode => mode.ValueKind == System.Text.Json.JsonValueKind.String)
                 .Select(mode => mode.GetString())
-                .Where(mode => mode is "liveportrait" or "locavatar").Distinct().ToArray();
-            var preparableModes = json.RootElement.TryGetProperty("preparableModes", out var preparable)
-                && preparable.ValueKind == System.Text.Json.JsonValueKind.Array
-                && preparable.EnumerateArray().Any(mode => mode.ValueKind == System.Text.Json.JsonValueKind.String
-                    && mode.GetString() == "locavatar")
-                ? new[] { "locavatar" } : Array.Empty<string>();
-            return Results.Json(new { modes, preparableModes });
+                .Where(mode => mode is "liveportrait").Distinct().ToArray();
+            return Results.Json(new { modes });
         }
         catch (Exception exception) when (exception is HttpRequestException or OperationCanceledException
             or System.Text.Json.JsonException or InvalidOperationException or IOException or KeyNotFoundException)

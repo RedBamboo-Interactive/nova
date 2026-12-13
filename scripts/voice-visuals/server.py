@@ -26,7 +26,6 @@ log = logging.getLogger(__name__)
 
 @dataclass
 class Call:
-    mode: str
     portrait_hash: str
     frames: asyncio.Queue = field(default_factory=lambda: asyncio.Queue(64))
     closed: bool = False
@@ -60,8 +59,8 @@ class Call:
 
 
 class Service:
-    def __init__(self, staging: Path, portrait_models: Path | None, emotion_model: Path | None, loc=None, actions=None):
-        self.staging, self.portrait_models, self.loc = staging, portrait_models, loc
+    def __init__(self, staging: Path, portrait_models: Path | None, emotion_model: Path | None, actions=None):
+        self.staging, self.portrait_models = staging, portrait_models
         self.actions = actions or {}
         self.portrait = None
         self.emotion_model = emotion_model
@@ -74,8 +73,7 @@ class Service:
         app = web.Application(client_max_size=MAX_IMAGE, middlewares=[loopback_only])
         app.add_routes([
             web.get("/options", self.options),
-            web.post(r"/calls/{id:[a-zA-Z0-9_-]{1,120}}/{mode:liveportrait|locavatar}", self.open),
-            web.post(r"/calls/{id:[a-zA-Z0-9_-]{1,120}}/audio", self.audio),
+            web.post(r"/calls/{id:[a-zA-Z0-9_-]{1,120}}/liveportrait", self.open),
             web.post(r"/calls/{id:[a-zA-Z0-9_-]{1,120}}/cue", self.cue),
             web.get(r"/calls/{id:[a-zA-Z0-9_-]{1,120}}/frames", self.frames),
             web.delete(r"/calls/{id:[a-zA-Z0-9_-]{1,120}}", self.close),
@@ -90,8 +88,6 @@ class Service:
     async def start(self, _app):
         if self.portrait_models is not None and self.emotion_model is not None:
             self.warming = asyncio.create_task(self.warm_portrait())
-        if self.loc is not None:
-            self.loc.warm()
 
     async def warm_portrait(self):
         def load():
@@ -105,37 +101,21 @@ class Service:
             log.exception("Could not load LivePortrait")
 
     async def shutdown(self, _app):
-        if self.loc is not None:
-            self.loc.shutting_down = True
         for key in list(self.calls):
             await self.drop(key)
-        if self.loc is not None:
-            await self.loc.shutdown()
         if self.warming is not None:
             await self.warming
         self.executor.shutdown(wait=True)
 
-    def modes(self):
-        modes = []
-        if self.portrait is not None:
-            modes.append("liveportrait")
-        if self.loc is not None and self.loc.ready:
-            modes.append("locavatar")
-        return modes
-
     async def options(self, _request):
-        return web.json_response({
-            "modes": self.modes(),
-            "preparableModes": ["locavatar"] if self.loc is not None else [],
-        })
+        return web.json_response({"modes": ["liveportrait"] if self.portrait is not None else []})
 
     async def open(self, request):
-        key, mode = request.match_info["id"], request.match_info["mode"]
+        key = request.match_info["id"]
         previous = self.calls.get(key)
         if previous is not None:
             raise web.HTTPConflict()
-        supported = self.loc is not None if mode == "locavatar" else self.portrait is not None
-        if len(self.calls) >= MAX_CALLS or not supported:
+        if len(self.calls) >= MAX_CALLS or self.portrait is None:
             raise web.HTTPServiceUnavailable()
         length = request.content_length
         ext = PICTURES.get(request.content_type)
@@ -144,35 +124,32 @@ class Service:
         content = await request.read()
         if len(content) != length or key in self.calls or len(self.calls) >= MAX_CALLS:
             raise web.HTTPConflict()
-        call = Call(mode, hashlib.sha256(content).hexdigest())
+        call = Call(hashlib.sha256(content).hexdigest())
         self.calls[key] = call
         accepted = False
         try:
-            if mode == "locavatar":
-                if not await self.loc.attach(call, content, ext):
-                    raise web.HTTPServiceUnavailable()
-            else:
-                def prepare():
-                    with tempfile.NamedTemporaryFile(dir=self.staging, suffix=ext) as file:
-                        file.write(content)
-                        file.flush()
-                        return self.portrait.prepare(Path(file.name), key)
-                call.prepared = await self.portrait_thread(prepare)
+            def prepare():
+                with tempfile.TemporaryDirectory(dir=self.staging) as directory:
+                    file = Path(directory) / ("portrait" + ext)
+                    file.write_bytes(content)
+                    return self.portrait.prepare(file, key)
+
+            call.prepared = await self.portrait_thread(prepare)
             if call.closed:
                 raise web.HTTPConflict()
             call.deadline = asyncio.get_running_loop().call_later(8, lambda: asyncio.create_task(self.drop(key, call)))
             accepted = True
             return web.Response(status=201)
         except (OSError, RuntimeError, ValueError):
-            log.exception("Could not prepare %s call", mode)
+            log.exception("Could not prepare LivePortrait call")
             raise web.HTTPUnprocessableEntity() from None
         finally:
             if not accepted:
                 await self.drop(key, call)
 
-    def get_call(self, request, mode=None):
+    def get_call(self, request):
         call = self.calls.get(request.match_info["id"])
-        if call is None or call.closed or (mode is not None and call.mode != mode):
+        if call is None or call.closed:
             raise web.HTTPNotFound()
         return call
 
@@ -183,28 +160,14 @@ class Service:
         call.stopping = True
         call.end()
         try:
-            if call.mode == "locavatar" and self.loc.active is not None and self.loc.active.call is call:
-                await self.loc.active.finish()
             if call.cue_task is not None:
                 await call.cue_task
         finally:
             if self.calls.get(key) is call:
                 del self.calls[key]
 
-    async def audio(self, request):
-        call = self.get_call(request, "locavatar")
-        if request.content_length != 48_000 or request.content_type != "application/octet-stream":
-            raise web.HTTPBadRequest()
-        mono = await request.read()
-        runner = self.loc.active
-        if runner is None or runner.call is not call or call.closed:
-            raise web.HTTPGone()
-        if len(mono) != 48_000 or not await runner.audio(mono):
-            raise web.HTTPServiceUnavailable()
-        return web.Response(status=204)
-
     async def cue(self, request):
-        call = self.get_call(request, "liveportrait")
+        call = self.get_call(request)
         if not 0 < (request.content_length or 0) <= 1024 or request.content_type != "application/json":
             raise web.HTTPBadRequest()
         try:
@@ -267,7 +230,6 @@ class Service:
         })
         try:
             await response.prepare(request)
-            # Start delivery before the browser releases its first audio packet.
             await response.write(b"\n")
             while True:
                 try:
@@ -327,15 +289,8 @@ def main():
     logging.getLogger("aiohttp.access").setLevel(logging.WARNING)
     with tempfile.TemporaryDirectory(prefix="nova-avatar-") as directory:
         staging = Path(directory)
-        loc = None
-        loc_args = [configured_path("NOVA_VISUAL_LOC_" + name) for name in ("BIN", "MODELS", "PORTRAIT")]
-        if any(loc_args):
-            if not all(loc_args):
-                parser.error("LocAvatar needs NOVA_VISUAL_LOC_BIN, NOVA_VISUAL_LOC_MODELS and NOVA_VISUAL_LOC_PORTRAIT")
-            from locavatar import LocAvatar
-            loc = LocAvatar(*loc_args, staging)
         service = Service(staging, configured_path("NOVA_VISUAL_LIVEPORTRAIT_MODEL_ROOT"),
-                          configured_path("NOVA_VISUAL_EMOTION_MODEL_ROOT"), loc, read_actions())
+                          configured_path("NOVA_VISUAL_EMOTION_MODEL_ROOT"), read_actions())
         web.run_app(service.app(), host=LOOPBACK, port=args.port, shutdown_timeout=8)
 
 

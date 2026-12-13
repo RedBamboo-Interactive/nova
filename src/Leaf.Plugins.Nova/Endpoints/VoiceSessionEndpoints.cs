@@ -110,7 +110,8 @@ public static class VoiceSessionEndpoints
             }
             if (ReadSelection(body, out var selection, strict: hasTicket) is { } invalid) return invalid;
             var result = await voice.StartAsync(discussion, offerSdp, ctx.RequestAborted,
-                NovaComputeProvenance.RequestCause(ctx, discussion.OwnerId), selection, ticket, ctx.User.FindFirst("sub")?.Value, String(body, "avatarMode"));
+                NovaComputeProvenance.RequestCause(ctx, discussion.OwnerId), selection, ticket, ctx.User.FindFirst("sub")?.Value,
+                VoicePreferences.NormalizeAvatarMode(String(body, "avatarMode")));
             return Results.Content(result.Content, result.ContentType, statusCode: result.StatusCode);
         })
             .WithSummary("Starts a voice session with a WebRTC offer.")
@@ -169,7 +170,16 @@ public static class VoiceSessionEndpoints
             try { body = await ctx.Request.ReadFromJsonAsync<JsonElement>(ctx.RequestAborted); }
             catch (JsonException) { return Results.BadRequest(new { error = "invalid_body" }); }
             if (body.ValueKind != JsonValueKind.Object) return Results.BadRequest(new { error = "invalid_body" });
-            var result = await voice.SetCallSettingsAsync(discussion, voiceSessionId, subject, body, ctx.RequestAborted);
+            object update = body;
+            var requestedAvatar = String(body, "avatarMode");
+            var avatar = VoicePreferences.NormalizeAvatarMode(requestedAvatar);
+            if (avatar != requestedAvatar)
+            {
+                var normalized = JsonNode.Parse(body.GetRawText())!.AsObject();
+                normalized["avatarMode"] = avatar;
+                update = normalized;
+            }
+            var result = await voice.SetCallSettingsAsync(discussion, voiceSessionId, subject, update, ctx.RequestAborted);
             return Results.Content(result.Content, result.ContentType, statusCode: result.StatusCode);
         }).WithSummary("Updates supported speech and avatar settings on the caller's exact active Voice session.");
 

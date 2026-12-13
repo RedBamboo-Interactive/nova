@@ -1,8 +1,6 @@
-import tapUrl from "./voice-visual-audio.js?url&no-inline"
 import { novaExecution } from "./api"
-import { VoiceAvatarTimeline, avatarAudioDelaySeconds, type VisualFrame } from "./voice-avatar-timeline"
 
-export type VoiceVisualMode = "portrait" | "liveportrait" | "locavatar"
+export type VoiceVisualMode = "portrait" | "liveportrait"
 const controlNames = ["smile", "widen", "furrow", "squint", "tilt"] as const
 type FaceControls = Partial<Record<typeof controlNames[number], number>>
 type FaceCue = { text: string } | { controls: FaceControls; action?: string }
@@ -19,20 +17,19 @@ const emotionControls: Record<string, FaceControls> = {
 }
 
 export const visualModeLabels: Record<VoiceVisualMode, string> = {
-  portrait: "Portrait", liveportrait: "LivePortrait stills", locavatar: "LocAvatar video",
+  portrait: "Portrait", liveportrait: "LivePortrait stills",
 }
 
 export function isVisualMode(mode: unknown): mode is VoiceVisualMode {
-  return mode === "portrait" || mode === "liveportrait" || mode === "locavatar"
+  return mode === "portrait" || mode === "liveportrait"
 }
 
 export interface VoiceVisualOptions {
   modes: string[]
-  preparableModes?: string[]
 }
 
-export function selectableVisualModes({ modes, preparableModes = [] }: VoiceVisualOptions): VoiceVisualMode[] {
-  return [...new Set([...modes, ...preparableModes].filter(isVisualMode))]
+export function selectableVisualModes({ modes }: VoiceVisualOptions): VoiceVisualMode[] {
+  return [...new Set(modes.filter(isVisualMode))]
 }
 
 function visualCue(event: Record<string, unknown>): FaceCue | null {
@@ -63,15 +60,15 @@ interface PortraitPreload {
   abort: () => void
 }
 
+interface VisualFrame { frame: number; jpeg: string }
+
 interface RendererAttempt {
   key: string
   abort: AbortController
-  timeline: VoiceAvatarTimeline
+  lastFrame: number
   opening: boolean
   ready: boolean
   presented: boolean
-  pendingAudio: number
-  audioQueue: Promise<void>
 }
 
 async function loadPortrait(avatarUrl: string, signal: AbortSignal): Promise<Blob> {
@@ -143,17 +140,6 @@ export async function* visualPackets(body: ReadableStream<Uint8Array>): AsyncGen
 }
 
 export class VoiceVisualLeg {
-  private readonly audioClock: AudioContext | undefined
-  private frameRequest = 0
-  private audioCutTime = -Infinity
-  private delayNodes: {
-    tap: AudioWorkletNode
-    hold: DelayNode
-    output: MediaStreamAudioDestinationNode
-  } | undefined
-  private receiver: HTMLAudioElement | undefined
-  private audioTarget: HTMLAudioElement | undefined
-  private original: MediaStream | undefined
   private cueValue = ""
   private cueSequence = 0
   private explicitCue = false
@@ -163,65 +149,44 @@ export class VoiceVisualLeg {
   private cueTimer = 0
   private silenceTimer = 0
   private lastCueAt = -Infinity
-  private avatarUrl: string | null = null
-  private preload: PortraitPreload | undefined
-  private image: Blob | undefined
   private renderer: RendererAttempt | null = null
-  private retryTimer = 0
-  private portraitFallbackTimer = 0
-  private failures = 0
   private disposed = false
 
   constructor(
-    private readonly mode: Exclude<VoiceVisualMode, "portrait">,
     private readonly base: string,
     private readonly surface: VoiceVisualSurface,
     private readonly onStatus: (message: string | null) => void,
-    clock?: AudioContext,
-  ) { this.audioClock = clock }
+  ) {}
 
-  async prepare(avatarUrl: string, portrait?: PortraitPreload) {
-    this.avatarUrl = avatarUrl
-    this.preload = portrait
-    await this.openRenderer()
-    return this.renderer?.ready === true
-  }
-
-  private async openRenderer() {
-    if (this.disposed || this.renderer || !this.avatarUrl) return
+  async prepare(avatarUrl: string, preloaded?: PortraitPreload) {
+    if (this.disposed || this.renderer) return false
     const renderer: RendererAttempt = {
       key: crypto.randomUUID().replaceAll("-", ""), abort: new AbortController(),
-      timeline: new VoiceAvatarTimeline(), opening: false, ready: false, presented: false,
-      pendingAudio: 0, audioQueue: Promise.resolve(),
+      lastFrame: -1, opening: false, ready: false, presented: false,
     }
     this.renderer = renderer
-    const setupDeadline = this.mode === "locavatar"
-      ? window.setTimeout(() => this.fail(renderer, "Avatar setup timed out"), 6500)
-      : undefined
-    const preloaded = this.preload
-    this.preload = undefined
     if (preloaded) renderer.abort.signal.addEventListener("abort", preloaded.abort, { once: true })
     try {
-      const image = this.image ?? await (preloaded?.image ?? loadPortrait(this.avatarUrl, renderer.abort.signal))
-      if (this.renderer !== renderer) return
-      this.image = image
+      const image = await (preloaded?.image ?? loadPortrait(avatarUrl, renderer.abort.signal))
+      if (this.renderer !== renderer) return false
       renderer.opening = true
-      const start = await this.request(renderer, this.mode, image, image.type)
+      const start = await this.request(renderer, "liveportrait", image, image.type)
       if (!start.ok) throw new Error("Could not start the visual renderer")
-      if (this.renderer !== renderer) return
+      if (this.renderer !== renderer) return false
       const frames = await this.request(renderer, "frames")
       if (!frames.ok || !frames.body) throw new Error("Could not open the visual stream")
       if (this.renderer !== renderer) {
         await frames.body.cancel().catch(() => undefined)
-        return
+        return false
       }
       renderer.ready = true
-      void this.consume(renderer, frames.body).catch(() => this.fail(renderer, "Avatar video stream failed"))
-      if (this.mode === "liveportrait") this.sendCue(this.nextCue)
+      void this.consume(renderer, frames.body).catch(() => this.fail(renderer, "Avatar visual stream failed"))
+      this.sendCue(this.nextCue)
+      return true
     } catch (error) {
       this.fail(renderer, error instanceof Error ? error.message : "Avatar setup failed")
+      return false
     } finally {
-      window.clearTimeout(setupDeadline)
       if (preloaded) {
         renderer.abort.signal.removeEventListener("abort", preloaded.abort)
         preloaded.abort()
@@ -233,7 +198,7 @@ export class VoiceVisualLeg {
     return this.base + "/" + action + "?attempt=" + renderer.key
   }
 
-  private request(renderer: RendererAttempt, action: string, body?: Blob | ArrayBuffer | string,
+  private request(renderer: RendererAttempt, action: string, body?: Blob | string,
     contentType?: string) {
     return novaExecution.fetch(this.rendererUrl(renderer, action), {
       method: body === undefined ? "GET" : "POST", body,
@@ -244,10 +209,6 @@ export class VoiceVisualLeg {
 
   observe(event: Record<string, unknown>) {
     if (this.disposed) return
-    if (this.mode === "locavatar") {
-      if (isVisualInterruption(event)) this.interrupt()
-      return
-    }
     const cue = visualCue(event)
     if (cue) {
       window.clearTimeout(this.cueTimer)
@@ -320,98 +281,19 @@ export class VoiceVisualLeg {
     }).catch(() => this.fail(renderer, "Avatar expression update failed"))
   }
 
-  async attachAudio(remote: MediaStream, sink: HTMLAudioElement, whenQuiet?: () => Promise<boolean>) {
-    const ctx = this.audioClock
-    if (!ctx || ctx.sampleRate !== 48000) throw new Error("The avatar needs a 48 kHz audio clock")
-    // The Call gesture already requested resume. A blocked clock can wait forever for
-    // another gesture, so restore ordinary audio if the browser still has it suspended.
-    if (ctx.state !== "running") throw new Error("The avatar audio clock could not start")
-    await ctx.audioWorklet.addModule(tapUrl)
-    if (this.disposed) throw new Error("The avatar audio clock could not start")
-
-    // Keep the browser's WebRTC decoder active when the audible sink switches to Web Audio.
-    const receiver = document.createElement("audio")
-    receiver.muted = true
-    receiver.srcObject = remote
-    this.receiver = receiver
-    await receiver.play()
-
-    if (whenQuiet && !await whenQuiet()) {
-      this.releaseReceiver()
-      return
-    }
-    if (ctx.state !== "running" || this.disposed) throw new Error("The avatar audio clock could not start")
-    const source = ctx.createMediaStreamSource(remote)
-    const tap = new AudioWorkletNode(ctx, "nova-avatar-audio")
-    const heldAudio = ctx.createDelay(3)
-    heldAudio.delayTime.value = avatarAudioDelaySeconds
-    const output = ctx.createMediaStreamDestination()
-    tap.port.onmessage = (event: MessageEvent<{ time: number; pcm: ArrayBuffer }>) => {
-      const renderer = this.renderer
-      if (!renderer?.ready) return
-      const { time, pcm } = event.data
-      renderer.timeline.noteAudio(time)
-      if (++renderer.pendingAudio > 5) { this.fail(renderer, "Avatar audio uploads fell behind"); return }
-      renderer.audioQueue = renderer.audioQueue.then(async () => {
-        if (this.renderer !== renderer) return
-        const sent = await this.request(renderer, "audio", pcm, "application/octet-stream")
-        if (!sent.ok) throw new Error("The avatar renderer could not receive audio")
-      }).catch(() => this.fail(renderer, "Avatar audio upload failed")).finally(() => { renderer.pendingAudio-- })
-    }
-    source.connect(tap).connect(heldAudio).connect(output)
-    this.delayNodes = { tap, hold: heldAudio, output }
-    this.audioTarget = sink
-    this.original = remote
-    sink.srcObject = output.stream
-    const paint = () => {
-      if (this.disposed) return
-      const renderer = this.renderer
-      if (renderer?.ready) {
-        const next = renderer.timeline.frameAt(ctx.currentTime, this.audioCutTime)
-        if (next === "behind") this.fail(renderer, "Avatar frames fell behind")
-        else if (next) this.present(renderer, next)
-      }
-      this.frameRequest = requestAnimationFrame(paint)
-    }
-    this.frameRequest = requestAnimationFrame(paint)
-  }
-
-  interrupt() {
-    const ctx = this.audioClock
-    if (this.mode !== "locavatar" || !ctx || this.disposed) return
-    this.audioCutTime = ctx.currentTime
-    this.renderer?.timeline.discardFrames()
-    window.clearTimeout(this.portraitFallbackTimer)
-    this.surface.publish(null)
-    const nodes = this.delayNodes
-    if (!nodes) return
-    try {
-      // Use the same sink and clock, with an empty delay line for the next words.
-      const hold = ctx.createDelay(3)
-      hold.delayTime.value = avatarAudioDelaySeconds
-      nodes.tap.disconnect(nodes.hold)
-      nodes.hold.disconnect(nodes.output)
-      nodes.tap.connect(hold).connect(nodes.output)
-      nodes.hold = hold
-    } catch {
-      this.close(true)
-      this.onStatus("Avatar audio could not be reset")
-    }
-  }
-
   private async consume(renderer: RendererAttempt, stream: ReadableStream<Uint8Array>) {
     for await (const frame of visualPackets(stream)) {
       if (this.renderer !== renderer) return
-      if (renderer.timeline.push(frame) && this.mode === "liveportrait") this.present(renderer, frame)
+      if (frame.frame <= renderer.lastFrame) continue
+      renderer.lastFrame = frame.frame
+      this.present(renderer, frame)
     }
-    this.fail(renderer, "Avatar video stream ended")
+    this.fail(renderer, "Avatar visual stream ended")
   }
 
   private present(renderer: RendererAttempt, frame: VisualFrame) {
     if (!renderer.presented) {
       renderer.presented = true
-      window.clearTimeout(this.portraitFallbackTimer)
-      this.failures = 0
       this.onStatus(null)
     }
     this.surface.publish("data:image/jpeg;base64," + frame.jpeg)
@@ -428,54 +310,18 @@ export class VoiceVisualLeg {
 
   private fail(renderer: RendererAttempt, reason: string) {
     if (this.renderer !== renderer || this.disposed) return
-    const closed = this.closeRenderer(renderer)
-    if (this.mode === "liveportrait") {
-      this.close()
-      this.onStatus(reason)
-      return
-    }
-    if (renderer.presented) {
-      // A short video reconnect can resume from the last image without flashing
-      // to the portrait. If recovery takes longer, release the frozen expression.
-      this.portraitFallbackTimer = window.setTimeout(() => this.surface.publish(null),
-        (avatarAudioDelaySeconds + 2) * 1000)
-    }
-    // The audio graph keeps playing on its original clock. The new frame stream
-    // anchors to the first fresh PCM block it accepts and shares no old audio backlog.
-    this.onStatus(`Reconnecting avatar. ${reason}.`)
-    const retryDelay = 1000 * 2 ** Math.min(this.failures++, 3)
-    void closed.then(() => {
-      if (this.disposed) return
-      this.retryTimer = window.setTimeout(() => void this.openRenderer(), retryDelay)
-    })
-  }
-
-  private releaseReceiver() {
-    if (!this.receiver) return
-    this.receiver.pause()
-    this.receiver.srcObject = null
-    this.receiver = undefined
+    this.close()
+    this.onStatus(reason)
   }
 
   get available() { return !this.disposed && this.renderer?.ready === true }
-  get delaysAudio() { return this.delayNodes !== undefined }
 
-  close(restoreAudio = false) {
+  close() {
     if (this.disposed) return
     this.disposed = true
-    this.preload?.abort()
     if (this.renderer) void this.closeRenderer(this.renderer)
-    window.clearTimeout(this.retryTimer)
-    window.clearTimeout(this.portraitFallbackTimer)
-    cancelAnimationFrame(this.frameRequest)
     window.clearTimeout(this.cueTimer)
     window.clearTimeout(this.silenceTimer)
     this.surface.publish(null)
-    if (restoreAudio && this.audioTarget && this.original) {
-      this.audioTarget.srcObject = this.original
-      void this.audioTarget.play().catch(() => undefined)
-    }
-    this.releaseReceiver()
-    if (this.audioClock && this.audioClock.state !== "closed") void this.audioClock.close().catch(() => undefined)
   }
 }

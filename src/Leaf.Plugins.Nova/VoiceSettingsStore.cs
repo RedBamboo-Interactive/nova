@@ -49,16 +49,16 @@ public sealed class VoiceSettingsStore(
                 merged[key] = value?.DeepClone();
             }
 
-            var updated = ReadRecord(merged);
+            var updated = VoicePreferences.ReadSettings(merged);
             if (updated is not null && updated != current)
-                await records.AppendAsync(Stream, merged, userId: owner, ct: ct);
+                await records.AppendAsync(Stream, JsonSerializer.SerializeToNode(updated, Json)!.AsObject(), userId: owner, ct: ct);
             return updated;
         }, ct);
 
     private async Task<VoicePreferences> ReadAccountAsync(string owner, CancellationToken ct)
     {
         var stored = (await records.QueryAsync(Stream, new RecordQuery { UserId = owner, Limit = 1 }, ct)).FirstOrDefault();
-        if (stored is not null) return ReadRecord(stored.Data) ?? VoicePreferences.Empty;
+        if (stored is not null) return VoicePreferences.ReadSettings(stored.Data) ?? VoicePreferences.Empty;
 
         // The defaults from the installation's Nova Agent are imported for its owner.
         // No discussion's overrides participate in the account-wide configuration.
@@ -74,12 +74,4 @@ public sealed class VoiceSettingsStore(
         return Guid.TryParse(subject, out var id) ? id.ToString() : null;
     }
 
-    private static VoicePreferences? ReadRecord(JsonObject values)
-    {
-        try
-        {
-            return values.Deserialize<VoicePreferences>(Json) is { IsValid: true } result ? result : null;
-        }
-        catch (JsonException) { return null; }
-    }
 }

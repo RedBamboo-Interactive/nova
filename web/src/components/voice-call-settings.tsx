@@ -372,7 +372,6 @@ function forSave(values: VoiceCallDraft): VoiceCallDraft {
 const avatarDescriptions: Record<VoiceVisualMode, string> = {
   portrait: "Shows the current portrait. Audio plays directly.",
   liveportrait: "Shows facial expressions during replies. Audio plays directly.",
-  locavatar: "Animates the portrait as Nova speaks. Adds about 2 seconds of audio delay to keep speech and video in sync.",
 }
 
 function AvatarPreference({ value, modes, onChange, activeMode }: {
@@ -385,7 +384,7 @@ function AvatarPreference({ value, modes, onChange, activeMode }: {
   const unavailable = mode !== "portrait" && !modes.includes(mode)
   const description = unavailable ? "Leaf Voice uses Portrait while this renderer is unavailable." : avatarDescriptions[mode]
   const current = activeMode && activeMode !== mode ? ` This call is using ${visualModeLabels[activeMode]}.` : ""
-  const choices = (["portrait", "liveportrait", "locavatar"] as const)
+  const choices = (["portrait", "liveportrait"] as const)
     .filter(choice => choice === "portrait" || choice === mode || modes.includes(choice))
 
   return (

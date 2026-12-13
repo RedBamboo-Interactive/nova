@@ -24,7 +24,21 @@ public sealed record VoicePreferences(
         && IsAvatarMode(AvatarMode)
         && (TalkQualityTier is null || VoiceCallSelection.ValidId(TalkQualityTier));
 
-    private static bool IsAvatarMode(string? mode) => mode is null or "portrait" or "liveportrait" or "locavatar";
+    private static bool IsAvatarMode(string? mode) => mode is null or "portrait" or "liveportrait";
+
+    internal static string? NormalizeAvatarMode(string? mode) => mode == "locavatar" ? "portrait" : mode;
+
+    internal static VoicePreferences? ReadSettings(JsonNode? settings)
+    {
+        try
+        {
+            var parsed = settings?.Deserialize<VoicePreferences>(JsonSerializerOptions.Web);
+            if (parsed is null) return null;
+            var normalized = parsed with { AvatarMode = NormalizeAvatarMode(parsed.AvatarMode) };
+            return normalized.IsValid ? normalized : null;
+        }
+        catch (JsonException) { return null; }
+    }
 
     internal static string? LanguageName(string? value) => value switch
     {
@@ -53,13 +67,14 @@ public sealed record VoicePreferences(
     internal static VoicePreferences Read(JsonObject data)
     {
         var avatar = data[AvatarModeKey] is JsonValue value && value.TryGetValue<string>(out var mode)
-            && IsAvatarMode(mode) ? mode : null;
+            ? NormalizeAvatarMode(mode) : null;
         var talkTier = data[TalkQualityTierKey] is JsonValue talkValue && talkValue.TryGetValue<string>(out var tier)
             && VoiceCallSelection.ValidId(tier) ? tier : null;
-        VoicePreferences? audio;
-        try { audio = data[DataKey]?.Deserialize<VoicePreferences>(JsonSerializerOptions.Web); }
-        catch (JsonException) { audio = null; }
-        return (audio is { IsValid: true } ? audio : Empty) with { AvatarMode = avatar, TalkQualityTier = talkTier };
+        return (ReadSettings(data[DataKey]) ?? Empty) with
+        {
+            AvatarMode = IsAvatarMode(avatar) ? avatar : null,
+            TalkQualityTier = talkTier,
+        };
     }
 
     internal JsonObject Patch(bool writeAvatarMode = true, bool writeTalkQualityTier = true)
@@ -69,7 +84,7 @@ public sealed record VoicePreferences(
         audio.Remove("talkQualityTier");
         var patch = new JsonObject { [DataKey] = audio };
         // Older clients may omit settings they do not know about.
-        if (writeAvatarMode) patch[AvatarModeKey] = AvatarMode;
+        if (writeAvatarMode) patch[AvatarModeKey] = NormalizeAvatarMode(AvatarMode);
         if (writeTalkQualityTier) patch[TalkQualityTierKey] = TalkQualityTier;
         return patch;
     }
