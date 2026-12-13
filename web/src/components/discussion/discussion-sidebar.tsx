@@ -4,6 +4,7 @@ import { ItemList, ItemListRow, RowActionsMenu, ScrollArea, useContextTarget, ty
 import { MorphSpinner, OfflineSessionNodeIcon, type OfflineSessionNode } from "@redbamboo/chat"
 import type { BackgroundTaskInfo } from "@redbamboo/chat"
 import type { DelegationActivitySnapshot, DiscussionInfo, AgentInfo } from "../../lib/types"
+import type { DiscussionIconMode } from "../../lib/settings-store"
 import type { DiscussionListLoadState } from "../../lib/discussion-list-store"
 import { resolveArchiveSearchEscape, type ArchiveDiscussionItem } from "../../lib/archive-discussion-store"
 
@@ -42,6 +43,35 @@ function DiscussionStateSquare({ state }: { state: DiscussionState }) {
 
 function DiscussionUnreadDot() {
   return <span aria-label="Unread" className="w-2 h-2 rounded-full bg-accent-teal shrink-0" />
+}
+
+function DiscussionRowVisual({ state, icon, mode, agent, preview, dimmed }: {
+  state: DiscussionState
+  icon: string
+  mode: DiscussionIconMode
+  agent?: AgentInfo
+  preview?: { discussion: DiscussionInfo; target?: string | null }
+  dimmed?: boolean
+}) {
+  const [failedAvatar, setFailedAvatar] = useState<string>()
+  const avatar = mode === "agent-avatar" && agent?.avatarUrl && agent.avatarUrl !== failedAvatar ? agent : undefined
+  const showThumbnail = mode === "thumbnail" && preview
+  return (
+    <div className="relative flex h-full w-full items-center justify-center">
+      {avatar ? (
+        <img src={avatar.avatarUrl} alt={avatar.name} loading="lazy"
+          className={`absolute inset-0 h-full w-full rounded-lg object-cover ${dimmed ? "opacity-70" : ""}`}
+          onError={() => setFailedAvatar(avatar.avatarUrl)} />
+      ) : showThumbnail ? (
+        <DiscussionThumbnail id={preview.discussion.id} icon={icon} target={preview.target} discussion={preview.discussion} />
+      ) : (
+        <i aria-hidden="true" className={`ph ph-${icon} text-base text-text-muted`} />
+      )}
+      <div className="absolute -bottom-1 right-0 origin-bottom-right scale-75">
+        <DiscussionStateSquare state={state} />
+      </div>
+    </div>
+  )
 }
 
 /** A collapsed group: the strongest state among its open discussions, and the unread dot when any is unread. */
@@ -91,12 +121,10 @@ interface Props {
   getAgent?: (id: string | null) => AgentInfo | undefined
   /** Agents with an open Heartbeat, from the unfiltered list: the sidebar's own list never holds Heartbeat discussions. */
   heartbeatAgents?: ReadonlySet<string | null>
-  /** Show each row's Agent avatar, with the status as a corner badge. */
-  showAvatars?: boolean
+  iconMode?: DiscussionIconMode
   grouping?: DiscussionGroupingView | null
   groupingEnabled?: boolean
   refineTitles: boolean
-  useThumbnails: boolean
   groupingLoading?: boolean
   groupingUnavailable?: boolean
   groupingRetryPending?: boolean
@@ -115,7 +143,7 @@ interface Props {
 
 const NO_HEARTBEATS: ReadonlySet<string | null> = new Set()
 
-export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, offlineSessionNodes, loadState, onRetryLoad, delegationActivity, backgroundTasks, awaitingAnswer = {}, summaryViews, activeDiscussionId, onSelect, onArchive, onRotate, onDismiss, onRowAction, onUpdateTitle, onFloat, onStop, getAgent, heartbeatAgents = NO_HEARTBEATS, showAvatars = true, grouping = null, groupingEnabled = false, refineTitles, useThumbnails, groupingLoading = false, groupingUnavailable = false, groupingRetryPending = false, onRetryGrouping, collapsedGroups, onToggleGroup, groupSort, onReorderGroups, archiveMode = false, archiveQuery = "", archiveHasMore = false, onArchiveQueryChange, onExitArchiveMode, onLoadMoreArchived }: Props) {
+export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, offlineSessionNodes, loadState, onRetryLoad, delegationActivity, backgroundTasks, awaitingAnswer = {}, summaryViews, activeDiscussionId, onSelect, onArchive, onRotate, onDismiss, onRowAction, onUpdateTitle, onFloat, onStop, getAgent, heartbeatAgents = NO_HEARTBEATS, iconMode = "agent-avatar", grouping = null, groupingEnabled = false, refineTitles, groupingLoading = false, groupingUnavailable = false, groupingRetryPending = false, onRetryGrouping, collapsedGroups, onToggleGroup, groupSort, onReorderGroups, archiveMode = false, archiveQuery = "", archiveHasMore = false, onArchiveQueryChange, onExitArchiveMode, onLoadMoreArchived }: Props) {
   const sidebarSelectionId = resolveLiveSidebarSelection(discussions, activeDiscussionId)
   const { live, chat } = useMemo(() => {
     const live: DiscussionInfo[] = []
@@ -131,7 +159,10 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
   const stateOf = useMemo(() => discussionStateResolver({ delegationActivity, backgroundTasks, awaitingAnswer, summaryViews, heartbeatAgents,
     titleOf: discussionTitleLookup(discussions), offlineSessionNodes }),
   [delegationActivity, backgroundTasks, awaitingAnswer, summaryViews, heartbeatAgents, discussions, offlineSessionNodes])
-  const sections = useMemo(() => discussionSections(chat, grouping, groupSort), [chat, grouping, groupSort])
+  const sections = useMemo(() => groupingEnabled
+    ? discussionSections(chat, grouping, groupSort)
+    : discussionSections(chat, null, { ...groupSort, groupFor: undefined }),
+  [chat, grouping, groupingEnabled, groupSort])
   const groupNames = useMemo(() => sections.flatMap(section => section.key === null ? [] : [section.key]), [sections])
   const draggedGroup = useRef<string | null>(null)
   const [dropTarget, setDropTarget] = useState<string | null>(null)
@@ -147,7 +178,7 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
   const renderLiveItem = useCallback((discussion: DiscussionInfo) => {
     const unread = isDiscussionUnread(discussion)
     const state = stateOf(discussion)
-    const agent = showAvatars ? getAgent?.(discussion.agentId) : undefined
+    const agent = getAgent?.(discussion.agentId)
     const entries = discussionActionEntries({
       showShortcuts: discussion.id === activeDiscussionId,
       onVoice: () => onRowAction(discussion.id, "voice"),
@@ -172,23 +203,7 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
         onClick={() => onSelect(discussion.id)}
         icon={
           <LiveQuotaBorder discussion={discussion}>
-            <div className="relative flex h-full w-full items-center justify-center">
-              {agent ? (
-                <>
-                  <img
-                    src={agent.avatarUrl}
-                    alt={agent.name}
-                    className="absolute inset-0 w-full h-full rounded-lg object-cover"
-                    onError={(e) => { e.currentTarget.style.display = "none" }}
-                  />
-                  <div className="absolute -bottom-1 right-0 origin-bottom-right scale-75">
-                    <DiscussionStateSquare state={state} />
-                  </div>
-                </>
-              ) : (
-                <DiscussionStateSquare state={state} />
-              )}
-            </div>
+            <DiscussionRowVisual state={state} mode={iconMode} icon="broadcast" agent={agent} />
           </LiveQuotaBorder>
         }
         className={[
@@ -215,17 +230,16 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
       />
       </DiscussionRowTarget>
     )
-  }, [sidebarSelectionId, activeDiscussionId, liveDividerAfter, onSelect, onRotate, onRowAction, onFloat, getAgent, showAvatars, stateOf])
+  }, [sidebarSelectionId, activeDiscussionId, liveDividerAfter, onSelect, onRotate, onRowAction, onFloat, getAgent, iconMode, stateOf])
 
   const renderChatItem = useCallback((discussion: DiscussionInfo) => {
     const label = discussionLabel(discussion, grouping)
-    const visualCue = !!label && showAvatars
     // Only an archived row is dimmed: a stopped one says so with its grey square, the row's only state signal.
     const archived = discussion.status === "archived"
     const stoppable = discussion.status !== "archived" && discussion.status !== "stopped"
     const unread = !archived && isDiscussionUnread(discussion)
     const state = stateOf(discussion)
-    const agent = showAvatars ? getAgent?.(discussion.agentId) : undefined
+    const agent = getAgent?.(discussion.agentId)
     const entries: ContextMenuEntry[] = discussion.status === "archived"
       ? [{ id: "remove", label: "Remove from list", icon: "ph-bold ph-x", run: () => onDismiss(discussion.id) }]
       : discussion.ownedBy
@@ -262,23 +276,8 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
         selected={discussion.id === activeDiscussionId}
         onClick={() => onSelect(discussion.id)}
         icon={
-          <div className="relative flex h-full w-full items-center justify-center">
-            {agent || visualCue ? (
-              <>
-                {visualCue ? <DiscussionThumbnail id={discussion.id} icon={groupingIcon(label?.icon)} target={useThumbnails ? label?.thumbnailTarget : undefined} /> : agent && <img
-                  src={agent.avatarUrl}
-                  alt={agent.name}
-                  className="absolute inset-0 w-full h-full rounded-lg object-cover"
-                  onError={(e) => { e.currentTarget.style.display = "none" }}
-                />}
-                <div className="absolute -bottom-1 right-0 origin-bottom-right scale-75">
-                  <DiscussionStateSquare state={state} />
-                </div>
-              </>
-            ) : (
-              <DiscussionStateSquare state={state} />
-            )}
-          </div>
+          <DiscussionRowVisual state={state} mode={iconMode} icon={groupingIcon(label?.icon)} agent={agent}
+            preview={{ discussion, target: label?.thumbnailTarget }} />
         }
         className={[
           "[&_[data-slot=item-list-icon]]:relative [&_[data-slot=item-list-icon]]:overflow-visible",
@@ -289,7 +288,7 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
         ].filter(Boolean).join(" ")}
         title={sidebarDiscussionTitle(discussion, refineTitles ? label?.label : undefined)}
         badge={<DiscussionBehaviourMarks discussion={discussion} />}
-        subtitle={<span className="flex min-w-0 items-baseline gap-1.5"><span className="shrink-0">{formatRelative(discussion.lastActivity)}</span>{visualCue && agent && <span>· {agent.name}</span>}{discussion.ownedBy && <span>· {formatOwningApp(discussion.ownedBy.app)}</span>}</span>}
+        subtitle={<span className="flex min-w-0 items-baseline gap-1.5"><span className="shrink-0">{formatRelative(discussion.lastActivity)}</span>{label && iconMode !== "agent-avatar" && agent && <span>· {agent.name}</span>}{discussion.ownedBy && <span>· {formatOwningApp(discussion.ownedBy.app)}</span>}</span>}
         trailing={
           discussion.status !== "archived" ? (
             <div className="flex items-center gap-1.5">
@@ -306,11 +305,11 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
       />
       </DiscussionRowTarget>
     )
-  }, [activeDiscussionId, onSelect, onArchive, onDismiss, onRowAction, onUpdateTitle, onFloat, onStop, getAgent, showAvatars, stateOf, grouping, refineTitles, useThumbnails])
+  }, [activeDiscussionId, onSelect, onArchive, onDismiss, onRowAction, onUpdateTitle, onFloat, onStop, getAgent, iconMode, stateOf, grouping, refineTitles])
 
   const renderArchivedItem = useCallback((discussion: DiscussionInfo) => {
     const item = discussion as ArchiveDiscussionItem
-    const agent = showAvatars ? getAgent?.(discussion.agentId) : undefined
+    const agent = getAgent?.(discussion.agentId)
     // The archive list is the one place Closed is seen: the same grey square the open list uses, from the same state.
     const state = stateOf(discussion)
     return (
@@ -323,19 +322,7 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
         <ItemListRow
           selected={discussion.id === activeDiscussionId}
           onClick={() => onSelect(discussion.id)}
-          icon={agent ? (
-            <div className="relative flex h-full w-full items-center justify-center">
-              <img
-                src={agent.avatarUrl}
-                alt={agent.name}
-                className="h-full w-full rounded-lg object-cover opacity-70"
-                onError={(event) => { event.currentTarget.style.display = "none" }}
-              />
-              <div className="absolute -bottom-1 right-0 origin-bottom-right scale-75">
-                <DiscussionStateSquare state={state} />
-              </div>
-            </div>
-          ) : <DiscussionStateSquare state={state} />}
+          icon={<DiscussionRowVisual state={state} mode={iconMode} icon={discussion.type === "live" ? "broadcast" : "archive"} agent={agent} dimmed />}
           title={
             <>
               {discussion.type === "live" && <i className="ph-bold ph-broadcast mr-1.5 text-[10px] text-status-live" />}
@@ -349,7 +336,7 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
         />
       </div>
     )
-  }, [activeDiscussionId, getAgent, showAvatars, onSelect, titleOf, stateOf])
+  }, [activeDiscussionId, getAgent, iconMode, onSelect, titleOf, stateOf])
 
   if (archiveMode) {
     return (
@@ -499,7 +486,7 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
                           >
                             <i aria-hidden="true" className={`ph-bold ph-caret-${collapsed ? "right" : "down"} shrink-0 text-[10px]`} />
                             {section.name && <span className="relative h-6 w-6 shrink-0" data-group-visual={section.name}>
-                              {useThumbnails && section.thumbnailDiscussionId && section.thumbnailTarget && showAvatars
+                              {iconMode === "thumbnail" && section.thumbnailDiscussionId && section.thumbnailTarget
                                 ? <DiscussionThumbnail id={section.thumbnailDiscussionId} icon={section.icon} target={section.thumbnailTarget} />
                                 : <i aria-hidden="true" className={`ph ph-${groupingIcon(section.icon)} absolute inset-0 flex items-center justify-center text-sm`} />}
                             </span>}
@@ -565,7 +552,7 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
               </div>
             </ScrollArea>
           ) : <ItemList
-            items={chat}
+            items={sections[0]?.items ?? chat}
             keyFn={(d) => d.id}
             emptyMessage="No discussions yet"
             renderItem={renderChatItem}

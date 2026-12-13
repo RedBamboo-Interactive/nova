@@ -175,7 +175,7 @@ export function discussionSections(
     })
   }
   const discussionMode = sort?.discussionMode
-  if (discussionMode && result.length) {
+  if (discussionMode) {
     for (const section of result) sortDiscussionRows(section.items, view, discussionMode, sort.refineTitles ?? true)
     sortDiscussionRows(loose, view, discussionMode, sort.refineTitles ?? true)
   }

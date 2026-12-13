@@ -2,8 +2,9 @@ import { useEffect, useId, useState } from "react"
 import { KeyCaptureInput, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, SettingRow, SectionHeader, Switch, useToast, useUiEnvironment } from "@redbamboo/ui"
 import { composerFocusSettingsStore, normalizePushToTalkKey, pushToTalkSettingsStore, useComposerFocusSettings, usePushToTalkSettings, type ComposerAutoFocusMode } from "@redbamboo/chat"
 import { useLocalSettings } from "../hooks/use-local-settings"
-import { discussionGroupingMode, discussionGroupingOptions, discussionGroupSortOptions, groupedDiscussionSortOptions, type DiscussionGroupingMode, type DiscussionGroupSortMode, type GroupedDiscussionSortMode } from "../lib/discussion-grouping"
-import { setSettings as setLocalSettings } from "../lib/settings-store"
+import { discussionGroupingMode, discussionGroupingOptions, discussionGroupSortOptions, groupedDiscussionSortOptions } from "../lib/discussion-grouping"
+import { discussionIconMode, discussionIconOptions, setDiscussionIconMode, setSettings as setLocalSettings } from "../lib/settings-store"
+import { DiscussionSettingSelect } from "./discussion/discussion-list-menu"
 import { VoiceDeviceSettings } from "./VoiceDeviceSettings"
 import { FriezeMarkerSettings } from "./FriezeMarkerSettings"
 import { normalizeFriezeDensity } from "../lib/frieze-marker-settings"
@@ -57,74 +58,35 @@ export function NovaSettingsPanel() {
           onCheckedChange={(v) => setLocalSettings({ showAvatar: v })}
         />
       </SettingRow>
-      <SettingRow label="Agent avatars in discussions" hint="Show each discussion's Agent avatar in the list. When off, rows show a status icon instead. The Live quota border stays either way.">
-        <Switch
-          checked={localSettings.showDiscussionAvatars}
-          onCheckedChange={(v) => setLocalSettings({ showDiscussionAvatars: v })}
-        />
+      <SettingRow label="Discussion icon">
+        <DiscussionSettingSelect label="Discussion icon" options={discussionIconOptions} value={discussionIconMode(localSettings)}
+          onChange={setDiscussionIconMode} />
       </SettingRow>
-      <div role="group" aria-labelledby={groupingHeadingId} className="mb-4 mt-2 rounded-lg bg-overlay-4 px-3 py-2.5">
+      <div role="group" aria-labelledby={groupingHeadingId} className="mb-2 mt-2 rounded-lg bg-overlay-4 px-3 py-2.5">
         <h3 id={groupingHeadingId} className="text-sm font-medium text-contrast">Grouping</h3>
         <SettingRow label="Group by" hint="Project uses titles and conversation excerpts. Node follows the discussion’s Run on setting.">
-          <Select
-            value={groupingMode}
-            onValueChange={value => setLocalSettings({ discussionGrouping: value as DiscussionGroupingMode })}
-          >
-            <SelectTrigger className="w-40" aria-label="Group by">
-              <SelectValue>{discussionGroupingOptions.find(option => option.value === groupingMode)?.label}</SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              {discussionGroupingOptions.map(({ value, label }) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
-            </SelectContent>
-          </Select>
+          <DiscussionSettingSelect label="Group by" options={discussionGroupingOptions} value={groupingMode}
+            onChange={discussionGrouping => setLocalSettings({ discussionGrouping })} />
         </SettingRow>
-        <div className="ms-2 border-s border-overlay-10 ps-3">
-          <SettingRow label="Refine titles" hint="Show concise sidebar labels for grouped discussions. Turn this off to see their full titles.">
-            <Switch
-              aria-label="Refine titles"
-              checked={localSettings.refineDiscussionTitles}
-              disabled={!projectGrouping}
-              onCheckedChange={(refineDiscussionTitles) => setLocalSettings({ refineDiscussionTitles })}
-            />
+        <SettingRow label="Refine titles" hint="Show concise labels when grouped by project.">
+          <Switch
+            aria-label="Refine titles"
+            checked={localSettings.refineDiscussionTitles}
+            disabled={!projectGrouping}
+            onCheckedChange={refineDiscussionTitles => setLocalSettings({ refineDiscussionTitles })}
+          />
+        </SettingRow>
+        {groupingEnabled && (
+          <SettingRow label="Sort groups" hint="Choose how group headings are ordered. In Manual, drag a heading or use its move buttons.">
+            <DiscussionSettingSelect label="Sort groups" options={discussionGroupSortOptions} value={localSettings.discussionGroupSort}
+              onChange={discussionGroupSort => setLocalSettings({ discussionGroupSort })} />
           </SettingRow>
-          <SettingRow label="Use thumbnail images" hint="Show image previews for discussions and project headings when available. Turn this off to use icons.">
-            <Switch
-              aria-label="Use thumbnail images"
-              checked={localSettings.useDiscussionThumbnails}
-              disabled={!projectGrouping}
-              onCheckedChange={(useDiscussionThumbnails) => setLocalSettings({ useDiscussionThumbnails })}
-            />
-          </SettingRow>
-          <SettingRow label="Sort groups" hint="Choose how group headings are ordered. In Manual, drag a heading using its handle or use its move buttons.">
-            <Select
-              value={localSettings.discussionGroupSort}
-              disabled={!groupingEnabled}
-              onValueChange={value => setLocalSettings({ discussionGroupSort: value as DiscussionGroupSortMode })}
-            >
-              <SelectTrigger className="w-40" aria-label="Sort groups">
-                <SelectValue>{discussionGroupSortOptions.find(option => option.value === localSettings.discussionGroupSort)?.label}</SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                {discussionGroupSortOptions.map(({ value, label }) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
-              </SelectContent>
-            </Select>
-          </SettingRow>
-          <SettingRow label="Sort discussions" hint="Choose the discussion order within each section of the grouped sidebar.">
-            <Select
-              value={localSettings.groupedDiscussionSort}
-              disabled={!groupingEnabled}
-              onValueChange={value => setLocalSettings({ groupedDiscussionSort: value as GroupedDiscussionSortMode })}
-            >
-              <SelectTrigger className="w-40" aria-label="Sort discussions">
-                <SelectValue>{groupedDiscussionSortOptions.find(option => option.value === localSettings.groupedDiscussionSort)?.label}</SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                {groupedDiscussionSortOptions.map(({ value, label }) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
-              </SelectContent>
-            </Select>
-          </SettingRow>
-        </div>
+        )}
       </div>
+      <SettingRow label="Sort discussions" hint="Choose the order of discussions in the list or within each group.">
+        <DiscussionSettingSelect label="Sort discussions" options={groupedDiscussionSortOptions} value={localSettings.groupedDiscussionSort}
+          onChange={groupedDiscussionSort => setLocalSettings({ groupedDiscussionSort })} />
+      </SettingRow>
       <SectionHeader>Chat</SectionHeader>
       <SettingRow label="Composer autofocus" hint="Choose when opening or switching a discussion moves focus to the message field.">
         <Select

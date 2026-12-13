@@ -2,7 +2,7 @@ import { useState, useCallback, useContext, useDeferredValue, useEffect, useLayo
 import { useParams, useNavigate, useLocation } from "react-router-dom"
 import { JournalView } from "../components/journal/journal-view"
 import { JOURNAL_ROUTE, isJournalPath, journalPath } from "../lib/journal"
-import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger, MasterDetailLayout, PanelHeader, Popover, PopoverContent, PopoverHeader, PopoverTitle, PopoverTrigger, Tabs, TabsList, TabsTrigger, normalizeIcon, useToast, useUiEnvironment } from "@redbamboo/ui"
+import { MasterDetailLayout, PanelHeader, Popover, PopoverContent, PopoverHeader, PopoverTitle, PopoverTrigger, Tabs, TabsList, TabsTrigger, normalizeIcon, useToast, useUiEnvironment } from "@redbamboo/ui"
 import { useOfflineSessionNodes } from "@redbamboo/chat"
 import { useDiscussionToolFields } from "../hooks/use-discussion-tool-fields"
 import { ChatPanel, ConversationActionsMenu, EditableTitle, MESSAGE_PARAM, PendingContextAttachment, SessionInfoButton, createProviderUsageReset, createSessionNodeSettingsClient, type SessionInferenceSettingsClient, ShareDialog, discussionShareSource, fetchTranscriptPayload, messageDeepLinkStep, useConversationShortcuts, useGoToMessage, useMaintenanceStatus, useShare, useTitleUpdate, withoutMessageParam, useComposerFocusSettings, usePushToTalkSettings, useChatJobs, type AttachmentTransport, type ChatJob, type ChatInputPart, type ChatQueueSnapshot, type ChatQueueTransport, type ChatQueuedItem, type ImageAttachment, type OutgoingMessageDraft, type SendOptions, type MessageBlock, type ParsedEvent, type RenderEventDetails, type PermissionDecisionPayload, type ProviderUsageSnapshot, type AccessLevel, type QuestionAnswerPayload, type TranscriptPayloadLoader, type TranscriptPayloadRef, type UploadedAttachment, ChatBlockRenderersProvider, CardHostProvider, eventInputMessageUid, parseEventPart, type EventQueueStatus, type ResolveEventQueueStatus, type SessionInfoSkills } from "@redbamboo/chat"
@@ -15,7 +15,7 @@ import { DiscussionStateDetails } from "../components/discussion/discussion-summ
 import { currentDiscussionSummary } from "../lib/discussion-summaries"
 import { composerPlaceholder } from "../lib/discussion-runtime"
 import { DiscussionThumbnail, DiscussionThumbnailCacheContext, useDiscussionThumbnailCache } from "../components/discussion/discussion-thumbnail"
-import { discussionGroupingMode, discussionGroupingOptions, discussionGroupSortOptions, discussionLabel, discussionSections, groupedDiscussionSortOptions, groupingIcon, moveDiscussionGroup, type DiscussionGroupingMode, type DiscussionGroupSortMode, type GroupedDiscussionSortMode } from "../lib/discussion-grouping"
+import { discussionGroupingMode, discussionLabel, discussionSections, groupingIcon, moveDiscussionGroup } from "../lib/discussion-grouping"
 import { isMobileClient } from "../components/floating-nova-support"
 import { DISCUSSION_SHORTCUTS, discussionActionEntries } from "../components/discussion/discussion-actions"
 import { ArtifactsSurface } from "../components/discussion/artifacts-surface"
@@ -54,7 +54,8 @@ import { useSessionInfoSources } from "../hooks/use-session-info-sources"
 import { DiscussionRunOnSetting, runOnAvailable } from "../components/run-on"
 import { useFullAccessEnabled } from "../hooks/use-full-access-enabled"
 import { FULL_ACCESS_SETTINGS_HREF, changeAccessLevel, openSettingsFromLink, raiseAccessCap } from "../lib/session-access"
-import { discussionGroupPreferences, getSettings, saveDiscussionGroupPreferences, setSettings } from "../lib/settings-store"
+import { DiscussionListMenu } from "../components/discussion/discussion-list-menu"
+import { discussionGroupPreferences, discussionIconMode, getSettings, saveDiscussionGroupPreferences, setSettings } from "../lib/settings-store"
 import { api, novaExecution } from "../lib/api"
 import { findCurrentLive, findLiveHeartbeatPair } from "../lib/live-heartbeat"
 import { getAdjacentSidebarDiscussion, getSidebarDiscussionOrder } from "../lib/discussion-navigation"
@@ -474,7 +475,7 @@ export function ChatView({
   const multiAgent = agents.length > 1
   const settings = useLocalSettings()
   const pushToTalk = usePushToTalkSettings()
-  const { agentFilter, discussionGroupSort, groupedDiscussionSort } = settings
+  const { agentFilter } = settings
   const { grouping, groupSort, groupingMode, collapsedGroups } = useSidebarGrouping()
   const groupingEnabled = groupingMode !== "none"
   const projectGrouping = groupingMode === "project"
@@ -1695,81 +1696,7 @@ export function ChatView({
           <span className="@max-[259px]/dock-header:hidden">New</span>
         </button>
       )}
-      <DropdownMenu>
-        <DropdownMenuTrigger
-          className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-text-muted transition-colors hover:bg-overlay-10 hover:text-contrast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-a50 @max-[229px]/dock-header:w-6"
-          aria-label="More discussion options"
-          title="More"
-        >
-          <i aria-hidden="true" className="ph-bold ph-dots-three-vertical text-base" />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" sideOffset={4} className="max-h-[var(--available-height)] overflow-y-auto">
-          {!archiveMode && (
-            <>
-              <DropdownMenuGroup>
-                <DropdownMenuLabel>Grouping</DropdownMenuLabel>
-                <DropdownMenuRadioGroup
-                  aria-label="Group by"
-                  value={groupingMode}
-                  onValueChange={value => setSettings({ discussionGrouping: value as DiscussionGroupingMode })}
-                >
-                  {discussionGroupingOptions.map(({ value, label }) => (
-                    <DropdownMenuRadioItem key={value} value={value}>{label}</DropdownMenuRadioItem>
-                  ))}
-                </DropdownMenuRadioGroup>
-                <div className="ms-3 border-s border-border ps-1">
-                  <DropdownMenuCheckboxItem
-                    checked={settings.refineDiscussionTitles}
-                    disabled={!projectGrouping}
-                    onCheckedChange={checked => setSettings({ refineDiscussionTitles: checked === true })}
-                  >
-                    Refine titles
-                  </DropdownMenuCheckboxItem>
-                  <DropdownMenuCheckboxItem
-                    checked={settings.useDiscussionThumbnails}
-                    disabled={!projectGrouping}
-                    onCheckedChange={checked => setSettings({ useDiscussionThumbnails: checked === true })}
-                  >
-                    Use thumbnail images
-                  </DropdownMenuCheckboxItem>
-                  <DropdownMenuLabel>Sort groups</DropdownMenuLabel>
-                  <DropdownMenuRadioGroup
-                    aria-label="Sort groups"
-                    value={discussionGroupSort}
-                    onValueChange={value => setSettings({ discussionGroupSort: value as DiscussionGroupSortMode })}
-                  >
-                    {discussionGroupSortOptions.map(({ value, label }) => (
-                      <DropdownMenuRadioItem key={value} value={value} disabled={!groupingEnabled}>
-                        {label}
-                      </DropdownMenuRadioItem>
-                    ))}
-                  </DropdownMenuRadioGroup>
-                  <DropdownMenuLabel>Sort discussions</DropdownMenuLabel>
-                  <DropdownMenuRadioGroup
-                    aria-label="Sort discussions"
-                    value={groupedDiscussionSort}
-                    onValueChange={value => setSettings({ groupedDiscussionSort: value as GroupedDiscussionSortMode })}
-                  >
-                    {groupedDiscussionSortOptions.map(({ value, label }) => (
-                      <DropdownMenuRadioItem key={value} value={value} disabled={!groupingEnabled}>
-                        {label}
-                      </DropdownMenuRadioItem>
-                    ))}
-                  </DropdownMenuRadioGroup>
-                </div>
-              </DropdownMenuGroup>
-              <DropdownMenuSeparator />
-            </>
-          )}
-          <DropdownMenuItem onClick={handleToggleArchiveMode}>
-            <i
-              aria-hidden="true"
-              className={`${archiveMode ? "ph-bold ph-arrow-left" : "ph-bold ph-archive"} size-4`}
-            />
-            {archiveMode ? "Back to discussions" : "Browse archives"}
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
+      <DiscussionListMenu archiveMode={archiveMode} onToggleArchive={handleToggleArchiveMode} />
     </PanelHeader>
   )
 
@@ -2102,7 +2029,7 @@ export function ChatView({
   ) : null, [activeDiscussionId, activePendingContext, pendingContext])
 
   const { opacity: avatarOpacity } = useAvatarStyle()
-  const { showAvatar: avatarEnabled, showDiscussionAvatars, hiddenFriezeMarkers, friezeDensity } = useLocalSettings()
+  const { showAvatar: avatarEnabled, hiddenFriezeMarkers, friezeDensity } = settings
   // Live and every other discussion keep separate marker preferences.
   const markerScope = friezeMarkerScope(activeDiscussion?.type)
   // The store keeps one object until the setting changes, so this stays stable.
@@ -2432,11 +2359,10 @@ export function ChatView({
                   onStop={stopDiscussion}
                   getAgent={getAgent}
                   heartbeatAgents={heartbeatAgents}
-                  showAvatars={showDiscussionAvatars}
+                  iconMode={discussionIconMode(settings)}
                   grouping={grouping.view}
                   groupingEnabled={groupingEnabled}
                   refineTitles={settings.refineDiscussionTitles}
-                  useThumbnails={settings.useDiscussionThumbnails}
                   groupingLoading={grouping.loading}
                   groupingUnavailable={grouping.unavailable}
                   groupingRetryPending={grouping.retryPending}

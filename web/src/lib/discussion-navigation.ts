@@ -20,10 +20,8 @@ export function getSidebarDiscussionOrder(
     if (discussion.type === "live") live.push(discussion)
     else if (discussion.type === "chat") chat.push(discussion)
   }
-  if (!grouping && !groupSort?.groupFor) return [...live, ...chat]
-
   const sections = discussionSections(chat, grouping, groupSort)
-  if (!sections.some(section => section.name !== null)) return [...live, ...chat]
+  if (!sections.some(section => section.name !== null)) return [...live, ...sections.flatMap(section => section.items)]
   return [...live, ...sections.flatMap(section => collapsedGroups.includes(section.key) ? [] : section.items)]
 }
 

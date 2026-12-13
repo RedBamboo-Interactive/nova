@@ -94,9 +94,9 @@ function Fixture() {
     }}>Change grouping input</button>
     <div style={{ width: "min(100vw, 420px)", height: "80vh" }}>
       <DiscussionSidebar discussions={discussions} loadState="ready" onRetryLoad={noop}
-        delegationActivity={{}} backgroundTasks={{}} activeDiscussionId={selected} onSelect={setSelected} showAvatars={false}
+        delegationActivity={{}} backgroundTasks={{}} activeDiscussionId={selected} onSelect={setSelected} iconMode="icon"
         onArchive={noop} onRotate={noop} onDismiss={noop} onRowAction={noop} onUpdateTitle={noop} getAgent={() => undefined}
-        grouping={grouping.view} groupingEnabled={enabled} groupingLoading={grouping.loading} refineTitles useThumbnails={false}
+        grouping={grouping.view} groupingEnabled={enabled} groupingLoading={grouping.loading} refineTitles
         collapsedGroups={[]} onToggleGroup={noop} groupSort={{ mode: "activity", manualOrder: [] }} onReorderGroups={noop}
         groupingUnavailable={grouping.unavailable} groupingRetryPending={grouping.retryPending} onRetryGrouping={grouping.retry} />
     </div>

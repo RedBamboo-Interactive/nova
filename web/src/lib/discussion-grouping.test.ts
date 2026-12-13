@@ -62,6 +62,12 @@ test("keyboard navigation follows grouped visible order", () => {
   assert.equal(getAdjacentSidebarDiscussion(rows, "hud", -1, null, view)?.id, "live")
   assert.equal(getAdjacentSidebarDiscussion(rows, "roleplay", 1, null, view)?.id, "live")
 })
+test("flat sorting and keyboard navigation share the visible order", () => {
+  const sort: DiscussionGroupingSort = { mode: "activity", manualOrder: [], discussionMode: "alphabetical" }
+  assert.deepEqual(discussionSections(rows.filter(row => row.type === "chat"), null, sort)[0].items.map(row => row.id),
+    ["cloud", "hud", "icons", "roleplay", "triage"])
+  assert.equal(getAdjacentSidebarDiscussion(rows, "live", 1, null, null, [], sort)?.id, "cloud")
+})
 test("one visible discussion keeps its project heading while uncertain rows stay loose", () => {
   const subset = [make("new"), rows[1], rows[3]]
   const sections = discussionSections(subset, view)
@@ -205,7 +211,7 @@ test("sorts rows independently of manual heading order and uses the visible titl
   assert.deepEqual(rowOrder({ ...sort, discussionMode: "oldest" })[1], ["Lands of Lore", ["hud", "icons"]])
   assert.equal(getAdjacentSidebarDiscussion(data, "cloud", 1, null, view, [], sort)?.id, "icons")
   assert.equal(getAdjacentSidebarDiscussion(data, "cloud", 1, null, view, ["Lands of Lore"], sort)?.id, "other")
-  assert.equal(getAdjacentSidebarDiscussion(data, "cloud", 1, null, null, [], sort)?.id, "other")
+  assert.equal(getAdjacentSidebarDiscussion(data, "cloud", 1, null, null, [], sort)?.id, "hud")
 })
 
 test("a single failed grouping pass retries quietly after the server backoff", async () => {

@@ -1,11 +1,20 @@
 import type { FriezeDensity } from "@redbamboo/chat"
 import { createLocalStore } from "@redbamboo/utility"
-import type { DiscussionGroupingMode, DiscussionGroupSortMode, GroupedDiscussionSortMode, MetadataGroupingMode } from "./discussion-grouping"
+import { discussionGroupingMode, type DiscussionGroupingMode, type DiscussionGroupSortMode, type GroupedDiscussionSortMode, type MetadataGroupingMode } from "./discussion-grouping"
 import type { HiddenFriezeMarkers } from "./frieze-marker-settings"
+
+export const discussionIconOptions = [
+  { value: "agent-avatar", label: "Agent Avatar" },
+  { value: "thumbnail", label: "Thumbnail" },
+  { value: "icon", label: "Icon" },
+] as const
+
+export type DiscussionIconMode = typeof discussionIconOptions[number]["value"]
 
 export type LocalSettings = {
   showAvatar: boolean
-  /** Agent avatars on discussion rows; off shows the plain status icon. */
+  discussionIcon?: DiscussionIconMode
+  /** Legacy visual flags, also read by discussion details. */
   showDiscussionAvatars: boolean
   /** Previous project toggle, read when a saved profile has no grouping mode yet. */
   groupDiscussions: boolean
@@ -53,6 +62,23 @@ export const settingsStore = createLocalStore<LocalSettings>("nova_settings", {
   hiddenFriezeMarkers: { live: [], discussions: [] },
   friezeDensity: "detailed",
 })
+
+export function discussionIconMode(settings: LocalSettings): DiscussionIconMode {
+  if (settings.discussionIcon && discussionIconOptions.some(option => option.value === settings.discussionIcon)) {
+    return settings.discussionIcon
+  }
+  if (!settings.showDiscussionAvatars) return "icon"
+  if (discussionGroupingMode(settings) === "project") return settings.useDiscussionThumbnails ? "thumbnail" : "icon"
+  return "agent-avatar"
+}
+
+export function setDiscussionIconMode(discussionIcon: DiscussionIconMode) {
+  settingsStore.set({
+    discussionIcon,
+    showDiscussionAvatars: discussionIcon !== "icon",
+    useDiscussionThumbnails: discussionIcon === "thumbnail",
+  })
+}
 
 const emptyGroupPreferences = { order: [], collapsed: [] }
 
