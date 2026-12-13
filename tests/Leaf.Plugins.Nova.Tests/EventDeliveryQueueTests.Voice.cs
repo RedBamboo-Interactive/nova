@@ -414,7 +414,7 @@ public sealed partial class EventDeliveryQueueTests
             {
                 Assert.Contains(provenance!.Context, item => item.Kind == "discussion" && item.Id == World.Discussion().Id);
                 var suffix = path.Split("q_")[1].Split('?');
-                Assert.Equal("includeTurnResult=true", suffix[1]);
+                Assert.Equal("includeTurnResult=true&includeVoiceDraft=true", suffix[1]);
                 var id = suffix[0];
                 ReceiptReads.Add(id);
                 settled.TryGetValue(id, out var receipt);
