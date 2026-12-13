@@ -17,6 +17,7 @@ interface VoiceSessionVisualInput {
   muted: boolean
   delegating: boolean
   assistantActive: boolean
+  playbackActive?: boolean | null
   userActive: boolean
 }
 
@@ -25,6 +26,7 @@ export function resolveVoiceSessionVisualState({
   muted,
   delegating,
   assistantActive,
+  playbackActive,
   userActive,
 }: VoiceSessionVisualInput): VoiceSessionVisualState {
   if (phase === "ready" || phase === "idle") return "ready"
@@ -33,9 +35,10 @@ export function resolveVoiceSessionVisualState({
   if (phase === "error") return "error"
   if (phase === "degraded" || phase === "paused") return "interrupted"
   if (phase === "starting") return "connecting"
+  if (playbackActive === true) return "speaking"
   if (delegating) return "working"
   if (muted) return "muted"
-  if (assistantActive) return "speaking"
+  if (playbackActive == null && assistantActive) return "speaking"
   if (userActive) return "listening"
   return "listening"
 }

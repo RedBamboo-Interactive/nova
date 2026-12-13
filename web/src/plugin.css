@@ -94,9 +94,14 @@
   to { opacity: 0; transform: scale(1.015); }
 }
 
-@keyframes nova-voice-meter {
-  0%, 100% { transform: scaleY(0.35); opacity: 0.65; }
-  50% { transform: scaleY(1); opacity: 1; }
+@keyframes nova-voice-signal-listening {
+  0%, 100% { transform: scaleY(.28); opacity: .62; }
+  50% { transform: scaleY(calc(.38 + var(--voice-depth) * .24)); opacity: 1; }
+}
+
+@keyframes nova-voice-signal-working {
+  0%, 100% { transform: scaleY(.28); opacity: .56; }
+  44% { transform: scaleY(.72); opacity: 1; }
 }
 
 .nova-voice-mode {
@@ -139,11 +144,11 @@
 
 .nova-voice-mode__meter span {
   width: 0.16rem;
-  height: calc(0.38rem + var(--voice-bar) * 0.08rem);
+  height: 0.875rem;
   border-radius: 999px;
   background: rgb(from var(--nova-voice-accent) r g b / 0.92);
   transform-origin: center;
-  transition: opacity 200ms ease, transform 200ms ease;
+  transform: scaleY(.28);
 }
 
 .nova-voice-mode__error {
@@ -178,13 +183,24 @@
 .nova-voice-mode[data-visual-state="ready"] { --nova-voice-accent: var(--nova-voice-call); }
 .nova-voice-mode[data-visual-state="listening"] { --nova-voice-accent: var(--color-status-live); }
 .nova-voice-mode[data-visual-state="speaking"] { --nova-voice-accent: var(--color-accent-gold); }
-.nova-voice-mode[data-visual-state="working"] { --nova-voice-accent: var(--primary); }
+.nova-voice-mode[data-visual-state="working"] {
+  --nova-voice-accent: color-mix(in srgb, var(--color-accent-purple) 48%, var(--foreground));
+}
 .nova-voice-mode[data-visual-state="muted"] { --nova-voice-accent: var(--color-accent-gold); }
 .nova-voice-mode[data-visual-state="interrupted"],
 .nova-voice-mode[data-visual-state="error"] { --nova-voice-accent: var(--destructive); }
 
+.nova-voice-mode[data-visual-state="listening"] .nova-voice-mode__meter span {
+  animation: nova-voice-signal-listening 3.1s ease-in-out infinite;
+}
+
+.nova-voice-mode[data-visual-state="working"] .nova-voice-mode__meter span {
+  animation: nova-voice-signal-working 1.8s ease-in-out calc(var(--voice-bar) * 140ms - 700ms) infinite;
+}
+
 .nova-voice-mode[data-visual-state="speaking"] .nova-voice-mode__meter span {
-  animation: nova-voice-meter 520ms ease-in-out calc(var(--voice-bar) * -85ms) infinite;
+  transform: scaleY(calc(.19 + var(--voice-level) * .81));
+  transition: transform 55ms ease-out;
 }
 
 /* Float retains the desktop eligibility of its former header action. */
@@ -248,10 +264,10 @@
   .nova-voice-mode,
   .nova-voice-mode[data-state="closing"],
   .nova-voice-stage__header,
-  .nova-voice-mode__meter span {
-    animation-duration: 1ms !important;
-    animation-iteration-count: 1 !important;
-    animation-delay: 0ms !important;
+  .nova-voice-mode[data-visual-state] .nova-voice-mode__meter span {
+    animation: none;
+    transition: none;
+    transform: scaleY(calc(.3 + var(--voice-depth) * .23));
   }
 
   .nova-agent-avatar-layer--incoming,

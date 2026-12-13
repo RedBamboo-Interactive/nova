@@ -94,6 +94,5 @@ test("voice mode keeps the visible screen awake and preserves desktop multitaski
 
 test("voice motion has a reduced-motion path", () => {
   assert.match(cssSource, /@media \(prefers-reduced-motion: reduce\)/)
-  assert.match(cssSource, /\.nova-voice-mode__meter span/)
-  assert.match(cssSource, /animation-duration: 1ms !important/)
+  assert.match(cssSource, /\.nova-voice-mode__meter span \{\s*animation: none;\s*transition: none;/)
 })

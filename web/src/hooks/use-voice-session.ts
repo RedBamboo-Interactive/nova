@@ -9,6 +9,7 @@ import { discordVoice, runRoomCall, type VoiceDestination } from "../lib/discord
 import { getSettings } from "../lib/settings-store"
 import { acquireVoiceInput, applyVoiceOutputDevice } from "../lib/voice-audio-devices"
 import { shouldCloseVoiceWhenHidden } from "../lib/voice-session-lifecycle"
+import { VoicePlaybackSpectrum } from "../lib/voice-playback-spectrum"
 import { applyVoiceActivity, endVoiceTranscript, openVoiceTranscript, recordVoiceEvent, type VoiceDelegationActivity } from "./voice-session-events"
 import { useScreenWakeLock } from "./use-screen-wake-lock"
 import type { VoiceCallSelection } from "../lib/voice-call-options"
@@ -107,6 +108,11 @@ export function useVoiceSession() {
   const channelRef = useRef<RTCDataChannel | null>(null)
   const streamRef = useRef<MediaStream | null>(null)
   const audioRef = useRef<HTMLAudioElement | null>(null)
+  const spectrumRef = useRef<VoicePlaybackSpectrum | null>(null)
+  const readPlaybackSpectrum = useCallback(() => {
+    const audio = audioRef.current
+    return audio && spectrumRef.current ? spectrumRef.current.read(audio) : null
+  }, [])
   const sessionRef = useRef<string | null>(null)
   const originRef = useRef<VoiceCallOrigin | null>(null)
   const selectionRef = useRef<VoiceCallSelection | undefined>(undefined)
@@ -132,6 +138,8 @@ export function useVoiceSession() {
     peer?.close()
     streamRef.current?.getTracks().forEach(track => track.stop())
     streamRef.current = null
+    spectrumRef.current?.close()
+    spectrumRef.current = null
     if (audioRef.current) {
       audioRef.current.pause()
       audioRef.current.srcObject = null
@@ -285,12 +293,15 @@ export function useVoiceSession() {
     const avatarUrl = chosenVisual === "portrait" ? null : originRef.current?.avatarUrl
     const portrait = avatarUrl ? preloadVoiceVisualPortrait(avatarUrl) : undefined
     let handedOffPortrait = false
+    let pendingSpectrum = VoicePlaybackSpectrum.create()
     setVisualError(null)
     const retainedStream = reconnect ? streamRef.current : null
     let pendingPeer: RTCPeerConnection | null = null
     let pendingStream: MediaStream | null = null
     let switchedTransport = false
     const discardPendingMedia = () => {
+      pendingSpectrum?.close()
+      pendingSpectrum = null
       if (!handedOffPortrait) portrait?.abort()
       pendingPeer?.close()
       pendingPeer = null
@@ -355,6 +366,8 @@ export function useVoiceSession() {
         setDelegating(false)
       }
       switchedTransport = true
+      spectrumRef.current = pendingSpectrum
+      pendingSpectrum = null
       streamRef.current = stream
       pendingStream = null
       peerRef.current = pc
@@ -635,5 +648,5 @@ export function useVoiceSession() {
 
   return { origin, phase, sessionId, muted, startedAt, delegating, error, transcript, rooms, destination, setDestination,
     captions: transcript.captions, activeSelection, open, getOpenOrigin, start, end, stop, resume, toggleMute, applyVoice,
-    activeAvatarMode, visualSurface, visualModes, visualError }
+    activeAvatarMode, visualSurface, visualModes, visualError, readPlaybackSpectrum }
 }

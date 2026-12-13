@@ -15,6 +15,7 @@ import type { VoiceVisualMode, VoiceVisualSurface } from "../lib/voice-visuals"
 import { ServerIcon, VoiceDestinationPicker } from "./voice-destination-picker"
 import type { VoiceDestination } from "../lib/discord-voice"
 import { VoiceVisualImage } from "./voice-visual-image"
+import { voiceBandCount } from "../lib/voice-playback-spectrum"
 
 interface Props {
   toolDetails?: ToolDetailProps
@@ -23,6 +24,7 @@ interface Props {
   agentName: string
   avatarUrl?: string | null
   visualSurface?: VoiceVisualSurface
+  readPlaybackSpectrum?: ReturnType<typeof useVoiceSession>["readPlaybackSpectrum"]
   visualModes?: VoiceVisualMode[]
   visualError?: string | null
   phase: VoiceSessionPhase
@@ -78,6 +80,7 @@ export function voiceSessionPanelProps(call: ReturnType<typeof useVoiceSession>)
     activeSelection: call.activeSelection,
     activeAvatarMode: call.activeAvatarMode,
     visualSurface: call.visualSurface,
+    readPlaybackSpectrum: call.readPlaybackSpectrum,
     visualModes: call.visualModes,
     visualError: call.visualError,
     onApplyVoice: call.applyVoice,
@@ -145,7 +148,7 @@ export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedA
   rooms = [], destination = null, setDestination,
   returnFocusRef, discussionId, discussionName, activeSelection, activeAvatarMode, toolDetails, loadTranscriptPayload,
   getTranscriptPayloadDownloadUrl, onApplyVoice, onStart, onMute, onEnd, onClose, onMinimize, onFloat,
-  visualSurface, visualModes, visualError, floating, onOpenDiscussion }: Props) {
+  visualSurface, visualModes, visualError, floating, onOpenDiscussion, readPlaybackSpectrum }: Props) {
   const settings = useVoiceCallSettings(discussionId ?? null)
   const [now, setNow] = useState(Date.now())
   const ui = useUiEnvironment()
@@ -156,6 +159,45 @@ export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedA
   const panelRef = useRef<HTMLDivElement>(null)
   const endRef = useRef<HTMLButtonElement>(null)
   const assistantActive = useRecentActivity(assistantCaption)
+  const meterRef = useRef<HTMLDivElement>(null)
+  const [playbackActive, setPlaybackActive] = useState<boolean | null>(null)
+  useEffect(() => {
+    setPlaybackActive(null)
+    if (phase !== "connected" || !readPlaybackSpectrum || destination || !meterRef.current) return
+    const meter = meterRef.current
+    const owner = meter.ownerDocument.defaultView
+    if (!owner) return
+    const motion = owner.matchMedia("(prefers-reduced-motion: reduce)")
+    let frame = 0
+    let lastSample = -Infinity
+    let lastSpeech = -Infinity
+    let active: boolean | null = null
+    const sample = (now: number) => {
+      frame = owner.requestAnimationFrame(sample)
+      if (now - lastSample < 32) return
+      lastSample = now
+      const levels = readPlaybackSpectrum()
+      if (levels?.some(level => level > 0.12)) lastSpeech = now
+      const next = levels ? now - lastSpeech < 230 : null
+      if (next !== active) {
+        active = next
+        setPlaybackActive(next)
+        if (next === null) {
+          for (let index = 0; index < voiceBandCount; index++) meter.style.removeProperty("--voice-band-" + index)
+        }
+      }
+      if (next && levels && !motion.matches) {
+        levels.forEach((level, index) => {
+          meter.style.setProperty("--voice-band-" + index, level.toFixed(2))
+        })
+      }
+    }
+    frame = owner.requestAnimationFrame(sample)
+    return () => {
+      owner.cancelAnimationFrame(frame)
+      for (let index = 0; index < voiceBandCount; index++) meter.style.removeProperty("--voice-band-" + index)
+    }
+  }, [destination, phase, readPlaybackSpectrum])
   const userActive = useRecentActivity(userCaption)
 
   useEffect(() => {
@@ -186,7 +228,7 @@ export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedA
   const action = destination && !connecting ? (canStart ? "Join voice channel" : "Leave channel") : callAction
   const listening = destination ? (muted ? "Resume listening" : "Pause listening") : undefined
   const roomTitle = destination && !canStart ? destination.server + " / " + destination.channel : null
-  const visualState = resolveVoiceSessionVisualState({ phase, muted, delegating, assistantActive, userActive })
+  const visualState = resolveVoiceSessionVisualState({ phase, muted, delegating, assistantActive, userActive, playbackActive })
   const status = destination && muted ? "Paused" : voiceSessionStatusLabel(visualState)
   const visibleRows = useVoiceCaptionReveal(transcriptRows, ui.window, ended)
   const displayMessages = useMemo(() => projectVoiceMessages(visibleRows, rebuildBlocks), [visibleRows])
@@ -303,8 +345,14 @@ export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedA
               {canStart && setDestination && (rooms.length > 0 || destination) ? (
                 <VoiceDestinationPicker rooms={rooms} selected={destination} onChange={setDestination} />
               ) : <div className="nova-voice-stage__status" role="status">
-                <div className="nova-voice-mode__meter" aria-hidden="true">
-                  {[0, 1, 2, 3, 4].map(bar => <span key={bar} style={{ "--voice-bar": bar } as CSSProperties} />)}
+                <div className="nova-voice-mode__meter" ref={meterRef} aria-hidden="true">
+                  {Array.from({ length: voiceBandCount }, (_, band) => (
+                    <span key={band} style={{
+                      "--voice-bar": band,
+                      "--voice-depth": 1 - Math.abs(band - 2) / 2,
+                      "--voice-level": "var(--voice-band-" + band + ", 0)",
+                    } as CSSProperties} />
+                  ))}
                 </div>
                 <span>{canStart && settings.reason ? "Check call settings" : status}</span>
               </div>}
