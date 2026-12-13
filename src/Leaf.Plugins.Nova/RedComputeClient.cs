@@ -478,6 +478,23 @@ public sealed class RedComputeClient(IComputeGateway gateway)
     public Task<ProxyResult> GetVoiceCallOptionsAsync(CancellationToken ct)
         => SendProxyAsync(HttpMethod.Get, "/voice-session/options", null, null, ct);
 
+    private sealed record LocalTtsVoiceList(string[]? Builtin, string[]? Custom);
+
+    internal async Task<IReadOnlySet<string>?> GetLocalTtsVoicesAsync(CancellationToken ct)
+    {
+        var result = await SendProxyAsync(HttpMethod.Get, "/tts/voices", null, null, ct,
+            VoiceSessionCallOptions.LocalTtsProvider);
+        ct.ThrowIfCancellationRequested();
+        if (result.StatusCode != 200) return null;
+        try
+        {
+            var catalog = JsonSerializer.Deserialize<LocalTtsVoiceList>(result.Content, JsonOptions);
+            return (catalog?.Builtin ?? []).Concat(catalog?.Custom ?? [])
+                .Where(VoiceCallSelection.ValidId).ToHashSet(StringComparer.Ordinal);
+        }
+        catch (JsonException) { return null; }
+    }
+
     private sealed record VoiceRelayRequest(string DiscussionId, string Provider,
         [property: JsonPropertyName("supportsAlternateTurnPorts"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         bool? SupportsAlternateTurnPorts);
@@ -537,11 +554,12 @@ public sealed class RedComputeClient(IComputeGateway gateway)
             new { messageUid }, provenance: null, ct);
 
     private async Task<ProxyResult> SendProxyAsync(HttpMethod method, string path, object? body,
-        ComputeProvenance? provenance, CancellationToken ct)
+        ComputeProvenance? provenance, CancellationToken ct, string? provider = null)
     {
         try
         {
             using var request = new HttpRequestMessage(method, path);
+            if (provider is not null) request.Headers.Add("X-Provider", provider);
             if (body is not null) request.Content = JsonContent.Create(body, options: JsonOptions);
             using var response = await gateway.SendAsync(request, provenance, ct);
             return new((int)response.StatusCode, await response.Content.ReadAsStringAsync(ct),

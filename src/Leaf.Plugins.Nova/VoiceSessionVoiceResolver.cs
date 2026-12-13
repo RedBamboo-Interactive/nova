@@ -24,6 +24,7 @@ internal static class VoiceSessionVoiceResolver
         if (string.IsNullOrWhiteSpace(voiceReference)) return null;
 
         var voice = await ResolveReferenceAsync(store, voiceReference, VoiceType, ct)
+            ?? await ResolveReferenceAsync(store, voiceReference, VoiceSessionCallOptions.SpeechVoice, ct)
             ?? throw new InvalidOperationException($"Agent '{agent.Name}' references a Live Voice that was not found");
         var providerReference = String(voice.Data, "provider");
         if (string.IsNullOrWhiteSpace(providerReference))

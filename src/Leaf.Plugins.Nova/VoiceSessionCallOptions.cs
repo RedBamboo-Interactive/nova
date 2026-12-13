@@ -40,29 +40,38 @@ internal sealed record SpeechProviderOption(string Id, string Name, string? Unav
 }
 internal sealed record CallVoiceOption(string Id, string Name, string? EntityId = null)
 {
+    public string? EntityType { get; init; }
     public string? Language { get; init; }
     public string? Description { get; init; }
+    public string? FallbackAvatar { get; init; }
 }
 internal sealed record CallQualityTier(string Slug, string Label, string? Icon, string? Color);
 
 internal static class VoiceSessionCallOptions
 {
-    private const string SpeechVoice = "voice";
+    internal const string SpeechVoice = "voice";
+    internal const string LocalTtsProvider = "tts-local";
 
     public static async Task<VoiceCallCatalog> WithAgentVoicesAsync(IEntityStore store, AgentInfo? agent,
-        VoiceCallCatalog catalog, CancellationToken ct)
+        VoiceCallCatalog catalog, CancellationToken ct, IReadOnlySet<string>? installedLocalVoices = null,
+        string? accountId = null)
     {
         var savedLive = agent is null ? null : await GetSavedLiveAsync(store, agent, ct);
         var savedSpeech = agent is null ? null : await GetSavedSpeechAsync(store, agent, ct);
-        var live = await ReadCatalogAsync(store, VoiceType, ct);
-        var speech = await ReadCatalogAsync(store, SpeechVoice, ct);
         var providerRefs = new Dictionary<string, string>(StringComparer.Ordinal);
+        var providerSlugs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var providerIds = catalog.Providers.Select(provider => provider.Id)
             .Concat(catalog.Providers.SelectMany(provider => provider.SpeechProviders ?? []).Select(engine => engine.Id))
             .Distinct(StringComparer.Ordinal);
         foreach (var id in providerIds)
-            if (await ResolveReferenceAsync(store, id, "provider", ct) is { } entity)
-                providerRefs[id] = entity.Id.ToString();
+        {
+            if (await ResolveReferenceAsync(store, id, "provider", ct) is not { } entity) continue;
+            providerRefs[id] = entity.Id.ToString();
+            providerSlugs.TryAdd(entity.Id.ToString(), id);
+            providerSlugs.TryAdd(entity.Slug, id);
+        }
+
+        var voices = await ReadCatalogAsync(store, providerSlugs, installedLocalVoices, accountId, ct);
 
         return catalog with
         {
@@ -75,7 +84,7 @@ internal static class VoiceSessionCallOptions
                 {
                     EntityId = providerRefs.GetValueOrDefault(provider.Id),
                     AgentVoice = matches,
-                    Voices = Choices(live.GetValueOrDefault(provider.Id), provider.DefaultVoice, matches),
+                    Voices = Choices(voices.GetValueOrDefault(provider.Id), provider.DefaultVoice, matches),
                     SpeechProviders = provider.SpeechProviders?.Select(engine =>
                     {
                         var agentVoice = savedSpeech?.ProviderSlug == engine.Id ? savedSpeech.ProviderVoiceId : null;
@@ -84,7 +93,8 @@ internal static class VoiceSessionCallOptions
                         {
                             EntityId = providerRefs.GetValueOrDefault(engine.Id),
                             AgentVoice = agentVoice,
-                            Voices = Choices(speech.GetValueOrDefault(engine.Id), engine.DefaultVoice, agentVoice),
+                            Voices = Choices(voices.GetValueOrDefault(engine.Id), engine.DefaultVoice, agentVoice,
+                                engine.Id == LocalTtsProvider ? installedLocalVoices : null),
                         };
                     }).ToArray(),
                 };
@@ -137,24 +147,49 @@ internal static class VoiceSessionCallOptions
         => provider.Data["capabilities"] is JsonArray capabilities
             && capabilities.Any(node => node is JsonValue value && value.TryGetValue<string>(out var name) && name == "tts");
 
-    private static async Task<Dictionary<string, List<CallVoiceOption>>> ReadCatalogAsync(
-        IEntityStore store, string type, CancellationToken ct)
+    private static async Task<Dictionary<string, Dictionary<string, CallVoiceOption>>> ReadCatalogAsync(
+        IEntityStore store, Dictionary<string, string> providerSlugs, IReadOnlySet<string>? installedLocalVoices,
+        string? accountId, CancellationToken ct)
     {
-        var voices = new Dictionary<string, List<CallVoiceOption>>(StringComparer.Ordinal);
-        foreach (var entity in await store.QueryAsync(new EntityQuery { TypeSlug = type, Limit = 200 }, ct))
+        var voices = new Dictionary<string, Dictionary<string, CallVoiceOption>>(StringComparer.Ordinal);
+        // Canonical entries win. Older installations and Agent references may still have Live Voice entities.
+        foreach (var type in new[] { SpeechVoice, VoiceType })
         {
-            if (await ReadBindingAsync(store, entity, ct) is not { } binding || !VoiceCallSelection.ValidId(binding.ProviderVoiceId))
-                continue;
-            if (!voices.TryGetValue(binding.ProviderSlug, out var entries))
-                voices[binding.ProviderSlug] = entries = [];
-            entries.Add(new(binding.ProviderVoiceId, entity.Name, entity.Id.ToString())
+            const int pageSize = 200;
+            for (var offset = 0; ; offset += pageSize)
             {
-                Language = type == SpeechVoice ? String(entity.Data, "language")?.Trim() : null,
-                Description = type == SpeechVoice ? String(entity.Data, "description")?.Trim() : null,
-            });
+                var page = await store.QueryAsync(new EntityQuery
+                    { TypeSlug = type, Limit = pageSize, Offset = offset, OrderById = true }, ct);
+                foreach (var entity in page)
+                {
+                    if (Flag(entity.Data, "confidential")
+                        && (accountId is null || !string.Equals(String(entity.Data, "owner_id"), accountId, StringComparison.OrdinalIgnoreCase)))
+                        continue;
+                    if (String(entity.Data, "provider") is not { Length: > 0 } reference
+                        || !providerSlugs.TryGetValue(reference, out var provider)
+                        || String(entity.Data, "provider_voice_id") is not { } id
+                        || !VoiceCallSelection.ValidId(id))
+                        continue;
+                    if (Flag(entity.Data, "local_custom")
+                        && (provider != LocalTtsProvider || installedLocalVoices?.Contains(id) != true))
+                        continue;
+                    if (!voices.TryGetValue(provider, out var entries))
+                        voices[provider] = entries = new(StringComparer.Ordinal);
+                    entries.TryAdd(id, new(id, entity.Name, entity.Id.ToString())
+                    {
+                        EntityType = type,
+                        Language = String(entity.Data, "language")?.Trim(),
+                        Description = String(entity.Data, "description")?.Trim(),
+                    });
+                }
+                if (page.Count < pageSize) break;
+            }
         }
         return voices;
     }
+
+    private static bool Flag(JsonObject data, string key)
+        => data[key] is JsonValue value && value.TryGetValue<bool>(out var enabled) && enabled;
 
     private static string? PipelineAgentVoice(CallProviderOption provider, SpeechProviderOption engine, string? binding)
     {
@@ -165,14 +200,19 @@ internal static class VoiceSessionCallOptions
         return binding[..split] == engine.Id && VoiceCallSelection.ValidId(voice) ? voice : null;
     }
 
-    private static CallVoiceOption[] Choices(List<CallVoiceOption>? entries, string? defaultVoice, string? saved)
+    private static CallVoiceOption[] Choices(Dictionary<string, CallVoiceOption>? entries, string? defaultVoice,
+        string? saved, IReadOnlySet<string>? discovered = null)
     {
-        var result = entries?.OrderBy(entry => entry.Name, StringComparer.OrdinalIgnoreCase)
-            .DistinctBy(entry => entry.Id, StringComparer.Ordinal).ToList() ?? [];
+        var result = entries?.Values.ToList() ?? [];
+        if (discovered is not null)
+            result.AddRange(discovered.Where(id => entries?.ContainsKey(id) != true).Select(id => new CallVoiceOption(id, id)
+            {
+                FallbackAvatar = "/plugin-static/provider-tts-local/voice-avatars/custom.webp",
+            }));
         if (VoiceCallSelection.ValidId(defaultVoice) && result.All(entry => entry.Id != defaultVoice))
             result.Add(new(defaultVoice!, defaultVoice!));
         if (VoiceCallSelection.ValidId(saved) && result.All(entry => entry.Id != saved))
             result.Add(new(saved!, saved!));
-        return [.. result];
+        return [.. result.OrderBy(entry => entry.Name, StringComparer.OrdinalIgnoreCase)];
     }
 }

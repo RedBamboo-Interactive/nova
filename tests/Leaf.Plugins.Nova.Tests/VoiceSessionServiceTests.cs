@@ -442,6 +442,52 @@ public sealed class VoiceSessionServiceTests
     }
 
     [Fact]
+    public async Task Provider_catalog_prefers_canonical_bindings_and_only_lists_discovered_custom_voices()
+    {
+        var live = Entity("provider", "openai-live", new() { ["capabilities"] = new JsonArray("voice-session") });
+        var local = Entity("provider", "tts-local", new() { ["capabilities"] = new JsonArray("tts") });
+        var legacy = Entity("voice-session-voice", "old-marin", new()
+        {
+            ["provider"] = live.Slug, ["provider_voice_id"] = "marin",
+        });
+        var canonical = Entity("voice", "marin", new()
+        {
+            ["provider"] = live.Id.ToString(), ["provider_voice_id"] = "marin", ["description"] = "Clear.",
+        });
+        var owner = Guid.NewGuid().ToString();
+        var custom = Entity("voice", "local-custom", new()
+        {
+            ["provider"] = local.Id.ToString(), ["provider_voice_id"] = "local-custom", ["local_custom"] = true,
+            ["confidential"] = true, ["owner_id"] = owner,
+        });
+        var store = new FakeEntityStore(live, local, legacy, canonical, custom);
+        var options = new VoiceCallCatalog(live.Slug,
+        [
+            new(live.Slug, "GPT-Live", null, "marin", null, null),
+            new("voice-pipeline", "Leaf Voice", null, "Serena", local.Slug,
+                [new(local.Slug, "Qwen", null, "Serena")]),
+        ]);
+
+        var publicOptions = await VoiceSessionCallOptions.WithAgentVoicesAsync(store, null, options, default);
+        var marin = Assert.Single(publicOptions.Providers[0].Voices);
+        Assert.Equal(canonical.Id.ToString(), marin.EntityId);
+        Assert.Equal("voice", marin.EntityType);
+        Assert.Equal("Clear.", marin.Description);
+        Assert.Equal("Serena", Assert.Single(publicOptions.Providers[1].SpeechProviders![0].Voices).Id);
+
+        var ownerOptions = await VoiceSessionCallOptions.WithAgentVoicesAsync(store, null, options, default,
+            new HashSet<string> { "Serena", "local-custom", "discovered" }, owner);
+        var localVoices = ownerOptions.Providers[1].SpeechProviders![0].Voices;
+        Assert.Equal(custom.Id.ToString(), Assert.Single(localVoices, voice => voice.Id == "local-custom").EntityId);
+        Assert.NotNull(Assert.Single(localVoices, voice => voice.Id == "discovered").FallbackAvatar);
+        Assert.DoesNotContain(ownerOptions.Providers[0].Voices, voice => voice.Id == "local-custom");
+
+        var other = await VoiceSessionCallOptions.WithAgentVoicesAsync(store, null, options, default,
+            new HashSet<string> { "local-custom" }, Guid.NewGuid().ToString());
+        Assert.All(other.Providers[1].SpeechProviders![0].Voices, voice => Assert.Null(voice.EntityId));
+    }
+
+    [Fact]
     public async Task Configured_live_voice_rejects_a_provider_without_voice_session_support()
     {
         var provider = Entity("provider", "tts-only", new JsonObject

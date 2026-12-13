@@ -32,6 +32,9 @@ public sealed class VoiceSettingsStore(
         return await agents.GetAgentAsync(agentId, ct);
     }
 
+    internal async Task<bool> CanDiscoverLocalVoicesAsync(string? accountId, CancellationToken ct)
+        => accountId is not null && accountId == await installation.ResolveAsync(ct);
+
     internal async Task<VoicePreferences> ReadAsync(string? subject, CancellationToken ct)
     {
         if (await ResolveAccountAsync(subject, ct) is not { } owner) return VoicePreferences.Empty;
@@ -42,16 +45,22 @@ public sealed class VoiceSettingsStore(
         => DiscussionEntityGate.RunAsync(Guid.Parse(owner), async () =>
         {
             var current = await ReadAccountAsync(owner, ct);
-            var merged = JsonSerializer.SerializeToNode(current, Json)!.AsObject();
+            var before = JsonSerializer.SerializeToNode(current, Json)!.AsObject();
+            var merged = (JsonObject)before.DeepClone();
             foreach (var (key, value) in patch)
             {
-                if (!merged.ContainsKey(key) || value is not (JsonValue or null)) return null;
+                if (key == "voiceByProvider" || !merged.ContainsKey(key) || value is not (JsonValue or null))
+                    return null;
                 merged[key] = value?.DeepClone();
             }
 
-            var updated = VoicePreferences.ReadSettings(merged);
-            if (updated is not null && updated != current)
-                await records.AppendAsync(Stream, JsonSerializer.SerializeToNode(updated, Json)!.AsObject(), userId: owner, ct: ct);
+            var updated = VoicePreferences.ReadSettings(merged)?.RememberSelection(current);
+            if (updated is not null)
+            {
+                var data = JsonSerializer.SerializeToNode(updated, Json)!.AsObject();
+                if (!JsonNode.DeepEquals(before, data))
+                    await records.AppendAsync(Stream, data, userId: owner, ct: ct);
+            }
             return updated;
         }, ct);
 
@@ -67,11 +76,10 @@ public sealed class VoiceSettingsStore(
         return VoicePreferences.Empty;
     }
 
-    private async Task<string?> ResolveAccountAsync(string? subject, CancellationToken ct)
+    internal async Task<string?> ResolveAccountAsync(string? subject, CancellationToken ct)
     {
         if (subject is null or OwnerScope.LocalUser)
             subject = await installation.ResolveAsync(ct);
         return Guid.TryParse(subject, out var id) ? id.ToString() : null;
     }
-
 }

@@ -10,7 +10,7 @@ import { api, ApiError } from "../lib/api"
 import { isVisualMode, selectableVisualModes, visualModeLabels, type VoiceVisualMode, type VoiceVisualOptions } from "../lib/voice-visuals"
 import { VoiceLanguageMark } from "./voice-language-mark"
 import {
-  CUSTOM_VOICE, editableVoiceSettings, liveVoiceSettings, resolveVoiceCall, validVoiceId, voiceSettingsChanges,
+  CUSTOM_VOICE, editableVoiceSettings, liveVoiceSettings, rememberedVoice, resolveVoiceCall, validVoiceId, voiceSettingsChanges,
   type LiveVoiceSettings, type VoiceCallCatalog, type VoiceCallDraft, type VoiceCallSelection, type VoiceOption,
 } from "../lib/voice-call-options"
 
@@ -53,7 +53,7 @@ export function useVoiceCallSettings(discussionId?: string | null) {
   const supportsSettings = current?.catalog?.settings != null
 
   const save = async (patch: ReturnType<typeof voiceSettingsChanges>) => {
-    const saved = await api.put<VoiceCallDraft>(settingsPath, patch)
+    const saved = await api.put<VoiceCallCatalog["settings"]>(settingsPath, patch)
     setLoaded(previous => previous?.path === path && previous.catalog
       ? { ...previous, catalog: { ...previous.catalog, settings: saved } } : previous)
     window.dispatchEvent(new Event(savedEvent))
@@ -178,22 +178,30 @@ function CallReferenceField({ label, type, options, value, inherited, disabled, 
   allowCustom?: boolean
   onChange: (value: string | undefined) => void
 }) {
+  const referencesFor = (target: typeof type) =>
+    options.flatMap(option => (option.entityType ?? type) === target && option.entityId ? [option.entityId] : [])
   const resolved = useEntityPickerResolution({
-    type,
-    references: options.flatMap(option => option.entityId ? [option.entityId] : []),
+    type: type === "provider" ? "provider" : "voice",
+    references: referencesFor(type === "provider" ? "provider" : "voice"),
+  })
+  const legacy = useEntityPickerResolution({
+    type: "voice-session-voice",
+    references: referencesFor("voice-session-voice"),
   })
   const subtitle = (option: CallFieldOption) => option.unavailableReason ? "Needs setup"
     : option.id === defaultValue ? "Default" : undefined
   const resolvedItem = (option: CallFieldOption) => {
-    const resolution = option.entityId ? resolved.get(option.entityId) : null
+    const items = (option.entityType ?? type) === "voice-session-voice" ? legacy : resolved
+    const resolution = option.entityId ? items.get(option.entityId) : null
     return resolution?.status === "resolved" ? resolution.item : undefined
   }
   const identity = (option: CallFieldOption, inMenu = false) => {
     const item = resolvedItem(option)
-    const description = inMenu && type === "voice" ? option.description : undefined
-    const language = inMenu && type === "voice" ? option.language : undefined
-    return <EntityIdentity entity={item?.entity ?? { id: option.entityId ?? option.id, typeSlug: type, name: option.name }}
-      visual={item?.visual ?? { icon: type === "provider" ? "ph ph-plugs-connected" : "ph ph-waveform", color: "var(--primary)" }}
+    const description = inMenu && type !== "provider" ? option.description : undefined
+    const language = inMenu && type !== "provider" ? option.language : undefined
+    return <EntityIdentity entity={item?.entity ?? { id: option.entityId ?? option.id, typeSlug: option.entityType ?? type, name: option.name }}
+      visual={item?.visual ?? { src: option.fallbackAvatar ?? undefined,
+        icon: type === "provider" ? "ph ph-plugs-connected" : "ph ph-waveform", color: "var(--primary)" }}
       badge={language && <span className="text-[11px] font-normal text-muted-foreground">{language}</span>}
       subtitle={description
         ? <span className="block max-w-[36ch] whitespace-normal leading-snug">{description}</span>
@@ -299,13 +307,13 @@ function VoicePreferencesForm({ draft, catalog, update, retry, avatarModes, inCa
         <SettingRow label="Call provider" hint={active ? "The connection uses this provider until the call ends." : "Handles the connection and microphone."}>
           <CallReferenceField label="Call provider" type="provider" options={providers} value={values.provider}
             inherited={defaultCall.provider?.id} disabled={!!active}
-            onChange={provider => set({ provider, speechProvider: undefined, voice: undefined, customVoice: undefined })} />
+            onChange={provider => set({ provider, speechProvider: undefined, voice: rememberedVoice(catalog, provider), customVoice: undefined })} />
         </SettingRow>
         {engines && (
           <SettingRow label="Speech provider" hint={active ? newCallHint : "Turns replies into audio."}>
             <CallReferenceField label="Speech provider" type="provider" options={engines} value={values.speechProvider}
               inherited={defaultSpeech?.id} disabled={!!active}
-              onChange={speechProvider => set({ speechProvider, voice: undefined, customVoice: undefined })} />
+              onChange={speechProvider => set({ speechProvider, voice: rememberedVoice(catalog, values.provider, speechProvider), customVoice: undefined })} />
           </SettingRow>
         )}
         {source && (
@@ -318,7 +326,10 @@ function VoicePreferencesForm({ draft, catalog, update, retry, avatarModes, inCa
                   options={values.voice && !voices.some(option => option.id === values.voice)
                     ? [...voices, { id: values.voice, name: values.voice }] : voices}
                   value={requiresNewCall ? active?.voice : values.voice} inherited={inheritedVoice} defaultValue={inheritedVoice}
-                  disabled={requiresNewCall} allowCustom onChange={voice => set({ voice, customVoice: undefined })} />}
+                  disabled={requiresNewCall} allowCustom onChange={voice => set({
+                    voice, customVoice: undefined,
+                    ...(voice && { provider: provider?.id, speechProvider: engines ? source.id : undefined }),
+                  })} />}
             </SettingRow>
             {custom && !requiresNewCall && <Button variant="ghost" size="sm"
               onClick={() => set({ voice: undefined, customVoice: undefined })}>

@@ -12,8 +12,10 @@ export interface VoiceOption {
   id: string
   name: string
   entityId?: string | null
+  entityType?: "voice" | "voice-session-voice" | null
   language?: string | null
   description?: string | null
+  fallbackAvatar?: string | null
 }
 
 interface VoiceChoices extends VoiceOption {
@@ -33,7 +35,7 @@ export interface CallProvider extends VoiceChoices {
 export interface VoiceCallCatalog {
   defaultProvider?: string | null
   providers: CallProvider[]
-  settings?: VoiceCallDraft | null
+  settings?: (VoiceCallDraft & { voiceByProvider?: Record<string, string> | null }) | null
   discussionQualityTier?: string | null
   qualityTiers?: { slug: string; label: string; icon?: string | null; color?: string | null }[] | null
 }
@@ -82,6 +84,12 @@ export function resolveVoiceCall(catalog: VoiceCallCatalog | null, draft: VoiceC
       } : undefined
   return { providers, provider, engines, speech, source, voice, selection,
     reason: missing ?? provider?.unavailableReason ?? speech?.unavailableReason }
+}
+
+export function rememberedVoice(catalog: VoiceCallCatalog, provider?: string, speechProvider?: string) {
+  const source = resolveVoiceCall(catalog, { provider, speechProvider }).source
+  const remembered = source && catalog.settings?.voiceByProvider?.[source.id]
+  return remembered && source.voices.some(voice => voice.id === remembered) ? remembered : undefined
 }
 
 export interface LiveVoiceSettings {

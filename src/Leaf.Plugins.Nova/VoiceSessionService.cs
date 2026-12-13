@@ -96,8 +96,13 @@ public sealed partial class VoiceSessionService(
         if (compute.StatusCode != 200) return compute;
         var options = JsonSerializer.Deserialize<VoiceCallCatalog>(compute.Content, JsonSerializerOptions.Web);
         if (options is null) return Json(502, new { error = "invalid_voice_options", message = "Could not read Voice options" });
-        var legacyAgent = await voiceSettings.LegacyAgentAsync(subject, ct);
-        var catalog = await VoiceSessionCallOptions.WithAgentVoicesAsync(entities, legacyAgent, options, ct);
+        var accountId = await voiceSettings.ResolveAccountAsync(subject, ct);
+        var legacyAgent = await voiceSettings.LegacyAgentAsync(accountId, ct);
+        var listLocalVoices = options.Providers.Any(provider => provider.SpeechProviders?.Any(
+            engine => engine.Id == VoiceSessionCallOptions.LocalTtsProvider) == true)
+            && await voiceSettings.CanDiscoverLocalVoicesAsync(accountId, ct);
+        var installedLocalVoices = listLocalVoices ? await redCompute.GetLocalTtsVoicesAsync(ct) : null;
+        var catalog = await VoiceSessionCallOptions.WithAgentVoicesAsync(entities, legacyAgent, options, ct, installedLocalVoices, accountId);
         var settings = await voiceSettings.ReadAsync(subject, ct);
         return Json(200, catalog with
         {

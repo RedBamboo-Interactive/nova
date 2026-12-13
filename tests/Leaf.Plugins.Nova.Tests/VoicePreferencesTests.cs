@@ -79,6 +79,19 @@ public sealed class VoicePreferencesTests
     }
 
     [Fact]
+    public void Remembers_voice_per_speech_provider_and_removes_an_explicit_reset()
+    {
+        var live = new VoicePreferences(Provider: "openai-live", Voice: "marin");
+        var eleven = new VoicePreferences(Provider: "voice-pipeline", SpeechProvider: "elevenlabs", Voice: "clara")
+            .RememberSelection(live);
+        Assert.Equal("marin", eleven.VoiceByProvider!["openai-live"]);
+        Assert.Equal("clara", eleven.VoiceByProvider["elevenlabs"]);
+        var reset = (eleven with { Voice = null }).RememberSelection(eleven);
+        Assert.False(reset.VoiceByProvider!.ContainsKey("elevenlabs"));
+        Assert.Equal("marin", reset.VoiceByProvider["openai-live"]);
+    }
+
+    [Fact]
     public void Audio_only_patches_preserve_avatar_and_explicit_null_clears_it()
     {
         var saved = new VoicePreferences(AvatarMode: "liveportrait").Patch();

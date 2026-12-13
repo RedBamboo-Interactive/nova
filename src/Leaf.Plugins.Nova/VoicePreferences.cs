@@ -14,6 +14,33 @@ public sealed record VoicePreferences(
     internal const string AvatarModeKey = "voice_avatar_mode";
     internal const string TalkQualityTierKey = "voice_talk_quality_tier";
     internal static readonly VoicePreferences Empty = new();
+    private const int MaxRememberedProviders = 32;
+
+    public Dictionary<string, string>? VoiceByProvider { get; init; }
+
+    private string? EffectiveVoiceProvider => SpeechProvider ?? (Provider == "voice-pipeline" ? null : Provider);
+
+    internal VoicePreferences RememberSelection(VoicePreferences previous)
+    {
+        if (Provider == previous.Provider && SpeechProvider == previous.SpeechProvider && Voice == previous.Voice)
+            return this;
+
+        var remembered = new Dictionary<string, string>(previous.VoiceByProvider ?? [], StringComparer.Ordinal);
+        if (previous.EffectiveVoiceProvider is { } oldProvider && previous.Voice is { } oldVoice)
+            remembered[oldProvider] = oldVoice;
+        if (EffectiveVoiceProvider is { } provider)
+        {
+            if (Voice is not null)
+            {
+                remembered.Remove(provider);
+                remembered[provider] = Voice;
+            }
+            else if (provider == previous.EffectiveVoiceProvider)
+                remembered.Remove(provider);
+        }
+        if (remembered.Count > MaxRememberedProviders) remembered.Remove(remembered.Keys.First());
+        return this with { VoiceByProvider = remembered.Count > 0 ? remembered : null };
+    }
 
     internal bool IsValid =>
         (Language is null || LanguageName(Language) is not null)
@@ -21,6 +48,8 @@ public sealed record VoicePreferences(
         && (Provider is null || VoiceCallSelection.ValidId(Provider))
         && (SpeechProvider is null || VoiceCallSelection.ValidId(SpeechProvider))
         && (Voice is null || VoiceCallSelection.ValidId(Voice))
+        && (VoiceByProvider is null || (VoiceByProvider.Count <= MaxRememberedProviders
+            && VoiceByProvider.All(pair => VoiceCallSelection.ValidId(pair.Key) && VoiceCallSelection.ValidId(pair.Value))))
         && IsAvatarMode(AvatarMode)
         && (TalkQualityTier is null || VoiceCallSelection.ValidId(TalkQualityTier));
 
@@ -61,7 +90,10 @@ public sealed record VoicePreferences(
             SpeechProvider ?? (sameProvider ? inherited.SpeechProvider : null),
             Voice ?? (sameProvider && sameSpeech ? inherited.Voice : null),
             AvatarMode ?? inherited.AvatarMode,
-            TalkQualityTier ?? inherited.TalkQualityTier);
+            TalkQualityTier ?? inherited.TalkQualityTier)
+        {
+            VoiceByProvider = VoiceByProvider ?? inherited.VoiceByProvider,
+        };
     }
 
     internal static VoicePreferences Read(JsonObject data)
