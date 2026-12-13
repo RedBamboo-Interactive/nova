@@ -1719,8 +1719,7 @@ export function useDiscussions(eventResolver?: EventResolver) {
     setResumePending((prev) => ({ ...prev, [discussionId]: false }))
     try {
       if (requestId) {
-        // No payload means the caller had nothing structured to say (the
-        // hands-free path speaks its answer) — that is the freeform channel.
+        // With no structured payload, send the answer as freeform text.
         const body: Record<string, unknown> = { requestId }
         if (payload?.decline) { body.decline = true; body.reason = payload.reason }
         else if (payload?.answers?.length) body.answers = payload.answers
