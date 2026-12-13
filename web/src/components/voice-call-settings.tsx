@@ -276,7 +276,6 @@ function VoicePreferencesForm({ draft, catalog, update, retry, avatarModes, inCa
       <span className="min-w-0 truncate">{tier?.label ?? slug}</span>
     </>
   }
-  const discussionQuality = catalog.discussionQualityTier
   const canSetTalkQuality = talkTiers.length > 0 || (provider?.talkQualityTiers != null && values.talkQualityTier != null)
   const talkQuality = values.talkQualityTier ?? (talkTiers.some(tier => tier.slug === "fast") ? "fast" : undefined)
 
@@ -327,29 +326,18 @@ function VoicePreferencesForm({ draft, catalog, update, retry, avatarModes, inCa
           </>
         )}
       </section>
-      {((inCall && discussionQuality) || canSetTalkQuality) && (
+      {canSetTalkQuality && (
         <section className="nova-voice-settings__group" aria-label="Inference quality">
           <h3><i className="ph ph-brain" aria-hidden="true" />Inference quality</h3>
-          {inCall && discussionQuality && (
-            <SettingRow label="Discussion quality" hint="Used when the discussion takes over a request.">
-              <Button type="button" variant="ghost" disabled
-                className="nova-voice-settings__select justify-start bg-overlay-6 text-muted-foreground disabled:opacity-100">
-                <span className="sr-only">Discussion quality </span>
-                {qualityValue(discussionQuality)}
-              </Button>
-            </SettingRow>
-          )}
-          {canSetTalkQuality && (
-            <SettingRow label="Talk quality" hint="Used for direct spoken replies. Applies to the next call.">
-              <VoiceChoice label="Talk quality" disabled={!!active} checked={values.talkQualityTier ?? inheritOption}
-                selected={talkQuality ? qualityValue(talkQuality) : "Provider default"}
-                items={[
-                  { value: inheritOption, content: "Use default" },
-                  ...talkTiers.map(tier => ({ value: tier.slug, content: qualityValue(tier.slug), title: tier.label })),
-                ]}
-                onChange={talkQualityTier => set({ talkQualityTier })} />
-            </SettingRow>
-          )}
+          <SettingRow label="Talk quality" hint="Used for direct spoken replies. Applies to the next call.">
+            <VoiceChoice label="Talk quality" disabled={!!active} checked={values.talkQualityTier ?? inheritOption}
+              selected={talkQuality ? qualityValue(talkQuality) : "Provider default"}
+              items={[
+                { value: inheritOption, content: "Use default" },
+                ...talkTiers.map(tier => ({ value: tier.slug, content: qualityValue(tier.slug), title: tier.label })),
+              ]}
+              onChange={talkQualityTier => set({ talkQualityTier })} />
+          </SettingRow>
         </section>
       )}
       <AvatarPreference value={values.avatarMode} modes={avatarModes} activeMode={active ? activeAvatarMode : undefined}

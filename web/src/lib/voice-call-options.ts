@@ -34,7 +34,6 @@ export interface VoiceCallCatalog {
   defaultProvider?: string | null
   providers: CallProvider[]
   settings?: (VoiceCallDraft & { listeningLanguage?: string | null; voiceByProvider?: Record<string, string> | null }) | null
-  discussionQualityTier?: string | null
   qualityTiers?: { slug: string; label: string; icon?: string | null; color?: string | null }[] | null
 }
 
