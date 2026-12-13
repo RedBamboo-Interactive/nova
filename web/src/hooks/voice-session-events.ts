@@ -46,7 +46,7 @@ export type VoiceTranscriptRow =
   | { id: string; timestamp: string; role: "interruption" }
   | {
       id: string; timestamp: string; role: "activity"; delegationId: string; transport: number
-      activity?: VoiceDelegationActivity; unavailable?: boolean; displayTimestamp?: string
+      activity?: VoiceDelegationActivity; unavailable?: boolean; displayTimestamp?: string; backgroundWork?: boolean
     }
 
 interface VoiceTranscriptState {
@@ -136,7 +136,8 @@ export function recordVoiceEvent(
     if (!delegationId) return state
     const id = "voice:" + transport + ":activity:" + delegationId
     if (state.rows.some(row => row.id === id)) return state
-    const row = { id, timestamp, role: "activity" as const, delegationId, transport }
+    const row = { id, timestamp, role: "activity" as const, delegationId, transport,
+      ...(event.background_work === true ? { backgroundWork: true } : {}) }
     return { ...state, seen, rows: [...state.rows, row] }
   }
 

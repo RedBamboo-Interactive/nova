@@ -27,6 +27,12 @@ internal sealed record MoodLines(string? Energy, string? Vibe, string? Color)
     }
 
     /// <summary>What follows the label, or null when there is nothing.</summary>
+    internal static async Task<MoodLines?> ReadAsync(string workspacePath, CancellationToken ct)
+    {
+        var path = Path.Combine(workspacePath, "memory", "dreaming", "mood.md");
+        return File.Exists(path) ? Parse(await File.ReadAllLinesAsync(path, ct)) : null;
+    }
+
     public static string? Value(string? line)
     {
         if (line is null) return null;
@@ -299,10 +305,7 @@ public sealed class PublicSelfContext(
         try
         {
             var workspace = await workspaces.TryGetAsync(agentId, ct);
-            if (workspace is null) return null;
-            var path = Path.Combine(workspace.MemoryPath, "dreaming", "mood.md");
-            if (!File.Exists(path)) return null;
-            var lines = MoodLines.Parse(await File.ReadAllLinesAsync(path, ct));
+            if (workspace is null || await MoodLines.ReadAsync(workspace.WorkspacePath, ct) is not { } lines) return null;
             var mood = new PublicSelfState.MoodState(
                 Bounded(MoodLines.Value(lines.Energy), MaxMoodLength),
                 Bounded(MoodLines.Value(lines.Vibe), MaxMoodLength),

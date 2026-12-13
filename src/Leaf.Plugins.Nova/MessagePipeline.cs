@@ -382,6 +382,14 @@ public sealed class MessagePipeline(
             // Nova's own bootstrap turn: nobody typed it and no Agent decided to send it.
             cause: ComputeCauses.App);
 
+    internal Task<SendMessageOutcome> SendVoiceWorkAsync(
+        DiscussionRead discussion, string sessionId, string content, string messageUid, CancellationToken ct)
+        => SendCoreAsync(discussion, discussion.OwnerId, content, images: null, inputParts: null,
+            new ResolvedDevice { Name = "Leaf Voice", Type = "voice", Platform = "WebRTC" },
+            input: "voice", delivery: null, idempotencyKey: messageUid, displayContent: "",
+            persistUserMessage: false, requestedMessageUid: messageUid, ct, humanInitiated: true,
+            dedicatedTurn: true, requiredSessionId: sessionId);
+
     internal Task<SendMessageOutcome> SendVoiceFollowAsync(
         DiscussionRead discussion, string sessionId, string content,
         string messageUid, CancellationToken ct)

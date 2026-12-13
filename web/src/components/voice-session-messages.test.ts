@@ -76,6 +76,21 @@ test("replies follow audio preview revisions and settle once without a second re
   assert.equal(projectVoiceMessages(state.rows, () => [])[0].parts[0].content, "Hello. Second sentence.")
 })
 
+test("independent work shows real tools without a handoff row", () => {
+  let state = recordVoiceEvent(openVoiceTranscript(1), {
+    type: "session.delegation.created", delegation: { id: "work" }, background_work: true,
+  }, 1, timestamp)
+  assert.deepEqual(projectVoiceMessages(state.rows, () => []), [])
+  state = applyVoiceActivity(state, 1, [{
+    id: "work", state: "pending", complete: false,
+    records: [{ id: 1, role: "assistant", eventType: "tool_use", timestamp }],
+  }])
+  const parts = [{ type: "tool_use" as const, content: "Read evidence", toolUseId: "read" }]
+  assert.deepEqual(projectVoiceMessages(state.rows, () => [{
+    id: "tool", role: "assistant", timestamp, parts,
+  }])[0].parts, parts)
+})
+
 test("Luna's first visible acknowledgment places the matching Sol activity after speech", () => {
   let state = openVoiceTranscript(1)
   const apply = (event: Record<string, unknown>, at = timestamp) => { state = recordVoiceEvent(state, event, 1, at) }

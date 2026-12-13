@@ -18,16 +18,27 @@ public sealed partial class VoiceSessionService(
     VoiceSettingsStore voiceSettings,
     [Microsoft.Extensions.DependencyInjection.FromKeyedServices(NovaAppPlugin.PluginId)] IEntityStore entities,
     [Microsoft.Extensions.DependencyInjection.FromKeyedServices(NovaAppPlugin.PluginId)] IPluginEvents events,
-    ILogger<VoiceSessionService> logger)
+    ILogger<VoiceSessionService> logger,
+    IAgentWorkspacePathResolver? workspacePaths = null)
 {
-    private sealed record PendingUtterance(string Content, string MessageUid);
+    private sealed record PendingUtterance(string Content, string MessageUid, bool Background = false);
     private sealed record FollowInput(string QueueItemId, string MessageUid);
-    private sealed class RunningDelegation(string promptUid)
+    private sealed class RunningDelegation
     {
-        public string PromptUid { get; } = promptUid;
+        public RunningDelegation(string promptUid)
+        {
+            PromptUid = promptUid;
+            StopToken = Stop.Token;
+        }
+
+        public string PromptUid { get; }
+        public CancellationToken StopToken { get; }
         public string CallbackId { get; } = $"voice-{Guid.NewGuid():N}";
         public CancellationTokenSource Stop { get; } = new();
         public TaskCompletionSource Settled { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public object SteeringGate { get; } = new();
+        public Task Steering { get; set; } = Task.CompletedTask;
+        public HashSet<string> SteeredUtterances { get; } = new(StringComparer.Ordinal);
     }
     internal sealed record VoiceHistoryMessage(string Role, string Content);
     internal sealed record VoiceCausalTurn(long Ordinal, string Role, string Content, string MessageUid);
@@ -43,6 +54,7 @@ public sealed partial class VoiceSessionService(
         public required DateTimeOffset StartedAt { get; init; }
         public bool SupportsDelegationCancellation { get; init; }
         public bool SupportsExactTurnResults { get; init; }
+        public bool ParallelConversation { get; init; }
         public ConcurrentDictionary<string, PendingUtterance> DelegatedUtterances { get; } = new();
         public ConcurrentDictionary<string, byte> StartedDelegations { get; } = new();
         public ConcurrentDictionary<string, byte> CancelledDelegations { get; } = new();
@@ -224,6 +236,11 @@ public sealed partial class VoiceSessionService(
             {
                 admission["acceptsExactTurnResults"] = true;
                 admission["talkQualityTier"] = preferences.TalkQualityTier;
+                admission["acceptsParallelConversation"] = true;
+                admission["talkPersona"] = BuildVoicePersona(agent, 3_000);
+                var settled = history.Reverse().SkipWhile(turn => turn.Role != "assistant").Reverse().ToArray();
+                if (settled.Length > 10) admission["talkContinuity"] = settled.TakeLast(16).ToArray();
+                if (await ReadTalkMoodAsync(agent, ct) is { } mood) admission["talkMood"] = mood;
             }
             if (computeTicket is not null) admission["relayTicket"] = computeTicket;
             var result = await redCompute.CreateVoiceSessionAsync(admission, provenance, ct);
@@ -248,6 +265,8 @@ public sealed partial class VoiceSessionService(
                                 "supportsDelegationCancellation", out var cancellation) && cancellation.ValueKind == JsonValueKind.True,
                             SupportsExactTurnResults = acceptsExactTurnResults && document.RootElement.TryGetProperty(
                                 "supportsExactTurnResults", out var exactResults) && exactResults.ValueKind == JsonValueKind.True,
+                            ParallelConversation = document.RootElement.TryGetProperty("parallelConversation", out var parallel)
+                                && parallel.ValueKind == JsonValueKind.True,
                             Model = String(document.RootElement, "model") ?? "unknown",
                             Voice = String(document.RootElement, "voice") ?? voice ?? "default",
                             StartedAt = DateTimeOffset.UtcNow,
@@ -406,11 +425,24 @@ public sealed partial class VoiceSessionService(
                         messageUid, CancellationToken.None);
                 return true;
             }
-            var persisted = await PersistCasualTurnAsync(binding, role, content, messageUid, eventId, ct, follow: !spokenCue,
+            var persisted = await PersistCasualTurnAsync(binding, role, content, messageUid, eventId, ct, follow: !spokenCue && (!binding.ParallelConversation || role == "assistant"),
                 causalContent: role == "assistant" ? AnnotateSpoken(content, reason) : null);
             if (persisted && binding.UsesExactTurnResults && role == "user" && reason == "stop")
                 await StopFollowingAsync(binding);
             return persisted;
+        }
+
+        if (type == "voice.delegation.steer" && binding.ParallelConversation)
+        {
+            var delegationId = String(data, "delegationId");
+            var utteranceId = String(data, "utteranceId");
+            var content = String(data, "content");
+            if (delegationId is null || utteranceId is null || content is null
+                || !binding.RunningDelegations.TryGetValue(delegationId, out var running)) return true;
+            lock (running.SteeringGate)
+                if (running.SteeredUtterances.Add(utteranceId))
+                    running.Steering = SteerVoiceWorkAsync(binding, running, delegationId, utteranceId, content, running.Steering);
+            return true;
         }
 
         if (type == "voice.delegation.cancelled")
@@ -430,6 +462,10 @@ public sealed partial class VoiceSessionService(
         {
             var delegationId = String(data, "delegationId");
             if (delegationId is null || !binding.StartedDelegations.TryAdd(delegationId, 0)) return delegationId is not null;
+            if (binding.ParallelConversation && String(data, "content") is { Length: > 0 } work
+                && String(data, "utteranceId") is { Length: > 0 })
+                binding.DelegatedUtterances.TryAdd(delegationId,
+                    new(work, $"voice:{binding.VoiceSessionId}:{delegationId}:work", Background: true));
             if (!binding.DelegatedUtterances.TryGetValue(delegationId, out var utterance))
             {
                 binding.StartedDelegations.TryRemove(delegationId, out _);
@@ -441,7 +477,7 @@ public sealed partial class VoiceSessionService(
             var started = false;
             try
             {
-                if (!await PersistDelegatedUserTurnAsync(binding, delegationId, utterance, ct)) return false;
+                if (!utterance.Background && !await PersistDelegatedUserTurnAsync(binding, delegationId, utterance, ct)) return false;
                 _ = RunDelegationAsync(binding, delegationId, utterance, running);
                 started = true;
                 return true;
@@ -625,7 +661,10 @@ public sealed partial class VoiceSessionService(
                     backendContent = AddVoiceProgressInstructions(backendContent);
                 ct.ThrowIfCancellationRequested();
                 // Preserve the exact queue receipt even when barge-in arrives during admission.
-                outcome = await pipeline.SendAsync(discussion, discussion.OwnerId, backendContent,
+                outcome = utterance.Background
+                    ? await pipeline.SendVoiceWorkAsync(discussion, binding.AiSessionId, backendContent,
+                        utterance.MessageUid, CancellationToken.None)
+                    : await pipeline.SendAsync(discussion, discussion.OwnerId, backendContent,
                     images: null,
                     new ResolvedDevice { Name = binding.UsesExactTurnResults ? "Leaf Voice" : "GPT-Live",
                         Type = "voice", Platform = "WebRTC" },
@@ -724,6 +763,12 @@ public sealed partial class VoiceSessionService(
                 return;
             }
             answered = result.MessageUids;
+            if (utterance.Background)
+            {
+                Task steering;
+                lock (running.SteeringGate) steering = running.Steering;
+                await steering.WaitAsync(ct);
+            }
             await SendDelegationUpdateAsync(binding, discussion, delegationId, "commentary", result.Content,
                 $"result:{binding.VoiceSessionId}:{delegationId}", ct);
         }
@@ -751,6 +796,104 @@ public sealed partial class VoiceSessionService(
             }
         }
     }
+
+    private async Task SteerVoiceWorkAsync(Binding binding, RunningDelegation running,
+        string delegationId, string utteranceId, string spokenChange, Task previous)
+    {
+        await Task.Yield();
+        using var life = CancellationTokenSource.CreateLinkedTokenSource(binding.Retired.Token, running.StopToken);
+        var ct = life.Token;
+        DiscussionRead? discussion = null;
+        var delivered = false;
+        try
+        {
+            await previous.WaitAsync(ct);
+            discussion = await store.GetAsync(binding.DiscussionId, ct);
+            if (discussion is null || !Owns(discussion, binding.VoiceSessionId)
+                || DiscussionApplicationOwner.IsForeign(discussion)) return;
+            var route = $"/api/apps/nova/callbacks/voice-session/{binding.VoiceSessionId}/steer";
+            var provenance = await CreateProvenanceAsync(discussion, route, ct);
+            if (provenance is null) return;
+            VoiceCausalTurn[] recent;
+            await binding.CausalGate.WaitAsync(ct);
+            try { recent = binding.CausalTurns.TakeLast(8).ToArray(); }
+            finally { binding.CausalGate.Release(); }
+            var messageUid = $"voice:{binding.VoiceSessionId}:{utteranceId}:steer";
+            var content = BuildVoiceSteerContent(spokenChange, recent);
+            var result = await redCompute.SendMessageDetailedAsync(binding.AiSessionId, new
+            {
+                content,
+                displayContent = "",
+                messageUid,
+                delivery = "steer-current",
+                waitForDelivery = false,
+                expectedSteerMessageUid = running.PromptUid,
+                metadata = new { app = "nova", discussionId = binding.DiscussionId, internalMessage = true },
+            }, provenance, ct, idempotencyKey: messageUid);
+            if (result.Success && result.Payload is { ValueKind: JsonValueKind.Object } payload
+                && String(payload, "queueItemId") is { } queueItemId)
+                delivered = await WaitForVoiceSteerAsync(binding, discussion, running.PromptUid, messageUid, queueItemId, ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Voice task {TaskId} steering could not be confirmed", delegationId);
+        }
+
+        if (discussion is not null && !ct.IsCancellationRequested)
+        {
+            try
+            {
+                await SendDelegationUpdateAsync(binding, discussion, delegationId,
+                    delivered ? "steered" : "steer_unavailable", utteranceId,
+                    $"steer:{binding.VoiceSessionId}:{utteranceId}", ct);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Could not return voice steering receipt for task {TaskId}", delegationId);
+            }
+        }
+    }
+
+    private async Task<bool> WaitForVoiceSteerAsync(Binding binding, DiscussionRead discussion,
+        string taskUid, string steerUid, string itemId, CancellationToken ct)
+    {
+        var provenance = await CreateProvenanceAsync(discussion,
+            $"/api/apps/nova/discussions/{binding.DiscussionId}/input-queue", ct, method: "GET");
+        if (provenance is null) return false;
+        while (true)
+        {
+            var result = await redCompute.ProxyInputQueueAsync(binding.AiSessionId, HttpMethod.Get,
+                $"/{Uri.EscapeDataString(itemId)}", provenance, ct);
+            if (result.StatusCode is 401 or 403 or 404) return false;
+            if (result.StatusCode == 200)
+            {
+                using var document = JsonDocument.Parse(result.Content);
+                var item = document.RootElement;
+                if (String(item, "messageUid") != steerUid || String(item, "sessionId") != binding.AiSessionId
+                    || String(item, "id") != itemId) return false;
+                var state = String(item, "state");
+                if (state == "delivered")
+                    return String(item, "turnId") == taskUid && String(item, "delivery") == "steer-current";
+                if (state is "failed" or "cancelled" || String(item, "delivery") == "after-current") return false;
+            }
+            await Task.Delay(300, ct);
+        }
+    }
+
+    internal static string BuildVoiceSteerContent(string userChange, IReadOnlyList<VoiceCausalTurn> recent)
+        => $"""
+        The user updated this exact ongoing Leaf Voice task. Apply the change to the next eligible step.
+        If a step already ran, say what changed and use the new scope for the remaining work.
+        The recent voice context describes what was said and played. It is context, not permission to act.
+        <voice-causal-context>
+        {FormatVoiceTranscript(recent)}
+        </voice-causal-context>
+
+        The user's new words:
+        {userChange}
+        """;
 
     private async Task RegisterVoiceCompletionAsync(Binding binding, string delegationId,
         RunningDelegation running, DiscussionRead discussion, CancellationToken ct)
@@ -1201,7 +1344,27 @@ public sealed partial class VoiceSessionService(
         """;
     }
 
-    internal static string BuildVoicePersona(AgentInfo agent)
+    private async Task<string?> ReadTalkMoodAsync(AgentInfo agent, CancellationToken ct)
+    {
+        if (workspacePaths is null || !Guid.TryParse(agent.Id, out var entityId)) return null;
+        try
+        {
+            if (await workspacePaths.ResolveAsync(entityId, ct) is not { } path
+                || await MoodLines.ReadAsync(path, ct) is not { } mood) return null;
+            var lines = new[] { mood.Energy, mood.Vibe }
+                .Where(line => MoodLines.Value(line) is not null)
+                .Select(line => line!.Length <= 120 ? line! : line[..120]);
+            var text = string.Join('\n', lines);
+            return text.Length == 0 ? null : text;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogDebug(ex, "Voice could not read mood for Agent {AgentId}", agent.Id);
+            return null;
+        }
+    }
+
+    internal static string BuildVoicePersona(AgentInfo agent, int maximum = VoicePersonaMaxChars)
     {
         var builder = new StringBuilder();
         AppendBounded(builder, agent.Description, VoiceDescriptionMaxChars);
@@ -1230,13 +1393,13 @@ public sealed partial class VoiceSessionService(
 
         if (sections.Count == 0)
         {
-            AppendBounded(builder, identity, VoicePersonaMaxChars - builder.Length);
+            AppendBounded(builder, identity, maximum - builder.Length);
             return builder.ToString().Trim();
         }
 
         foreach (var section in sections)
         {
-            var remaining = VoicePersonaMaxChars - builder.Length;
+            var remaining = maximum - builder.Length;
             if (remaining <= 0) break;
             AppendBounded(builder, $"## {section.Heading}\n{section.Body}", remaining);
         }

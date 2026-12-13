@@ -20,7 +20,8 @@ export function projectVoiceMessages(
   const times = rows.map(row => Date.parse(row.role === "activity" ? row.displayTimestamp ?? row.timestamp : row.timestamp))
   const messages = rows.map((row, anchor): MessageBlock => {
     if (row.role === "activity") {
-      const handoff = activityPart("delegation", "Handoff", "Luna handed this request to Sol.", row.timestamp)
+      const handoff = row.backgroundWork ? []
+        : [activityPart("delegation", "Handoff", "Luna handed this request to Sol.", row.timestamp)]
       const records = row.activity?.records ?? []
       const starts = new Map<string, string>()
       for (const record of records) {
@@ -28,7 +29,7 @@ export function projectVoiceMessages(
         if (key && record.eventType === "tool_use" && !starts.has(key)) starts.set(key, record.timestamp)
       }
       const initial: MessageBlock = {
-        id: row.id, role: "assistant", timestamp: row.displayTimestamp ?? row.timestamp, parts: [handoff],
+        id: row.id, role: "assistant", timestamp: row.displayTimestamp ?? row.timestamp, parts: handoff,
       }
       const groups = new Map([[anchor, initial]])
       let lastSlot = anchor
@@ -79,7 +80,7 @@ export function projectVoiceMessages(
     }
   })
   return messages.flatMap((message, slot) => [
-    message, ...(after.get(slot) ?? []).sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp)),
+    ...(message.parts.length ? [message] : []), ...(after.get(slot) ?? []).sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp)),
   ])
 }
 
