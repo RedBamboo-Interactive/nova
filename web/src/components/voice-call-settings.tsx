@@ -307,13 +307,13 @@ function VoicePreferencesForm({ draft, catalog, update, retry, avatarModes, inCa
         <SettingRow label="Call provider" hint={active ? "The connection uses this provider until the call ends." : "Handles the connection and microphone."}>
           <CallReferenceField label="Call provider" type="provider" options={providers} value={values.provider}
             inherited={defaultCall.provider?.id} disabled={!!active}
-            onChange={provider => set({ provider, speechProvider: undefined, voice: rememberedVoice(catalog, provider), customVoice: undefined })} />
+            onChange={provider => set({ provider, speechProvider: undefined, voice: provider ? rememberedVoice(catalog, provider) : undefined, customVoice: undefined })} />
         </SettingRow>
         {engines && (
           <SettingRow label="Speech provider" hint={active ? newCallHint : "Turns replies into audio."}>
             <CallReferenceField label="Speech provider" type="provider" options={engines} value={values.speechProvider}
               inherited={defaultSpeech?.id} disabled={!!active}
-              onChange={speechProvider => set({ speechProvider, voice: rememberedVoice(catalog, values.provider, speechProvider), customVoice: undefined })} />
+              onChange={speechProvider => set({ speechProvider, voice: speechProvider ? rememberedVoice(catalog, values.provider, speechProvider) : undefined, customVoice: undefined })} />
           </SettingRow>
         )}
         {source && (
