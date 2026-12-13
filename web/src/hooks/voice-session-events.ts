@@ -42,7 +42,7 @@ export interface VoiceSpeaker {
 }
 
 export type VoiceTranscriptRow =
-  | { id: string; timestamp: string; role: "user" | "assistant"; text: string; final: boolean; provisional?: boolean; spoken?: string; speaker?: VoiceSpeaker }
+  | { id: string; timestamp: string; role: "user" | "assistant"; text: string; final: boolean; provisional?: boolean; spoken?: string; speaker?: VoiceSpeaker; voiceReply?: string }
   | { id: string; timestamp: string; role: "interruption" }
   | {
       id: string; timestamp: string; role: "activity"; delegationId: string; transport: number
@@ -105,6 +105,7 @@ export function recordVoiceEvent(
   event: Record<string, unknown>,
   transport: number,
   receivedAt: string,
+  parallelConversation = false,
 ): VoiceTranscriptState {
   if (state.transport !== transport) return state
   const occurredAt = field(event, "occurred_at")
@@ -208,8 +209,15 @@ export function recordVoiceEvent(
   // Each preview replaces the current sentence while completed sentences keep their exact text.
   const committed = existing?.spoken ?? (existing?.provisional ? "" : existing?.text ?? "")
   const text = committed + delta
+  const fromWork = event.caption_reason !== "acknowledgment" && (rawDelegationId || field(event, "update_id"))
+  const voiceReply = isOutput && parallelConversation
+    ? existing?.voiceReply ?? (fromWork
+      ? (event.caption_reason === "progress" ? "Background work update" : "Spoken from background work")
+      : "Fast reply")
+    : undefined
   const row = {
     id, role, timestamp: existing?.timestamp ?? timestamp, text, final,
+    ...(voiceReply ? { voiceReply } : {}),
     ...(speaker ? { speaker: existing?.speaker ?? speaker } : {}),
     ...(isOutputPreview ? { spoken: committed } : existing?.spoken !== undefined ? { spoken: text } : {}),
   } as const

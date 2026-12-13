@@ -76,6 +76,19 @@ test("replies follow audio preview revisions and settle once without a second re
   assert.equal(projectVoiceMessages(state.rows, () => [])[0].parts[0].content, "Hello. Second sentence.")
 })
 
+test("parallel call message details distinguish fast replies from spoken work results", () => {
+  let state = openVoiceTranscript(1)
+  state = recordVoiceEvent(state, {
+    type: output, caption_id: "fast", caption_final: true, delta: "I hear you.",
+  }, 1, timestamp, true)
+  state = recordVoiceEvent(state, {
+    type: output, caption_id: "result", caption_final: true, delta: "I found the answer.",
+    delegation_id: "d1",
+  }, 1, timestamp, true)
+  assert.deepEqual(projectVoiceMessages(state.rows, () => []).map(block => block.metadata?.voiceReply),
+    ["Fast reply", "Spoken from background work"])
+})
+
 test("independent work shows real tools without a synthetic activity row", () => {
   let state = recordVoiceEvent(openVoiceTranscript(1), {
     type: "session.delegation.created", delegation: { id: "work" }, background_work: true,

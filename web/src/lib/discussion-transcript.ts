@@ -8,6 +8,7 @@ export interface NovaMessageArrival {
   audioUrl?: string
   senderAgentId?: string
   messageUid?: string
+  voiceReply?: string
   timestamp: string
   fallbackId: string
 }
@@ -37,10 +38,22 @@ export function mergeNovaMessageArrival(
     timestamp: arrival.timestamp,
     senderAgentId: arrival.senderAgentId,
     metadata: arrival.messageUid
-      ? { source: "nova-message", messageUid: arrival.messageUid }
+      ? { source: "nova-message", messageUid: arrival.messageUid,
+          ...(arrival.voiceReply ? { voiceReply: arrival.voiceReply } : {}) }
       : undefined,
   }
   return [...current, block].sort(byTimestamp)
+}
+
+export function withVoiceReplyDetails(blocks: MessageBlock[]): MessageBlock[] {
+  return blocks.map(block => {
+    if (block.role !== "assistant" || block.metadata?.voiceReply) return block
+    const turnUid = assistantTurnUid(block) ?? block.id
+    const voiceReply = /^voice:vs_[a-f0-9]+:deleg_[a-z0-9_]+:work$/.test(turnUid)
+      ? "Written background result"
+      : /^voice-follow:vs_[a-f0-9]+:\d+$/.test(turnUid) ? "Written background reply" : undefined
+    return voiceReply ? { ...block, metadata: { ...block.metadata, voiceReply } } : block
+  })
 }
 
 function assistantTurnUid(block: MessageBlock): string | null {

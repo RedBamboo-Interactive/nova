@@ -35,6 +35,7 @@ interface VoiceSessionAdmission {
   voice: string
   state: string
   answerSdp: string
+  parallelConversation?: boolean
 }
 
 function closeVoiceSession(discussionId: string, sessionId: string) {
@@ -388,6 +389,7 @@ export function useVoiceSession() {
       let visualReady: Promise<boolean> | undefined
       let remoteAudio: MediaStream | null = null
       let speechId: string | null = null
+      let parallelConversation = false
       let drainUntil = 0
       let checkQuiet: (() => void) | undefined
 
@@ -495,7 +497,7 @@ export function useVoiceSession() {
             checkQuiet?.()
           }
           const timestamp = new Date().toISOString()
-          setTranscript(previous => recordVoiceEvent(previous, event, attempt, timestamp))
+          setTranscript(previous => recordVoiceEvent(previous, event, attempt, timestamp, parallelConversation))
           if (event.type === "session.input_transcript.committed") setError(null)
           if (event.type === "session.notice") {
             const notice = event.notice as { code?: string; message?: string } | undefined
@@ -505,7 +507,7 @@ export function useVoiceSession() {
           if (event.type === "session.delegation.created") setDelegating(true)
           else if ((event.type === "session.output_transcript.delta" || event.type === "session.output_transcript.preview") &&
             event.caption_reason !== "acknowledgment" && event.caption_reason !== "progress") {
-            setDelegating(false)
+            if (!parallelConversation || event.delegation_id) setDelegating(false)
             if (event.delegation_id) setError(null)
           }
           else if (event.type === "session.delegation.cancelled") setDelegating(false)
@@ -544,6 +546,7 @@ export function useVoiceSession() {
         closeRef.current = closeVoiceSession(discussionId, admission.id)
         return
       }
+      parallelConversation = admission.parallelConversation === true
       sessionRef.current = admission.id
       setSessionId(admission.id)
       const applied = { ...selection, provider: admission.provider, voice: selection?.voice ?? admission.voice }

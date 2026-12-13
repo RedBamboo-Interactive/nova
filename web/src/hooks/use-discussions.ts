@@ -19,7 +19,7 @@ import type { PersistedMessage } from "@redbamboo/chat"
 import { appendEvent, byTimestamp, isRawEventMessage, markEventFrameSources, orderMessages, withCurrentEventPresentation } from "../lib/message-order"
 import { readNoteSender } from "../lib/agent-note"
 import { heldFromOverlays, withHeld, withoutHeld, type HeldEvents } from "../lib/held-events"
-import { accumulateHistoryOverlays, coalesceDiscussionTurnBlocks, filterInternalBootstrapBlock, mergeDiscussionAndSessionBlocks, mergeNovaMessageArrival, mergePagedDiscussionRecordsAndOverlays } from "../lib/discussion-transcript"
+import { accumulateHistoryOverlays, coalesceDiscussionTurnBlocks, filterInternalBootstrapBlock, mergeDiscussionAndSessionBlocks, mergeNovaMessageArrival, mergePagedDiscussionRecordsAndOverlays, withVoiceReplyDetails } from "../lib/discussion-transcript"
 import { applySendRefusedAsStopped, stopReasonOf, applySessionStatus, applySettledSessionStatus, preservesRecentStreamingLatch, SESSION_STOPPED_CODE, sendNeedsExplicitResume, sessionStreamEffects, shouldRequestSessionTitleSync, type RequestedSessionTitle } from "../lib/discussion-runtime"
 import { resolveRotatedDiscussionSelection } from "../lib/discussion-rotation"
 import { applyConversationMessageArrival, applyDiscussionMessageArrival } from "../lib/discussion-unread"
@@ -379,8 +379,8 @@ export function useDiscussions(eventResolver?: EventResolver) {
   // Product projection only: the stored blocks stay exactly what the shared reconciler holds.
   const eventPresentationCache = useMemo(() => new WeakMap<MessagePart, MessagePart>(), [eventResolver])
   const activeMessages = useMemo(
-    () => withCurrentEventPresentation(hideVoiceProgressMarker(hideSilentSettle(storedActiveMessages ?? [])),
-      eventResolver, eventPresentationCache),
+    () => withVoiceReplyDetails(withCurrentEventPresentation(hideVoiceProgressMarker(hideSilentSettle(storedActiveMessages ?? [])),
+      eventResolver, eventPresentationCache)),
     [eventPresentationCache, eventResolver, storedActiveMessages])
   const isStreaming = activeDiscussionId ? streaming[activeDiscussionId] ?? false : false
   const supportsSteering = activeDiscussionId ? steeringSupport[activeDiscussionId] ?? false : false
@@ -2076,13 +2076,14 @@ export function useDiscussions(eventResolver?: EventResolver) {
       const { discussionId, messageUid } = event.data as { discussionId?: string; messageUid?: string }
       if (discussionId && messageUid) setHeldEvents(prev => withoutHeld(prev, discussionId, messageUid))
     } else if (event.type === "discussion.nova-message") {
-      const { discussionId, content, audioUrl, senderAgentId, messageUid, timestamp: serverTs,
+      const { discussionId, content, audioUrl, senderAgentId, messageUid, voiceReply, timestamp: serverTs,
         conversationRevision, readConversationRevision } = event.data as {
           discussionId: string
           content: string
           audioUrl?: string
           senderAgentId?: string
           messageUid?: string
+          voiceReply?: string
           timestamp?: string
           conversationRevision?: number
           readConversationRevision?: number
@@ -2102,6 +2103,7 @@ export function useDiscussions(eventResolver?: EventResolver) {
           timestamp: ts,
           senderAgentId,
           source: "nova-message",
+          ...(voiceReply ? { metadata: { voiceReply } } : {}),
         }
         const overlays = accumulateHistoryOverlays(
           historyOverlaysRef.current.get(discussionId) ?? new Map(),
@@ -2126,6 +2128,7 @@ export function useDiscussions(eventResolver?: EventResolver) {
           audioUrl,
           senderAgentId,
           messageUid,
+          voiceReply,
           timestamp: ts,
           fallbackId: `nova-msg-${Date.now()}`,
         })

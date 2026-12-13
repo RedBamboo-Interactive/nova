@@ -425,8 +425,11 @@ public sealed partial class VoiceSessionService(
                         messageUid, CancellationToken.None);
                 return true;
             }
+            string? voiceReply = null;
+            if (role == "assistant" && binding.ParallelConversation)
+                voiceReply = spokenCue && reason == "progress" ? "Background work update" : "Fast reply";
             var persisted = await PersistCasualTurnAsync(binding, role, content, messageUid, eventId, ct, follow: !spokenCue && (!binding.ParallelConversation || role == "assistant"),
-                causalContent: role == "assistant" ? AnnotateSpoken(content, reason) : null);
+                causalContent: role == "assistant" ? AnnotateSpoken(content, reason) : null, voiceReply: voiceReply);
             if (persisted && binding.UsesExactTurnResults && role == "user" && reason == "stop")
                 await StopFollowingAsync(binding);
             return persisted;
@@ -549,7 +552,8 @@ public sealed partial class VoiceSessionService(
         => reason == "barge_in" ? content.TrimEnd() + " [cut off here by the person: the rest was not heard]" : content;
 
     private async Task<bool> PersistCasualTurnAsync(Binding binding, string role,
-        string content, string messageUid, string eventId, CancellationToken ct, bool follow, string? causalContent = null)
+        string content, string messageUid, string eventId, CancellationToken ct, bool follow, string? causalContent = null,
+        string? voiceReply = null)
     {
         logger.LogDebug(
             "Voice session {VoiceSessionId} produced a non-delegated {Role} turn; persisting canonical history",
@@ -565,7 +569,7 @@ public sealed partial class VoiceSessionService(
             role,
             content,
             messageUid,
-            metadata = new { source = "voice-session", voiceSessionId = binding.VoiceSessionId },
+            metadata = new { source = "voice-session", voiceSessionId = binding.VoiceSessionId, voiceReply },
         }, provenance, ct);
         if (!injected) return false;
 
@@ -589,11 +593,11 @@ public sealed partial class VoiceSessionService(
             return true;
         }
 
+        var assistantMetadata = new JsonObject { ["source"] = "voice-session", ["uid"] = messageUid,
+            ["voice_session_id"] = binding.VoiceSessionId };
+        if (voiceReply is not null) assistantMetadata["voiceReply"] = voiceReply;
         var (assistantCreated, revised) = await store.PostConversationMessageAsync(
-            discussion.EntityId, content,
-            new JsonObject { ["source"] = "voice-session", ["uid"] = messageUid,
-                ["voice_session_id"] = binding.VoiceSessionId },
-            idempotencyKey, discussion.OwnerId, ct);
+            discussion.EntityId, content, assistantMetadata, idempotencyKey, discussion.OwnerId, ct);
         if (assistantCreated || !binding.UsesExactTurnResults)
             await RecordCausalTurnAsync(binding, role, causalContent ?? content, messageUid, CancellationToken.None);
         if (assistantCreated)
@@ -603,6 +607,7 @@ public sealed partial class VoiceSessionService(
                         ["timestamp"] = DateTimeOffset.UtcNow.ToString("O") }
                     : new JsonObject { ["discussionId"] = discussion.Id, ["content"] = content,
                         ["messageUid"] = messageUid, ["timestamp"] = DateTimeOffset.UtcNow.ToString("O"),
+                        ["voiceReply"] = voiceReply,
                         ["conversationRevision"] = revised?.ConversationRevision ?? discussion.ConversationRevision });
         if (assistantCreated && follow && binding.UsesExactTurnResults)
         {
@@ -702,7 +707,7 @@ public sealed partial class VoiceSessionService(
             if (!outcome.Success)
             {
                 await SendDelegationUpdateAsync(binding, discussion, delegationId,
-                    "failed", $"I couldn't hand that to Nova: {outcome.ErrorMessage ?? "the request was not accepted"}",
+                    "failed", $"I couldn't start that work. {outcome.ErrorMessage ?? "The request was not accepted."}",
                     $"failed:{binding.VoiceSessionId}:{delegationId}", ct);
                 return;
             }
@@ -717,7 +722,7 @@ public sealed partial class VoiceSessionService(
                             ["messageUid"] = outcome.MessageUid ?? utterance.MessageUid });
             if (outcome.Disposition != "delivered")
                 await SendDelegationUpdateAsync(binding, discussion, delegationId, "thinking",
-                    "Nova has the request and will handle it after the current turn. No action has been claimed complete.",
+                    "I have your request queued behind my current work.",
                     $"queued:{binding.VoiceSessionId}:{delegationId}", ct);
 
             DelegationResult? result;
@@ -745,7 +750,7 @@ public sealed partial class VoiceSessionService(
                 if (exact is { Failed: true })
                 {
                     await SendDelegationUpdateAsync(binding, discussion, delegationId, "failed",
-                        "Nova's backend ended this request without a verified answer.",
+                        "I couldn't finish this request with a verified answer.",
                         $"failed:{binding.VoiceSessionId}:{delegationId}", ct);
                     return;
                 }
@@ -758,7 +763,7 @@ public sealed partial class VoiceSessionService(
             if (result is null)
             {
                 await SendDelegationUpdateAsync(binding, discussion, delegationId, "failed",
-                    "Nova's backend did not produce a verified answer before the voice wait expired. The chat remains authoritative.",
+                    "I couldn't finish in time to say the answer on the call. Any written result will be in the discussion.",
                     $"timeout:{binding.VoiceSessionId}:{delegationId}", ct);
                 return;
             }

@@ -5,6 +5,7 @@ import {
   filterInternalBootstrapBlock,
   mergeDiscussionAndSessionBlocks,
   mergeNovaMessageArrival,
+  withVoiceReplyDetails,
   mergePagedDiscussionRecordsAndOverlays,
   mergePagedDiscussionAndSessionBlocks,
 } from "./discussion-transcript.ts"
@@ -35,6 +36,19 @@ const rawReply: MessageBlock = {
   parts: [{ type: "tool_use", content: "", toolName: "Read", toolInput: "{}" }],
   metadata: undefined,
 }
+
+test("Voice message details preserve spoken provenance and label exact work turns", () => {
+  const fast = mergeNovaMessageArrival([], {
+    content: "I hear you.", timestamp: "2026-12-13T15:00:00Z",
+    fallbackId: "fallback", messageUid: "spoken-1", voiceReply: "Fast reply",
+  })[0]
+  const work = {
+    ...fast, id: "voice:vs_ab12:deleg_1_ab34:work", metadata: undefined,
+  }
+  const plain = { ...fast, id: "ordinary-text", metadata: undefined }
+  assert.deepEqual(withVoiceReplyDetails([fast, work, plain]).map(block => block.metadata?.voiceReply),
+    ["Fast reply", "Written background result", undefined])
+})
 
 test("discussion projection keeps commentary and final answer in one canonical turn", () => {
   const commentary: MessageBlock = {

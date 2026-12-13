@@ -74,6 +74,7 @@ export function projectVoiceMessages(
     return {
       id: row.id, role: row.role, timestamp: row.timestamp,
       ...(row.speaker ? { senderAgentId: "voice-sender:" + row.id } : {}),
+      ...(row.voiceReply ? { metadata: { voiceReply: row.voiceReply } } : {}),
       parts: [{ type: "text", content: row.text, isPartial: !row.final && row.spoken === undefined }],
     }
   })
