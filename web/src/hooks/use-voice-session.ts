@@ -5,7 +5,7 @@ import {
 } from "../lib/voice-visuals"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { api, ApiError } from "../lib/api"
-import { discordVoice, runRoomCall, type VoiceDestination } from "../lib/discord-voice"
+import { roomBase, runRoomCall, type VoiceDestination } from "../lib/voice-rooms"
 import { getSettings } from "../lib/settings-store"
 import { acquireVoiceInput, applyVoiceOutputDevice } from "../lib/voice-audio-devices"
 import { shouldCloseVoiceWhenHidden } from "../lib/voice-session-lifecycle"
@@ -65,13 +65,13 @@ export function useVoiceSession() {
   }, [])
   useEffect(() => {
     setRooms([])
-    if (!origin?.agentId) return
+    if (!origin?.discussionId) return
     const controller = new AbortController()
     void api.get<{ items: VoiceDestination[] }>(
-      discordVoice + "/destinations?agentId=" + encodeURIComponent(origin.agentId), controller.signal,
+      roomBase(origin.discussionId) + "/destinations", controller.signal,
     ).then(result => {
       if (!controller.signal.aborted && Array.isArray(result.items)) setRooms(result.items)
-    }).catch(() => undefined) // Discord is an optional extension.
+    }).catch(() => undefined)
     return () => controller.abort()
   }, [origin?.agentId, origin?.discussionId])
   const callVisualMode = useRef<VoiceVisualMode>("portrait")
@@ -252,15 +252,13 @@ export function useVoiceSession() {
     gatheringRef.current = gathering
     const room = destinationRef.current
     if (room) {
-      // Discord owns both audio directions. Never enter browser relay or device setup on this path.
+      // The selected room supplies both directions of audio.
       setError(null)
       setTranscript(openVoiceTranscript(attempt))
       setActiveSelection(selection ?? null)
       updateCallVisualMode("portrait")
       try {
-        const agent = originRef.current?.agentId
-        if (!agent) throw new Error("The discussion Agent is unavailable.")
-        await runRoomCall(api, agent, room, selection, gathering.signal, path => {
+        await runRoomCall(api, discussionId, room, selection, gathering.signal, path => {
           roomPath.current = path
           setStartedAt(Date.now())
           setPhase("connected")
@@ -270,7 +268,7 @@ export function useVoiceSession() {
         if (attempt === startAttemptRef.current) disconnect("end")
       } catch (caught) {
         if (attempt !== startAttemptRef.current) return
-        setError(caught instanceof Error ? caught.message : "Could not join Discord.")
+        setError(caught instanceof Error ? caught.message : "Could not join the room.")
         setPhase("error")
         setStartedAt(null)
         mutedRef.current = false
@@ -614,7 +612,7 @@ export function useVoiceSession() {
         mutedRef.current = next
         setMuted(next)
       }).catch(() => {
-        if (roomPath.current === path) setError("Could not change Discord listening.")
+        if (roomPath.current === path) setError("Could not change room listening.")
       })
       return
     }

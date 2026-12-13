@@ -158,14 +158,15 @@ public sealed partial class VoiceSessionService(
 
     internal async Task<RedComputeClient.ProxyResult> StartAsync(DiscussionRead discussion,
         string offerSdp, CancellationToken ct, string? cause, VoiceCallSelection selection,
-        string? relayTicket = null, string? subject = null, string? avatarMode = null)
+        string? relayTicket = null, string? subject = null, string? avatarMode = null, bool roomCall = false)
     {
+        if (roomCall) selection = selection with { Provider = "voice-pipeline" };
         var (settings, error) = relayTicket is null ? await ResolveCallAsync(discussion, selection, subject, ct) : (null, null);
         if (error is not null) return error;
         return await _discussionGate.RunAsync(discussion.Id, async () =>
         {
             var current = await store.GetAsync(discussion.Id, ct);
-            if (relayTicket is not null)
+            if (relayTicket is not null || roomCall)
             {
                 if (current is null || current.OwnerId != discussion.OwnerId || current.AgentId != discussion.AgentId
                     || current.Confidential != discussion.Confidential)
@@ -235,6 +236,7 @@ public sealed partial class VoiceSessionService(
                 ["aiSessionId"] = sessionId,
                 ["history"] = history,
             };
+            if (roomCall) admission["roomAgentName"] = agent.Name;
             // When Compute chooses the default provider, it decides whether that provider can negotiate exact results.
             var acceptsExactTurnResults = provider is null or "voice-pipeline";
             if (acceptsExactTurnResults)
@@ -315,6 +317,17 @@ public sealed partial class VoiceSessionService(
             }
             return result;
         }, ct);
+    }
+
+    internal async Task<System.Net.WebSockets.WebSocket> OpenRoomMediaAsync(DiscussionRead discussion,
+        string voiceSessionId, CancellationToken ct)
+    {
+        discussion = await store.GetAsync(discussion.Id, ct) ?? discussion;
+        if (!Owns(discussion, voiceSessionId)) throw new InvalidOperationException("The room call has ended.");
+        var path = $"/voice-session/sessions/{Uri.EscapeDataString(voiceSessionId)}/room-media";
+        var provenance = await CreateProvenanceAsync(discussion, path, ct, method: "GET")
+            ?? throw new InvalidOperationException("The discussion Agent is unavailable.");
+        return await redCompute.OpenRoomMediaAsync(path, discussion.Id, provenance, ct);
     }
 
     public async Task<RedComputeClient.ProxyResult> GetAsync(DiscussionRead discussion,
@@ -412,6 +425,9 @@ public sealed partial class VoiceSessionService(
             var delegationId = String(data, "delegationId");
             if (role is not ("user" or "assistant") || string.IsNullOrWhiteSpace(content)
                 || string.IsNullOrWhiteSpace(messageUid)) return false;
+            if (role == "user" && data.TryGetProperty("speaker", out var participant)
+                && String(participant, "name") is { Length: > 0 and <= 100 } name)
+                content = $"[{name.ReplaceLineEndings(" ")}] {content}";
             if (role == "user" && delegationId is not null)
             {
                 var utterance = new PendingUtterance(content, messageUid);

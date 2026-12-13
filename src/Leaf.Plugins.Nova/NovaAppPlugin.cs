@@ -202,6 +202,7 @@ public sealed class NovaAppPlugin : ILeafPlugin
         services.AddSingleton<DeviceResolver>();
         services.AddSingleton<VoiceSettingsStore>();
         services.AddSingleton<VoiceSessionService>();
+        services.AddSingleton<VoiceRoomCalls>();
         services.AddSingleton<VoiceVisualRenderer>();
         services.AddSingleton(sp =>
             new ConversationExporter(sp.GetRequiredService<RedComputeClient>(), sp.GetRequiredService<IDiscussions>()));

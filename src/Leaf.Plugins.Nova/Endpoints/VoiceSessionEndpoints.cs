@@ -6,10 +6,11 @@ using System.Text.Json.Nodes;
 
 namespace Leaf.Plugins.Nova.Endpoints;
 
-public static class VoiceSessionEndpoints
+public static partial class VoiceSessionEndpoints
 {
     public static void Map(RouteGroupBuilder group)
     {
+        MapRooms(group);
         group.MapGet("/discussions/{id}/voice-options", async (string id, HttpContext ctx,
             DiscussionStore store, VoiceSessionService voice) =>
         {

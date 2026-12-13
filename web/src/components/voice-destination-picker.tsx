@@ -3,12 +3,12 @@ import {
   DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuLabel, DropdownMenuRadioGroup,
   DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger,
 } from "@redbamboo/ui"
-import { destinationId, groupDestinations, type VoiceDestination } from "../lib/discord-voice"
+import { destinationId, groupDestinations, type VoiceDestination } from "../lib/voice-rooms"
 
 export function ServerIcon({ room }: { room: VoiceDestination }) {
   const [failed, setFailed] = useState<string>()
   const url = room.iconUrl
-  if (url && url !== failed && /^https:\/\/cdn\.discordapp\.com\/icons\//.test(url))
+  if (url && url !== failed && (/^https:\/\/cdn\.discordapp\.com\/icons\//.test(url) || /^\/api\/assets\/[\w.-]+$/.test(url)))
     return <img className="size-5 shrink-0 rounded-full object-cover" src={url} alt="" onError={() => setFailed(url)} />
   return <span className="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-background text-[9px] font-medium" aria-hidden>
     {room.server.trim().split(/\s+/).slice(0, 3).map(word => Array.from(word)[0]).join("").toUpperCase()}

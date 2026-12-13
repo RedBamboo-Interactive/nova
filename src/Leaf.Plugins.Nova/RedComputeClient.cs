@@ -517,6 +517,10 @@ public sealed class RedComputeClient(IComputeGateway gateway)
         ComputeProvenance provenance, CancellationToken ct = default)
         => await SendProxyAsync(HttpMethod.Post, "/voice-session/sessions", body, provenance, ct);
 
+    internal Task<System.Net.WebSockets.WebSocket> OpenRoomMediaAsync(string path, string discussionId,
+        ComputeProvenance provenance, CancellationToken ct)
+        => gateway.ConnectWebSocketAsync(path + "?discussionId=" + Uri.EscapeDataString(discussionId), provenance, ct);
+
     public async Task<ProxyResult> GetVoiceSessionAsync(string voiceSessionId,
         CancellationToken ct = default)
         => await SendProxyAsync(HttpMethod.Get,

@@ -13,7 +13,7 @@ import { VoiceCallSettings, useVoiceCallSettings } from "./voice-call-settings"
 import type { LiveVoiceSettings, VoiceCallSelection } from "../lib/voice-call-options"
 import type { VoiceVisualMode, VoiceVisualSurface } from "../lib/voice-visuals"
 import { ServerIcon, VoiceDestinationPicker } from "./voice-destination-picker"
-import type { VoiceDestination } from "../lib/discord-voice"
+import type { VoiceDestination } from "../lib/voice-rooms"
 import { VoiceVisualImage } from "./voice-visual-image"
 import { voiceBandCount } from "../lib/voice-playback-spectrum"
 
@@ -225,7 +225,7 @@ export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedA
   const canConfigure = preCall || (!destination && (connected || phase === "degraded"))
   const callAction = canStart ? "Start voice call" : connecting ? "Cancel call" : "End voice session"
   const needsPipeline = destination && settings.selection && settings.selection.provider !== "voice-pipeline"
-  const action = destination && !connecting ? (canStart ? "Join voice channel" : "Leave channel") : callAction
+  const action = destination && !connecting ? (canStart ? "Join room" : "Leave room") : callAction
   const listening = destination ? (muted ? "Resume listening" : "Pause listening") : undefined
   const roomTitle = destination && !canStart ? destination.server + " / " + destination.channel : null
   const visualState = resolveVoiceSessionVisualState({ phase, muted, delegating, assistantActive, userActive, playbackActive })
@@ -339,7 +339,7 @@ export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedA
           {compact && startedAt && <span className="nova-voice-mode__timer font-mono text-xs tabular-nums">{formatElapsed(startedAt, now)}</span>}
           <div className="nova-voice-stage__overlay">
             {visualError && <p className="text-xs" role="status">{visualError}</p>}
-            {canStart && needsPipeline && <p className="text-xs" role="status">Select Leaf Voice to use Discord.</p>}
+            {canStart && needsPipeline && <p className="text-xs" role="status">Select Leaf Voice to join a room.</p>}
             <div className="min-w-0">
               <h3 className="truncate text-2xl font-semibold tracking-tight">{agentName}</h3>
               {canStart && setDestination && (rooms.length > 0 || destination) ? (
