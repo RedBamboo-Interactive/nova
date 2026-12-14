@@ -1,2 +1,3 @@
 # The C# raw string fixtures assert exact wire bytes.
 tests/Leaf.Plugins.Nova.Tests/NovaContextGolden.cs text eol=lf
+scripts/voice-visuals/run-wsl.sh text eol=lf

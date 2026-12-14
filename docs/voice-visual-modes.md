@@ -31,6 +31,30 @@ The automatic path works from current caption events. The agent can later emit t
 
 The launcher is [server.py](../scripts/voice-visuals/server.py). Install aiohttp, Pillow and NumPy in a local Python environment, along with the dependencies of each enabled provider. Run the renderer separately with `python scripts/voice-visuals/server.py --port 18863`. Set `NOVA_VOICE_VISUAL_RENDERER=http://127.0.0.1:18863/` in the Nova host's environment before starting it. If the renderer runs in WSL, the Windows host must be able to reach the same loopback address. An unreachable service leaves Portrait available.
 
+### WSL renderer
+
+On Windows, create the renderer's Python virtual environment from inside the WSL distribution at
+`$HOME/.local/share/redleaf/nova/voice-visuals/venv`. Install the matching CUDA and AVTR-1
+dependencies there. A Python venv on a Windows-mounted volume can create Linux symlinks that
+RedLeaf's Data Move refuses to copy. Keep the venv on the distribution's native filesystem.
+
+The model and AVTR-1 source files can stay in Nova's plugin data under
+`PluginData/nova/voice-visuals-runtime/runtime/`. Pass that directory's WSL path to
+[run-wsl.sh](../scripts/voice-visuals/run-wsl.sh). It loads the native venv and its CUDA libraries
+and serves the renderer on port 18863. Run the same command with `--check` to check the
+Python dependencies and CUDA without opening the renderer port.
+
+```bash
+bash /path/to/nova/scripts/voice-visuals/run-wsl.sh /path/to/voice-visuals-runtime/runtime --check
+bash /path/to/nova/scripts/voice-visuals/run-wsl.sh /path/to/voice-visuals-runtime/runtime
+```
+
+For a managed Windows launch, use the matching distribution with
+`wsl.exe -d <distribution> --exec bash <launcher> <model-runtime-directory>`.
+Keep the managed process working directory outside the RedLeaf data root. During a RedLeaf
+data move, update the model directory argument to the new WSL path before restarting the
+renderer. The native venv path and the Windows loopback URL stay the same.
+
 For LivePortrait, configure these paths.
 
 - `NOVA_VISUAL_LIVEPORTRAIT_MODEL_ROOT` points to the local AVTR-1 model directory. The local imported renderer revision is [eb1e5a8](https://github.com/avaturn-live/avtr-1/tree/eb1e5a89ed7bec3debe712b090efd676b3a420bd) and the accompanying model revision is [4c9bd55](https://huggingface.co/avaturn-live/avtr-1/tree/4c9bd5550f2617d0409ac602f75378502f675731). Add that source tree's `src` directory to PYTHONPATH. Use the runtime's CUDA matching build artifacts. The adapter uses the TensorRT FP16 warp, stitch and MODNet engines and the fixed-batch ONNX decoder with FP16 weights and FP32 I/O. [prepare-decoder.py](../scripts/voice-visuals/prepare-decoder.py) derives the decoder from AVTR-1's built `build_artifacts/decoder.onnx`.
