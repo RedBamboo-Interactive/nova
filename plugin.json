@@ -21,6 +21,15 @@
         "contract": "leaf.live-event/1",
         "description": "Optional installed extensions may project events onto Nova LIVE"
       }
+    ],
+    "extensions": [
+      {
+        "id": "app-status",
+        "target": "kernel",
+        "slot": "app-status",
+        "contract": "leaf.app-status/1",
+        "description": "How many of the person's discussions are thinking, for the app switcher"
+      }
     ]
   },
   "frontend": {

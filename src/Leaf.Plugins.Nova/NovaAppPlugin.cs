@@ -199,6 +199,11 @@ public sealed class NovaAppPlugin : ILeafPlugin
         services.AddSingleton(sp => new ExtensionContributions(
             sp.GetRequiredKeyedService<IPluginExtensions>(PluginId),
             sp.GetRequiredService<LiveEvents>()));
+        services.AddSingleton(sp => new NovaAppStatus(
+            sp.GetRequiredService<DiscussionStore>(),
+            sp.GetRequiredService<InstallationOwner>(),
+            sp.GetRequiredKeyedService<IPluginExtensions>(PluginId),
+            sp.GetService<ILogger<NovaAppStatus>>()));
         services.AddSingleton<DeviceResolver>();
         services.AddSingleton<VoiceSettingsStore>();
         services.AddSingleton<VoiceSessionService>();
@@ -396,6 +401,8 @@ public sealed class NovaAppPlugin : ILeafPlugin
         // Optional extensions attach through generic backend slots. Nova does not
         // know which contributors are installed.
         host.GetRequiredService<ExtensionContributions>().Start();
+        // The app switcher's live line: "N working" (kernel app-status slot).
+        host.GetRequiredService<NovaAppStatus>().Start();
 
         // Replies to messages a discussion sent through Leaf Discord come back to it.
         host.GetRequiredService<DiscordReplyCallbacks>().Start(lifetime.ApplicationStopping);
