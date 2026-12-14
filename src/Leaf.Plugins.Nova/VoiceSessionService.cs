@@ -55,6 +55,7 @@ public sealed partial class VoiceSessionService(
         public bool SupportsDelegationCancellation { get; init; }
         public bool SupportsExactTurnResults { get; init; }
         public bool ParallelConversation { get; init; }
+        public string? OpeningTitle;
         public ConcurrentDictionary<string, PendingUtterance> DelegatedUtterances { get; } = new();
         public ConcurrentDictionary<string, byte> StartedDelegations { get; } = new();
         public ConcurrentDictionary<string, byte> CancelledDelegations { get; } = new();
@@ -546,6 +547,7 @@ public sealed partial class VoiceSessionService(
                 ["voice_session_id"] = binding.VoiceSessionId,
                 ["voice_delegation_id"] = delegationId,
             }, DelegationUserMessageKey(binding.VoiceSessionId, delegationId), discussion.OwnerId, ct);
+        await NameVoiceDiscussionAsync(binding, discussion, utterance.Content, ct);
         // Publish even after an idempotent callback retry: the first attempt may have
         // committed the bridge and failed before its invalidation reached mounted clients.
         await events.PublishAsync(discussion.Confidential ? "discussion.changed" : "discussion.user-message",
@@ -604,6 +606,7 @@ public sealed partial class VoiceSessionService(
                 idempotencyKey, discussion.OwnerId, ct);
             if (created || !binding.UsesExactTurnResults)
                 await RecordCausalTurnAsync(binding, role, content, messageUid, CancellationToken.None);
+            await NameVoiceDiscussionAsync(binding, discussion, content, ct);
             if (created)
                 await events.PublishAsync(discussion.Confidential ? "discussion.changed" : "discussion.user-message",
                     discussion.Confidential
@@ -1238,6 +1241,68 @@ public sealed partial class VoiceSessionService(
         return false;
     }
 
+    private async Task NameVoiceDiscussionAsync(Binding binding, DiscussionRead discussion, string content, CancellationToken ct)
+    {
+        if (discussion.Type != "chat" || !string.IsNullOrWhiteSpace(discussion.Title)
+            || discussion.TitleSource is not (null or DiscussionTitleSource.Fallback)) return;
+        var opening = DiscussionStore.VoiceFallbackTitle(content);
+        if (string.IsNullOrWhiteSpace(opening)) return;
+        try
+        {
+            var updated = await store.TrySetFallbackTitleAsync(discussion.EntityId, opening, ct, binding.AiSessionId);
+            if (updated?.TitleSource != DiscussionTitleSource.Fallback || updated.Title != opening) return;
+            if (Interlocked.CompareExchange(ref binding.OpeningTitle, opening, null) is not null) return;
+            // The confidential message already publishes this invalidation. A regular
+            // user-message only refreshes the transcript, not the sidebar.
+            if (!discussion.Confidential)
+                await events.PublishAsync("discussion.changed", new JsonObject { ["discussionId"] = discussion.Id });
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "Could not set opening voice title for {DiscussionId}", discussion.Id);
+        }
+    }
+
+    // Optional repair for older calls. A history read may already have restored the
+    // first utterance. Never submit a typed discussion or a later title to inference.
+    internal async Task<DiscussionRead?> RefineRecoveredTitleAsync(DiscussionRead discussion, string sessionId,
+        CancellationToken ct)
+    {
+        if (discussion.Type != "chat" || discussion.SessionId != sessionId || DiscussionApplicationOwner.IsForeign(discussion)
+            || discussion.TitleSource != DiscussionTitleSource.Fallback || string.IsNullOrWhiteSpace(discussion.Title)
+            || discussion.Title != await store.FirstVoiceTitleAsync(discussion.EntityId, ct)) return discussion;
+        await RefineVoiceTitleAsync(discussion.Id, sessionId, discussion.Title);
+        return await store.GetAsync(discussion.Id, ct);
+    }
+
+    private async Task RefineVoiceTitleAsync(string discussionId, string sessionId, string opening)
+    {
+        try
+        {
+            using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+            var ct = budget.Token;
+            var discussion = await store.GetAsync(discussionId, ct);
+            if (discussion is null || discussion.SessionId != sessionId || discussion.Title != opening
+                || discussion.TitleSource != DiscussionTitleSource.Fallback || DiscussionApplicationOwner.IsForeign(discussion)) return;
+            var provenance = await CreateProvenanceAsync(discussion,
+                $"/api/apps/nova/discussions/{discussionId}/title/generate", ct);
+            if (provenance is null) return;
+            var generated = await redCompute.GenerateSessionTitleAsync(sessionId, "Generate discussion title from voice", provenance, ct);
+            if (!generated.Success) return;
+            var updated = await store.TryApplySessionTitleAsync(discussion.EntityId, generated.Title, ct,
+                expectedSessionId: sessionId, expectedFallback: opening);
+            if (updated?.TitleSource == DiscussionTitleSource.Session && updated.Title == generated.Title)
+                await events.PublishAsync("discussion.changed", new JsonObject
+                {
+                    ["discussionId"] = discussionId, ["confidential"] = updated.Confidential,
+                });
+        }
+        catch (Exception ex)
+        {
+            logger.LogDebug(ex, "Keeping the opening voice title for {DiscussionId}", discussionId);
+        }
+    }
+
     private async Task RecordLifecycleAsync(DiscussionRead discussion, Binding binding,
         string state, string? reason, CancellationToken ct)
     {
@@ -1261,7 +1326,13 @@ public sealed partial class VoiceSessionService(
                 state == "started" ? "Natural Voice started" : "Natural Voice ended",
                 "system", "voice-session", metadata: metadata, userId: discussion.OwnerId,
                 idempotencyKey: $"voice-session:{binding.VoiceSessionId}:{state}", ct: ct);
-            if (state == "ended") binding.EndRecorded = true;
+            if (state == "ended")
+            {
+                binding.EndRecorded = true;
+                // Disconnect, including an explicit hang-up, never waits for inference.
+                if (Volatile.Read(ref binding.OpeningTitle) is { } opening)
+                    _ = RefineVoiceTitleAsync(discussion.Id, binding.AiSessionId, opening);
+            }
         }
         finally { binding.LifecycleGate.Release(); }
     }

@@ -187,7 +187,7 @@ public static partial class DiscussionEndpoints
                 var titled = await store.TryApplySessionTitleAsync(
                     discussion.EntityId,
                     transcript.Session.Title,
-                    ct);
+                    ct, isPlaceholder: transcript.Session.HasPlaceholderTitle, expectedSessionId: discussion.SessionId);
                 if (titled is not null)
                     discussion = titled;
             }

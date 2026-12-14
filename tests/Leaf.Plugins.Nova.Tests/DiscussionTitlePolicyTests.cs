@@ -159,6 +159,48 @@ public sealed class DiscussionTitlePolicyTests
         Assert.Equal(DiscussionTitleSource.Generated, afterSessionUpdate.TitleSource);
     }
 
+    [Theory]
+    [InlineData("Nova (codex)", "provider", true)]
+    [InlineData("Nova (codex)", null, true)]
+    [InlineData("Nova (codex)", "manual", false)]
+    [InlineData("Nova (codex)", "generated", false)]
+    [InlineData("Voice (codex)", "provider", false)]
+    public void Only_the_automatic_project_and_provider_label_is_a_placeholder(string title, string? source, bool expected)
+    {
+        var session = new SessionPageInfo { ProjectName = "Nova", Provider = "codex", Title = title, TitleSource = source };
+        Assert.Equal(expected, session.HasPlaceholderTitle);
+    }
+
+    [Fact]
+    public async Task Repair_only_a_mirrored_voice_placeholder_and_reject_its_late_replay()
+    {
+        var fixture = new Fixture();
+        const string placeholder = "Nova (codex)";
+        var discussion = fixture.Add(placeholder, DiscussionTitleSource.Session);
+        var first = Message(discussion.EntityId, 1, "user-message", "[Speaker] Investigate slow voice replies");
+        first.Metadata["input_method"] = "voice";
+        fixture.Messages.Add(first);
+        var repaired = await fixture.Store.TryApplySessionTitleAsync(discussion.EntityId, placeholder, isPlaceholder: true);
+        Assert.Equal("Investigate slow voice replies", repaired!.Title);
+        Assert.Equal(DiscussionTitleSource.Fallback, repaired.TitleSource);
+        var refined = await fixture.Store.TryApplySessionTitleAsync(discussion.EntityId, "Voice reply latency");
+        var replay = await fixture.Store.TryApplySessionTitleAsync(discussion.EntityId, placeholder, isPlaceholder: true);
+        Assert.Equal(refined!.Title, replay!.Title);
+        Assert.Equal("Voice reply latency", replay.Title);
+    }
+
+    [Fact]
+    public async Task Ignore_an_automatic_label_before_speech_and_preserve_an_identical_manual_title()
+    {
+        var fixture = new Fixture();
+        foreach (var discussion in new[] { fixture.Add(null), fixture.Add("Nova (codex)", DiscussionTitleSource.Manual) })
+        {
+            var result = await fixture.Store.TryApplySessionTitleAsync(discussion.EntityId, "Nova (codex)", isPlaceholder: true);
+            Assert.Equal(discussion.Title, result!.Title);
+            Assert.Equal(discussion.TitleSource, result.TitleSource);
+        }
+    }
+
     private static DiscussionMessage Message(Guid entityId, long id, string source, string content)
         => new(id, entityId, "user", content, new JsonObject { ["source"] = source },
             DateTimeOffset.UtcNow.AddSeconds(id));

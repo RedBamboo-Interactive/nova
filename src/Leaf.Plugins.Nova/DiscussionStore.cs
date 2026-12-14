@@ -905,13 +905,14 @@ public sealed class DiscussionStore(
     /// title established by a user, system workflow, or session refinement.
     /// </summary>
     public Task<DiscussionRead?> TrySetFallbackTitleAsync(
-        Guid entityId, string title, CancellationToken ct = default)
+        Guid entityId, string title, CancellationToken ct = default, string? expectedSessionId = null)
         => DiscussionEntityGate.RunAsync<DiscussionRead?>(entityId, async () =>
         {
             var entity = await entities.GetAsync(entityId, ct);
             var current = entity is null ? null : Map(entity);
             if (entity is null || current is null) return null;
             if (DiscussionApplicationOwner.IsForeign(current)) return current;
+            if (expectedSessionId is not null && current.SessionId != expectedSessionId) return current;
             if (!string.IsNullOrWhiteSpace(current.Title)
                 || current.TitleSource is not (null or DiscussionTitleSource.Fallback))
                 return current;
@@ -934,7 +935,8 @@ public sealed class DiscussionStore(
     /// nonblank legacy title is locked before returning.
     /// </summary>
     public Task<DiscussionRead?> TryApplySessionTitleAsync(
-        Guid entityId, string? title, CancellationToken ct = default)
+        Guid entityId, string? title, CancellationToken ct = default, bool isPlaceholder = false,
+        string? expectedSessionId = null, string? expectedFallback = null)
         => DiscussionEntityGate.RunAsync<DiscussionRead?>(entityId, async () =>
         {
             var entity = await entities.GetAsync(entityId, ct);
@@ -944,6 +946,24 @@ public sealed class DiscussionStore(
             if (DiscussionApplicationOwner.IsForeign(current)) return current;
 
             var source = current.TitleSource;
+            if (expectedSessionId is not null && current.SessionId != expectedSessionId) return current;
+            if (expectedFallback is not null && (source != DiscussionTitleSource.Fallback
+                || current.Title != expectedFallback)) return current;
+            if (isPlaceholder)
+            {
+                // Never import a session display label. Repair an old copy only when its
+                // exact owner, title and first accepted voice message are known.
+                if (source != DiscussionTitleSource.Session || current.Title != title) return current;
+                var spoken = await FirstVoiceTitleAsync(entityId, ct);
+                if (string.IsNullOrWhiteSpace(spoken)) return current;
+                await entities.PatchAsync(entityId, new JsonObject
+                {
+                    ["title"] = spoken,
+                    ["title_source"] = DiscussionTitleSource.Fallback,
+                }, spoken, ct);
+                var repaired = await entities.GetAsync(entityId, ct);
+                return repaired is null ? null : Map(repaired);
+            }
             var eligible = source is DiscussionTitleSource.Fallback or DiscussionTitleSource.Session;
             if (source is null)
             {
@@ -986,6 +1006,23 @@ public sealed class DiscussionStore(
             var updated = await entities.GetAsync(entityId, ct);
             return updated is null ? null : Map(updated);
         }, ct);
+
+    internal async Task<string?> FirstVoiceTitleAsync(Guid entityId, CancellationToken ct)
+    {
+        var first = (await discussions.GetMessagesAsync(entityId, 64, ct: ct))
+            .FirstOrDefault(message => message.Role == "user"
+                && message.Metadata["source"]?.GetValue<string>() == "user-message");
+        return first?.Metadata["input_method"]?.GetValue<string>() == "voice"
+            ? VoiceFallbackTitle(first.Content) : null;
+    }
+
+    internal static string VoiceFallbackTitle(string spoken)
+    {
+        // The room bridge prefixes a participant label on the stored message.
+        var end = spoken.IndexOf("] ", StringComparison.Ordinal);
+        if (spoken.StartsWith('[') && end is > 1 and <= 101) spoken = spoken[(end + 2)..];
+        return BuildFallbackTitle(spoken.ReplaceLineEndings(" "));
+    }
 
     internal static string BuildFallbackTitle(string visibleText)
     {

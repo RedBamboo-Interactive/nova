@@ -273,6 +273,113 @@ public sealed partial class EventDeliveryQueueTests
         Assert.All(records.All, record => Assert.False(record.Data.ContainsKey("listeningLanguage")));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task First_final_voice_message_names_an_empty_discussion_once_then_refines_on_close(bool room)
+    {
+        using var fixture = new VoiceFixture();
+        var world = fixture.World;
+        await world.Store.PatchAsync(world.Entity.Id, new JsonObject(), $"Discussion {world.Discussion().Id}");
+        await fixture.StartAsync();
+        Assert.Null(world.Discussion().Title);
+        var opening = new { role = "user", content = "Can you hear me?", messageUid = "first",
+            speaker = room ? new { name = "Speaker" } : null };
+        await fixture.CallbackAsync("voice.utterance.finalized", opening, "one");
+        await fixture.CallbackAsync("voice.utterance.finalized", opening, "one");
+        await fixture.UtteranceAsync("user", "Discuss Discord voice pacing.", "second", "two");
+        Assert.Equal("Can you hear me?", world.Discussion().Title);
+        Assert.Equal(DiscussionTitleSource.Fallback, world.Discussion().TitleSource);
+        Assert.Equal(0, fixture.TitleRequests);
+        Assert.Contains(world.Published, evt => evt.Name == "discussion.changed"
+            && evt.Data?["discussionId"]?.GetValue<string>() == world.Discussion().Id);
+        await fixture.CallbackAsync("voice.session.closed", new { reason = "closed" }, "done");
+        await world.WaitUntilAsync(() => world.Discussion().Title == "Discord voice pacing");
+        Assert.Equal(1, fixture.TitleRequests);
+        Assert.Equal(DiscussionTitleSource.Session, world.Discussion().TitleSource);
+    }
+
+    [Fact]
+    public async Task Title_failure_preserves_the_fallback_without_reopening_or_retrying_the_call()
+    {
+        using var fixture = new VoiceFixture { TitleUnavailable = true };
+        var world = fixture.World;
+        await world.Store.PatchAsync(world.Entity.Id, new JsonObject(), $"Discussion {world.Discussion().Id}");
+        await fixture.StartAsync();
+        await fixture.UtteranceAsync("assistant", "Good evening.", "agent", "hello");
+        Assert.Null(world.Discussion().Title);
+        await fixture.UtteranceAsync("user", "Fix the streaming output", "u", "request");
+        await fixture.CallbackAsync("voice.session.closed", new { reason = "closed" }, "done");
+        await world.WaitUntilAsync(() => fixture.TitleRequests == 1);
+        Assert.Equal("Fix the streaming output", world.Discussion().Title);
+        Assert.Equal(DiscussionTitleSource.Fallback, world.Discussion().TitleSource);
+    }
+
+    [Fact]
+    public async Task A_delegated_voice_opening_keeps_a_later_manual_rename()
+    {
+        using var fixture = new VoiceFixture();
+        var world = fixture.World;
+        await world.Store.PatchAsync(world.Entity.Id, new JsonObject(), $"Discussion {world.Discussion().Id}");
+        await fixture.StartAsync();
+        await fixture.DelegateAsync("title", "Check my voice settings");
+        Assert.Equal("Check my voice settings", world.Discussion().Title);
+        await world.Discussions.SetManualTitleAsync(world.Entity.Id, "My own title");
+        await fixture.CallbackAsync("voice.session.closed", new { reason = "closed" }, "done");
+        Assert.Equal("My own title", world.Discussion().Title);
+        Assert.Equal(0, fixture.TitleRequests);
+        var stale = await world.Discussions.TryApplySessionTitleAsync(world.Entity.Id, "Late response",
+            expectedSessionId: "voice-ai", expectedFallback: "Check my voice settings");
+        Assert.Equal("My own title", stale!.Title);
+    }
+
+    [Theory]
+    [InlineData("voice", true)]
+    [InlineData("typed", false)]
+    public async Task Old_session_label_is_refined_only_for_an_accepted_voice_opener(string input, bool repair)
+    {
+        using var fixture = new VoiceFixture();
+        var world = fixture.World;
+        const string name = "Nova (codex)";
+        await world.Store.PatchAsync(world.Entity.Id, new JsonObject
+        {
+            ["title"] = name, ["title_source"] = DiscussionTitleSource.Session,
+        }, name);
+        await world.Stream.PostAsync(world.Entity.Id, "system", "Call started");
+        await world.Stream.PostAsync(world.Entity.Id, "user", "Hello there", new JsonObject
+        {
+            ["source"] = "user-message", ["input_method"] = input,
+        });
+        var original = world.Discussion();
+        var stale = await world.Discussions.TryApplySessionTitleAsync(original.EntityId, name,
+            isPlaceholder: true, expectedSessionId: "other-session");
+        Assert.Equal(name, stale!.Title);
+        var recovered = await world.Discussions.TryApplySessionTitleAsync(original.EntityId, name,
+            isPlaceholder: true, expectedSessionId: "voice-ai");
+        var result = await fixture.Voice.RefineRecoveredTitleAsync(recovered!, "voice-ai", default);
+        Assert.Equal(repair ? "Discord voice pacing" : name, result!.Title);
+        Assert.Equal(DiscussionTitleSource.Session, result.TitleSource);
+        await fixture.Voice.RefineRecoveredTitleAsync(result, "voice-ai", default);
+        Assert.Equal(repair ? 1 : 0, fixture.TitleRequests);
+    }
+
+    [Fact]
+    public async Task A_rotated_session_rejects_a_late_voice_opening_and_its_refinement()
+    {
+        using var fixture = new VoiceFixture();
+        var world = fixture.World;
+        var id = world.Entity.Id;
+        await world.Store.PatchAsync(id, new JsonObject(), $"Discussion {world.Discussion().Id}");
+        world.Store.SetSession("rotated");
+        var late = await world.Discussions.TrySetFallbackTitleAsync(id, "Hello", expectedSessionId: "voice-ai");
+        Assert.Null(late!.Title);
+        await world.Discussions.TrySetFallbackTitleAsync(id, "Hello", expectedSessionId: "rotated");
+        var result = await world.Discussions.TryApplySessionTitleAsync(id, "Old call title",
+            expectedSessionId: "voice-ai", expectedFallback: "Hello");
+        Assert.Equal("Hello", result!.Title);
+        Assert.Equal(DiscussionTitleSource.Fallback, result.TitleSource);
+    }
+
     private sealed class VoiceFixture : IDisposable
     {
         public readonly World World = new("voice-ai");
@@ -312,6 +419,8 @@ public sealed partial class EventDeliveryQueueTests
                 World.Store, World.Events, NullLogger<VoiceSessionService>.Instance);
         }
 
+        public bool TitleUnavailable;
+        public int TitleRequests;
         public JsonElement AdmissionRequest { get; private set; }
         public VoiceSessionService Voice => voice;
 
@@ -359,6 +468,13 @@ public sealed partial class EventDeliveryQueueTests
         {
             var path = request.RequestUri!.OriginalString;
             var body = request.Content is null ? default : await request.Content.ReadFromJsonAsync<JsonElement>(ct);
+            if (path == "/ai-session/sessions/voice-ai/title/generate?apply=false&assistantLabel=Nova")
+            {
+                Assert.NotNull(provenance);
+                Interlocked.Increment(ref TitleRequests);
+                if (TitleUnavailable) return new(HttpStatusCode.ServiceUnavailable) { Content = JsonContent.Create(new { }) };
+                return Json(new { title = "Discord voice pacing" });
+            }
             if (path == "/voice-session/sessions")
             {
                 AdmissionRequest = body;

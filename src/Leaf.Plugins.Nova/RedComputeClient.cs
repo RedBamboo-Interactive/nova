@@ -60,7 +60,10 @@ public sealed record SessionSnapshot(
     string? StopReason,
     string? Title,
     List<SessionMessage> Messages,
-    JsonElement? PendingQuestions = null);
+    JsonElement? PendingQuestions = null)
+{
+    public bool HasPlaceholderTitle { get; init; }
+}
 
 public sealed record InputAttachmentContent(byte[] Bytes, string MediaType);
 
@@ -71,6 +74,18 @@ public sealed class SessionPageInfo
     public string? Status { get; set; }
     public string? StopReason { get; set; }
     public string? Title { get; set; }
+    public string? TitleSource { get; set; }
+    public string? ProjectName { get; set; }
+
+    // RedCompute mirrors an untitled session under its project and provider. Some reads
+    // label that display name as provider-owned even though no semantic title exists.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool HasPlaceholderTitle => IsPlaceholder(Title, TitleSource, ProjectName, Provider);
+
+    internal static bool IsPlaceholder(string? title, string? source, string? project, string? provider)
+        => source is null or "provider" && !string.IsNullOrWhiteSpace(project)
+            && !string.IsNullOrWhiteSpace(provider) && title == $"{project} ({provider})";
+
     public string? WorkState { get; set; }
     public string? Provider { get; set; }
     public string? ProviderEntity { get; set; }
@@ -1111,7 +1126,12 @@ public sealed class RedComputeClient(IComputeGateway gateway)
 
         var questions = doc.RootElement.TryGetProperty("pendingQuestions", out var pending)
             && pending.ValueKind == JsonValueKind.Array ? pending.Clone() : (JsonElement?)null;
-        return new SessionSnapshot(status, stopReason, title, messages, questions);
+        return new SessionSnapshot(status, stopReason, title, messages, questions)
+        {
+            HasPlaceholderTitle = session.ValueKind == JsonValueKind.Object && SessionPageInfo.IsPlaceholder(
+                title, DelegationActivity.String(session, "titleSource"),
+                DelegationActivity.String(session, "projectName"), DelegationActivity.String(session, "provider")),
+        };
     }
 
     public async Task<InputAttachmentContent?> GetInputAttachmentAsync(

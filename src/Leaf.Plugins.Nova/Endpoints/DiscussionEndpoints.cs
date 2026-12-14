@@ -1640,7 +1640,7 @@ public static partial class DiscussionEndpoints
         // linked session here so an old pushed title can never win a race with
         // fresher RedCompute state or bypass the store's provenance policy.
         group.MapPut("/discussions/{id}/title/session", async (
-            string id, HttpContext ctx, DiscussionStore store, RedComputeClient redCompute) =>
+            string id, HttpContext ctx, DiscussionStore store, RedComputeClient redCompute, VoiceSessionService voice) =>
         {
             var discussion = await store.GetAsync(id, ctx.RequestAborted);
             if (discussion is null) return NotFound();
@@ -1653,11 +1653,17 @@ public static partial class DiscussionEndpoints
             if (snapshot is null)
                 return Results.Json(new { error = "RedCompute session unavailable", code = "session_unavailable" }, statusCode: 503);
 
+            var repairVoice = ctx.Request.Query["repairVoice"] == "true";
+            if (repairVoice && !snapshot.HasPlaceholderTitle)
+                return Results.Ok(DiscussionStore.ToInfo(discussion));
             var updated = await store.TryApplySessionTitleAsync(
-                discussion.EntityId, snapshot.Title, ctx.RequestAborted);
+                discussion.EntityId, snapshot.Title, ctx.RequestAborted,
+                isPlaceholder: snapshot.HasPlaceholderTitle, expectedSessionId: discussion.SessionId);
+            if (updated is not null && repairVoice)
+                updated = await voice.RefineRecoveredTitleAsync(updated, discussion.SessionId, ctx.RequestAborted);
             return updated is null ? NotFound() : Results.Ok(DiscussionStore.ToInfo(updated));
         })
-            .WithSummary("Re-reads the linked session and applies its title to a chat discussion if the title policy allows. Takes no body.");
+            .WithSummary("Re-reads the linked session and applies its title if allowed. With repairVoice=true, refine a voice opening recovered from an automatic session label. Takes no body.");
 
         group.MapPut("/discussions/{id}/confidential", async (string id,
             DiscussionConfidentialRequest request, HttpContext ctx, DiscussionStore store,
