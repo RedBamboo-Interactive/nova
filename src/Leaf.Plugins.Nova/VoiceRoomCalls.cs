@@ -20,6 +20,8 @@ internal sealed class VoiceRoomCalls(IEnumerable<IVoiceRoomTransport> transports
     internal sealed record Destination(string TransportId, string Id, string GroupId,
         string Server, string Channel, string? IconUrl, string? Unavailable);
 
+    internal sealed record AddressInput(string TransportId, string Server, string Label, string? IconUrl);
+
     internal sealed record RoomEvent(long Sequence, JsonElement Event);
     internal sealed record Snapshot(string State, IReadOnlyList<RoomEvent> Events, string? Error);
 
@@ -116,18 +118,35 @@ internal sealed class VoiceRoomCalls(IEnumerable<IVoiceRoomTransport> transports
         return groups.SelectMany(group => group).ToArray();
     }
 
+    internal IReadOnlyList<AddressInput> ListAddressInputs()
+        => transports.OfType<IVoiceRoomAddressTransport>().Select(transport =>
+        {
+            var input = transport.AddressInput;
+            return new AddressInput(transport.Id, input.GroupName, input.Label, input.GroupIconUrl);
+        }).ToArray();
+
     internal Call? Find(VoiceRoomContext context, string id)
         => _calls.TryGetValue(id, out var call) && call.Context.DiscussionId == context.DiscussionId
             && call.Context.ControllerUserId == context.ControllerUserId ? call : null;
 
     internal async Task<RedComputeClient.ProxyResult> StartAsync(DiscussionRead discussion, VoiceRoomContext context,
-        string transportId, string destinationId, VoiceCallSelection selection, string? cause, CancellationToken ct)
+        string transportId, string destination, bool isAddress, VoiceCallSelection selection, string? cause, CancellationToken ct)
     {
         var transport = transports.FirstOrDefault(candidate => candidate.Id == transportId);
         if (transport is null) return new(404, """{"message":"This room transport is unavailable."}""", "application/json");
-        var selected = (await transport.ListDestinationsAsync(context, ct)).FirstOrDefault(item => item.Id == destinationId);
-        if (selected is null || selected.UnavailableReason is not null)
-            return new(409, """{"message":"This room is unavailable."}""", "application/json");
+        if (isAddress)
+        {
+            if (transport is not IVoiceRoomAddressTransport byAddress
+                || byAddress.ResolveAddress(context, destination) is not { Length: > 0 } resolved)
+                return new(400, """{"error":"invalid_room_address","message":"Enter a valid room code or link."}""", "application/json");
+            destination = resolved;
+        }
+        else
+        {
+            var selected = (await transport.ListDestinationsAsync(context, ct)).FirstOrDefault(item => item.Id == destination);
+            if (selected is null || selected.UnavailableReason is not null)
+                return new(409, """{"message":"This room is unavailable."}""", "application/json");
+        }
 
         var agent = await agents.GetAgentAsync(context.AgentId, ct);
         VoiceRoomVideoFrame? portrait = null;
@@ -147,7 +166,7 @@ internal sealed class VoiceRoomCalls(IEnumerable<IVoiceRoomTransport> transports
             if (item.Value.Expired(DateTimeOffset.UtcNow)) _calls.TryRemove(item);
         var call = new Call(id, context, agent, host.ApplicationStopping);
         _calls[id] = call;
-        _ = Task.Run(() => RunAsync(call, transport, discussion, destinationId, portrait, selection, cause), CancellationToken.None);
+        _ = Task.Run(() => RunAsync(call, transport, discussion, destination, portrait, selection, cause), CancellationToken.None);
         return new(201, JsonSerializer.Serialize(new { id }), "application/json");
     }
 

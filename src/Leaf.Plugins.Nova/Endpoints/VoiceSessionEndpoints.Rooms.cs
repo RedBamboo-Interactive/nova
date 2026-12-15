@@ -31,8 +31,12 @@ public static partial class VoiceSessionEndpoints
             });
 
         rooms.MapGet("/destinations", async (HttpContext http, [FromServices] VoiceRoomCalls calls) =>
-            Results.Ok(new { items = await calls.ListAsync(Context(http), http.RequestAborted) }))
-            .WithSummary("Lists room destinations for a discussion and its Agent.");
+            Results.Ok(new
+            {
+                items = await calls.ListAsync(Context(http), http.RequestAborted),
+                addressInputs = calls.ListAddressInputs(),
+            }))
+            .WithSummary("Lists room destinations and room address fields for a discussion and its Agent.");
 
         rooms.MapPost("/calls", async (HttpContext http, [FromServices] VoiceRoomCalls calls) =>
         {
@@ -42,13 +46,16 @@ public static partial class VoiceSessionEndpoints
             if (ReadSelection(body, out var selection, strict: true) is { } invalid) return invalid;
             if (selection.Provider != "voice-pipeline" || selection.SpeechProvider is null || selection.Voice is null)
                 return InvalidSelection();
+            var isAddress = body.TryGetProperty("roomAddress", out _);
+            var field = isAddress ? "roomAddress" : "destinationId";
             if (String(body, "transportId") is not { Length: > 0 and <= 160 } transport
-                || String(body, "destinationId") is not { Length: > 0 and <= 512 } destination)
+                || String(body, field) is not { Length: > 0 and <= 512 } destination
+                || (isAddress && body.TryGetProperty("destinationId", out _)))
                 return Results.BadRequest(new { error = "invalid_room_destination" });
             var discussion = (DiscussionRead)http.Items[typeof(DiscussionRead)]!;
             var context = Context(http);
             var cause = NovaComputeProvenance.RequestCause(http, discussion.OwnerId);
-            var result = await calls.StartAsync(discussion, context, transport, destination, selection, cause,
+            var result = await calls.StartAsync(discussion, context, transport, destination, isAddress, selection, cause,
                 http.RequestAborted);
             return Results.Content(result.Content, result.ContentType, statusCode: result.StatusCode);
         }).WithSummary("Connects an authorized room to the discussion's normal Leaf Voice session.");

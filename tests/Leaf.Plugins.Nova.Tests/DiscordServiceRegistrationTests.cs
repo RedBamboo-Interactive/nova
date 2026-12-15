@@ -136,10 +136,11 @@ public sealed class DiscordServiceRegistrationTests
         // records who started each job with ComputeProvenance.Cause (0.1.9). It marks a rewound
         // conversation's records with IDiscussions.MarkRolledBackAsync (0.1.11).
         // Nova reads the effective Agent skill selection with IAgentSkillSelectionReader (0.1.21).
-        // The room picker and call relay require the Leaf Voice room contracts (0.1.22).
-        Assert.Equal("^0.1.22", manifest.KernelApi);
+        // The room picker requires the optional one-off room address transport contract.
+        Assert.Equal("^0.1.25", manifest.KernelApi);
         Assert.True(KernelApi.Satisfies(manifest.KernelApi));
-        Assert.True(SemverRange.Satisfies("0.1.22", manifest.KernelApi));
+        Assert.False(SemverRange.Satisfies("0.1.24", manifest.KernelApi));
+        Assert.True(SemverRange.Satisfies("0.1.25", manifest.KernelApi));
         Assert.False(SemverRange.Satisfies("0.1.21", manifest.KernelApi));
     }
 

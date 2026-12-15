@@ -1,6 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { groupDestinations, roomBase, runRoomCall } from "./voice-rooms.ts"
+import { groupDestinations, roomAddressDestination, roomBase, runRoomCall } from "./voice-rooms.ts"
 
 const room = { transportId: "discord", groupId: "10", id: "30", server: "Test", channel: "salon" }
 const selection = { provider: "voice-pipeline", voice: "v", speechProvider: "engine" }
@@ -37,6 +37,24 @@ test("room events keep speaker attribution and ignore duplicate sequences", asyn
   }, "discussion", room, selection, ctrl.signal, () => assert.fail(), e => received.push(e))
   assert.deepEqual(received, [event])
   assert.equal(closed, 1)
+})
+
+test("one-off addresses are trimmed and sent only with room admission", async () => {
+  const input = { transportId: "visio", server: "Visio", label: "Room code or link" }
+  assert.equal(roomAddressDestination(input, "  "), null)
+  const address = "https://visio.numerique.gouv.fr/pcg-pkub-wnl"
+  const destination = roomAddressDestination(input, "  " + address + "  ")
+  assert.ok(destination)
+  const posted: unknown[] = []
+  await runRoomCall({
+    async post<T>(url: string, body?: unknown) {
+      if (!url.endsWith("/calls")) return { state: "ended", events: [] } as T
+      posted.push(body)
+      return { id: "test" } as T
+    },
+    async postKeepAlive() {},
+  }, "discussion", destination, selection, new AbortController().signal, () => assert.fail(), () => {})
+  assert.deepEqual(posted, [{ transportId: "visio", roomAddress: address, selection }])
 })
 
 test("unsupported providers fail before making a request", async () => {

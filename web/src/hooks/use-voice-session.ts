@@ -5,7 +5,7 @@ import {
 } from "../lib/voice-visuals"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { api, ApiError } from "../lib/api"
-import { roomBase, runRoomCall, type VoiceDestination } from "../lib/voice-rooms"
+import { roomBase, runRoomCall, type VoiceDestination, type VoiceRoomAddressInput } from "../lib/voice-rooms"
 import { getSettings } from "../lib/settings-store"
 import { acquireVoiceInput, applyVoiceOutputDevice } from "../lib/voice-audio-devices"
 import { shouldCloseVoiceWhenHidden } from "../lib/voice-session-lifecycle"
@@ -52,6 +52,7 @@ export function useVoiceSession() {
   }, [])
   const [origin, setOrigin] = useState<VoiceCallOrigin | null>(null)
   const [rooms, setRooms] = useState<VoiceDestination[]>([])
+  const [roomAddresses, setRoomAddresses] = useState<VoiceRoomAddressInput[]>([])
   const [destination, updateDestination] = useState<VoiceDestination | null>(null)
   const destinationRef = useRef<VoiceDestination | null>(null)
   const roomPath = useRef<string | null>(null)
@@ -65,12 +66,15 @@ export function useVoiceSession() {
   }, [])
   useEffect(() => {
     setRooms([])
+    setRoomAddresses([])
     if (!origin?.discussionId) return
     const controller = new AbortController()
-    void api.get<{ items: VoiceDestination[] }>(
+    void api.get<{ items: VoiceDestination[]; addressInputs?: VoiceRoomAddressInput[] }>(
       roomBase(origin.discussionId) + "/destinations", controller.signal,
     ).then(result => {
-      if (!controller.signal.aborted && Array.isArray(result.items)) setRooms(result.items)
+      if (controller.signal.aborted) return
+      if (Array.isArray(result.items)) setRooms(result.items)
+      if (Array.isArray(result.addressInputs)) setRoomAddresses(result.addressInputs)
     }).catch(() => undefined)
     return () => controller.abort()
   }, [origin?.agentId, origin?.discussionId])
@@ -220,6 +224,10 @@ export function useVoiceSession() {
         setActiveSelection(null)
         setVisualError(null)
         setTranscript(previous => endVoiceTranscript(previous, transport))
+        if (destinationRef.current?.isAddress) {
+          destinationRef.current = null
+          updateDestination(null)
+        }
         setPhase("ended")
       } else {
         setPhase("paused")
@@ -643,7 +651,7 @@ export function useVoiceSession() {
     if (currentDiscussion && currentSession) void closeVoiceSession(currentDiscussion, currentSession)
   }, [releaseMedia])
 
-  return { origin, phase, sessionId, muted, startedAt, delegating, error, transcript, rooms, destination, setDestination,
+  return { origin, phase, sessionId, muted, startedAt, delegating, error, transcript, rooms, roomAddresses, destination, setDestination,
     captions: transcript.captions, activeSelection, open, getOpenOrigin, start, end, stop, resume, toggleMute, applyVoice,
     activeAvatarMode, visualSurface, visualModes, visualError, readPlaybackSpectrum }
 }

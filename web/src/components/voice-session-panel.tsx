@@ -13,7 +13,7 @@ import { VoiceCallSettings, useVoiceCallSettings } from "./voice-call-settings"
 import type { LiveVoiceSettings, VoiceCallSelection } from "../lib/voice-call-options"
 import type { VoiceVisualMode, VoiceVisualSurface } from "../lib/voice-visuals"
 import { ServerIcon, VoiceDestinationPicker } from "./voice-destination-picker"
-import type { VoiceDestination } from "../lib/voice-rooms"
+import type { VoiceDestination, VoiceRoomAddressInput } from "../lib/voice-rooms"
 import { VoiceVisualImage } from "./voice-visual-image"
 import { voiceBandCount } from "../lib/voice-playback-spectrum"
 
@@ -42,6 +42,7 @@ interface Props {
   discussionId?: string | null
   discussionName?: string
   rooms?: VoiceDestination[]
+  roomAddresses?: VoiceRoomAddressInput[]
   destination?: VoiceDestination | null
   setDestination?: (room: VoiceDestination | null) => void
   activeSelection?: VoiceCallSelection | null
@@ -64,6 +65,7 @@ export function voiceSessionPanelProps(call: ReturnType<typeof useVoiceSession>)
     discussionId: call.origin?.discussionId,
     discussionName: call.origin?.discussionName,
     rooms: call.rooms,
+    roomAddresses: call.roomAddresses,
     destination: call.destination,
     setDestination: call.setDestination,
     phase: call.phase,
@@ -145,7 +147,7 @@ function useRecentActivity(value: string) {
 
 export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedAt, error,
   delegating, userCaption, assistantCaption, captionSpeaker, transcriptRows, transcriptLegacy, transcriptAnnouncement,
-  rooms = [], destination = null, setDestination,
+  rooms = [], roomAddresses = [], destination = null, setDestination,
   returnFocusRef, discussionId, discussionName, activeSelection, activeAvatarMode, toolDetails, loadTranscriptPayload,
   getTranscriptPayloadDownloadUrl, onApplyVoice, onStart, onMute, onEnd, onClose, onMinimize, onFloat,
   visualSurface, visualModes, visualError, floating, onOpenDiscussion, readPlaybackSpectrum }: Props) {
@@ -342,8 +344,8 @@ export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedA
             {canStart && needsPipeline && <p className="text-xs" role="status">Select Leaf Voice to join a room.</p>}
             <div className="min-w-0">
               <h3 className="truncate text-2xl font-semibold tracking-tight">{agentName}</h3>
-              {canStart && setDestination && (rooms.length > 0 || destination) ? (
-                <VoiceDestinationPicker rooms={rooms} selected={destination} onChange={setDestination} />
+              {canStart && setDestination && (rooms.length > 0 || roomAddresses.length > 0 || destination) ? (
+                <VoiceDestinationPicker rooms={rooms} addresses={roomAddresses} selected={destination} onChange={setDestination} />
               ) : <div className="nova-voice-stage__status" role="status">
                 <div className="nova-voice-mode__meter" ref={meterRef} aria-hidden="true">
                   {Array.from({ length: voiceBandCount }, (_, band) => (

@@ -8,6 +8,21 @@ export interface VoiceDestination {
   iconUrl?: string | null
   channel: string
   unavailable?: string | null
+  isAddress?: boolean
+}
+
+export interface VoiceRoomAddressInput {
+  transportId: string
+  server: string
+  label: string
+  iconUrl?: string | null
+}
+
+export function roomAddressDestination(input: VoiceRoomAddressInput, address: string): VoiceDestination | null {
+  const id = address.trim()
+  if (!id) return null
+  return { transportId: input.transportId, groupId: input.transportId, server: input.server, iconUrl: input.iconUrl,
+    id, channel: id, isAddress: true }
 }
 
 export function roomBase(discussionId: string) {
@@ -48,7 +63,8 @@ export async function runRoomCall(api: RoomApi, discussionId: string, destinatio
   // A canceled admission still needs its exact call ID for cleanup.
   const base = roomBase(discussionId) + "/calls"
   const { id } = await api.post<{ id: string }>(base,
-    { transportId: destination.transportId, destinationId: destination.id, selection })
+    { transportId: destination.transportId, selection,
+      ...(destination.isAddress ? { roomAddress: destination.id } : { destinationId: destination.id }) })
   const path = base + "/" + encodeURIComponent(id)
   let left = false
   const leave = () => {
