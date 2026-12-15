@@ -28,14 +28,13 @@ export const RUN_ON_COMPACT = "[&_[data-slot=run-on-choice-trigger]]:h-[26px] [&
 /**
  * The discussion settings row (Phase 2 design 3.2), laid out like its neighbours (Confidential, LIVE timeline):
  * "Running on <the session's node>" once a session exists, and on the right the compact Run on for new
- * sessions, the node's icon with its name in the tooltip. With two or more nodes that can run sessions it opens
- * the list, Automatic first, and the text says the current session stays where it is; with one it is the
- * node's icon alone. Without the compact mode (an older shared UI) the row keeps its text only.
+ * sessions, the node's icon with its name in the tooltip. With multiple nodes the picker shows
+ * unavailable machines and their reasons. Without the compact mode the row keeps its text only.
  */
 export function DiscussionRunOnSetting({ nodeId, sessionNodeId, hasSession, disabled, onChange, title = "Node" }: {
   /** The row's heading; the Info modal's Node section already says "Node". */
   title?: string
-  /** The discussion's choice for new sessions; null is Automatic. */
+  /** The discussion's choice for new sessions; null follows the session default. */
   nodeId: string | null
   /** The node the current session runs on, from the session; null when unknown. */
   sessionNodeId: string | null

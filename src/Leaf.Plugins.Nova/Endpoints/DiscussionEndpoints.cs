@@ -43,7 +43,7 @@ public class CreateDiscussionRequest
 }
 
 /// <summary>
-/// <c>nodeId</c>: the node a discussion's new sessions run on, or null for Automatic. Kept as raw JSON so a
+/// <c>nodeId</c>: the node a discussion's new sessions run on, or null for the session default. Kept as raw JSON so a
 /// missing field (a 400) is not mistaken for null.
 /// </summary>
 public class DiscussionRunOnRequest
@@ -709,7 +709,7 @@ public static partial class DiscussionEndpoints
     private static IResult InvalidRunOnNode() => Results.BadRequest(new
     {
         error = "invalid_node_id",
-        message = "nodeId must be a node id from GET /compute/nodes (at most 512 characters), or null for Automatic",
+        message = "nodeId must be a node id from GET /compute/nodes (at most 512 characters), or null for the session default",
     });
 
     /// <summary>
@@ -984,7 +984,7 @@ public static partial class DiscussionEndpoints
             catch { /* body is optional */ }
             return await CreateDiscussionAsync(createReq, ctx, store, agents, pipeline, events, live, injector);
         })
-            .WithSummary("Creates a discussion and starts its provider session, owned by the signed-in person or the calling Agent's beneficiary. The body is optional: agentId, type, qualityTier, provider, deferSession, idempotencyKey, title (kept: automatic titling won't overwrite it), liveTimeline (boolean: whether its context carries the LIVE timeline; omitted follows the type: on for live and heartbeat, off otherwise), nodeId (\"Run on\": a node id from GET /compute/nodes its sessions run on; omitted or null is Automatic), brief (what it should do: posted as an event the new session takes, the server stating who sent it), requestedIn ({discussionId, messageUid}: the message where the person asked for this; signed Agents only, needs a brief, 403 for a discussion the caller can't read). brief with deferSession is a 400; a retry under idempotencyKey reuses the discussion and its brief. A second open live or heartbeat discussion for the same Agent returns 409. orchestrated (boolean): Orchestrated from the start (see PUT /discussions/{id}/orchestrated); 400 for live or heartbeat, 409 not_orchestratable when the Agent has no open Heartbeat.")
+            .WithSummary("Creates a discussion and starts its provider session, owned by the signed-in person or the calling Agent's beneficiary. The body is optional: agentId, type, qualityTier, provider, deferSession, idempotencyKey, title (kept: automatic titling won't overwrite it), liveTimeline (boolean: whether its context carries the LIVE timeline; omitted follows the type: on for live and heartbeat, off otherwise), nodeId (\"Run on\": a node id from GET /compute/nodes its sessions run on; omitted or null uses the session default), brief (what it should do: posted as an event the new session takes, the server stating who sent it), requestedIn ({discussionId, messageUid}: the message where the person asked for this; signed Agents only, needs a brief, 403 for a discussion the caller can't read). brief with deferSession is a 400; a retry under idempotencyKey reuses the discussion and its brief. A second open live or heartbeat discussion for the same Agent returns 409. orchestrated (boolean): Orchestrated from the start (see PUT /discussions/{id}/orchestrated); 400 for live or heartbeat, 409 not_orchestratable when the Agent has no open Heartbeat.")
             .WithMetadata(new AcceptsMetadata([], typeof(CreateDiscussionRequest)));
 
         group.MapGet("/discussions/live", async (HttpContext ctx, DiscussionStore store) =>
@@ -1745,7 +1745,7 @@ public static partial class DiscussionEndpoints
             var discussion = await store.GetAsync(id, ctx.RequestAborted);
             return discussion is null ? NotFound() : await SetRunOnNodeAsync(discussion, request, ctx, store, events);
         })
-            .WithSummary("Sets the node a discussion's new sessions run on (\"Run on\"). Body: nodeId (a node id from GET /compute/nodes, or null for Automatic: RedCompute routes). The current session stays on its node; the change applies from the next session. If the selected node is unavailable, the next start reports the placement refusal. Same access as the LIVE timeline setting; the discussion carries nodeId.");
+            .WithSummary("Sets the node a discussion's new sessions run on (\"Run on\"). Body: nodeId (a node id from GET /compute/nodes, or null to use the session default). The current session stays on its node; the change applies from the next session. If the selected node is unavailable, the next start reports the placement refusal. Same access as the LIVE timeline setting; the discussion carries nodeId.");
 
         group.MapGet("/live/timeline", (HttpContext ctx, DiscussionStore store, IDiscussions discussions, AgentDirectory agents)
                 => ReadLiveTimelineAsync(ctx, store, discussions, agents))

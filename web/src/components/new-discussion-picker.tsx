@@ -42,7 +42,7 @@ interface ProviderInfo {
 interface Props {
   open: boolean
   onClose: () => void
-  /** `nodeId` is the node picked in "Run on"; null for Automatic. */
+  /** `nodeId` is the node picked in "Run on"; null uses the session default. */
   onSelect: (agentId: string, qualityTier: string, provider?: string, nodeId?: string | null) => void
 }
 
@@ -59,7 +59,7 @@ export function NewDiscussionPicker({ open, onClose, onSelect }: Props) {
   const [tiers, setTiers] = useState<QualityTierInfo[]>([])
   const [providers, setProviders] = useState<ProviderInfo[]>([])
   const [selectedProvider, setSelectedProvider] = useState<string | undefined>()
-  // "Run on": null is Automatic, which sends nothing new.
+  // An untouched picker follows the server’s session default.
   const [runOn, setRunOn] = useState<string | null>(null)
   const dialogRef = useRef<HTMLDivElement>(null)
   const filterRef = useRef<HTMLInputElement>(null)

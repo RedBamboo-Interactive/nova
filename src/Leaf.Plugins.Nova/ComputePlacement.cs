@@ -12,7 +12,7 @@ namespace Leaf.Plugins.Nova;
 /// sends a partial or doubtful one: it is built only from values the caller already holds, checked
 /// against RedCompute's parser rules (<c>PlacementParser</c>: ids are entity UUIDs; text is non-blank, at
 /// most 512 characters, no control characters), and when any part fails the caller sends no
-/// <c>placement</c> at all. An absent <c>nodeId</c> requests automatic placement.
+/// <c>placement</c> at all. An absent <c>nodeId</c> uses the configured session default.
 /// </para>
 /// </summary>
 internal static class ComputePlacement

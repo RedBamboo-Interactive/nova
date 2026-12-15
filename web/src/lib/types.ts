@@ -66,7 +66,7 @@ export interface DiscussionInfo {
   liveTimeline?: boolean
   /** "explicit" when someone chose it; "default" when it follows the type (on for LIVE and Heartbeat). */
   liveTimelineSource?: "explicit" | "default"
-  /** "Run on": the node its next sessions run on (a /compute/nodes id); null or absent is Automatic. */
+  /** "Run on": the node its next sessions run on (a /compute/nodes id); null or absent follows the session default. */
   nodeId?: string | null
   /** Orchestrated: whenever it goes idle, its Agent's Heartbeat decides whether to continue it. */
   orchestrated?: boolean

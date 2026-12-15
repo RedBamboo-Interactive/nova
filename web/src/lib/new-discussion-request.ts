@@ -1,6 +1,6 @@
 /**
  * The body of POST /api/apps/nova/discussions from the browser: agentId, qualityTier, provider and idempotencyKey
- * when set, then `nodeId` only when the person picked a node in "Run on". Automatic (null or absent) adds
+ * when set, then `nodeId` only when the person picked a node in "Run on". The session default (null or absent) adds
  * nothing, so the request is exactly what it was before nodes could be chosen. No member at all: no body.
  */
 export function newDiscussionBody(
