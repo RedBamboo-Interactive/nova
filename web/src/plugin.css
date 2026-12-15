@@ -11,6 +11,12 @@
    classes must be scanned here — node_modules is excluded by default. */
 @source "../node_modules/@redbamboo/chat/src";
 
+/* The shell supplies the optional Appearance font. The scope also covers floating discussions. */
+:is([data-slot="nova-discussion-pane"], [data-ui-surface="nova:floating-chat"])
+  :is([data-chat-user-text], [data-chat-assistant-text], [data-chat-user-bubble] > p.font-serif, .message-input-textarea) {
+  font-family: var(--leaf-discussion-font, var(--font-serif));
+}
+
 /* The circle carries the identity change: a restrained lift, a fast upward
    replacement at the apex, then a small landing. The outgoing portrait stays
    fully painted beneath the incoming layer, avoiding paired-fade muddiness. */
