@@ -10,7 +10,9 @@ export function ServerIcon({ room }: { room: VoiceDestination }) {
   const url = room.iconUrl
   const isPluginIcon = url && /^\/plugin-static\/[a-z0-9-]+\/[\w-]+\.png$/.test(url)
   if (url && url !== failed && (isPluginIcon || /^https:\/\/cdn\.discordapp\.com\/icons\//.test(url) || /^\/api\/assets\/[\w.-]+$/.test(url)))
-    return <img className={"size-5 shrink-0 rounded-full " + (isPluginIcon ? "bg-white object-contain p-0.5" : "object-cover")}
+    return <img className={"size-5 shrink-0 " + (isPluginIcon && room.transportId === "visio"
+      ? "object-contain p-0.5 brightness-0 invert-[0.36] dark:invert-[0.67]"
+      : "rounded-full object-cover")}
       src={url} alt="" onError={() => setFailed(url)} />
   return <span className="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-background text-[9px] font-medium" aria-hidden>
     {room.server.trim().split(/\s+/).slice(0, 3).map(word => Array.from(word)[0]).join("").toUpperCase()}
