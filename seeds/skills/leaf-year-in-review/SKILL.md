@@ -46,9 +46,10 @@ package: `<scratch>/attached-skills/leaf-year-in-review/scripts/`).
 ## The name on the card
 
 The card shows the name they use **on Discord**, never their real or account name. Leaf does
-not store Discord names. When the request comes from a Discord conversation, use the display
-name Discord shows for them there. Otherwise ask once: "What name should the card show, the one
-you use on Discord?" Pass it to compose as `--name`. Without a name the header shows only
+not store Discord names, so look before you ask: when the request comes from a Discord
+conversation, use the display name Discord shows for them there; otherwise check your own memory
+and notes about them (you may well know it already). Ask only when you truly do not know: "What
+name should the card show, the one you use on Discord?" Pass it to compose as `--name`. Without a name the header shows only
 "with <Agent>". Never put their account name, email or avatar on the card.
 
 ## 1. Collect (facts, no opinions)
@@ -139,8 +140,10 @@ Edit `story.json` (after composing: re-composing overwrites these):
 python scripts/render.py story.json leaf-2026.png [--theme dark|light] [--brand "#RRGGBB"]
 ```
 
-`dark` is the default; `light` reads better on a light Discord theme. The brand colour defaults
-to Nova's rose; use the Agent's own colour when it has one. The script prints `overflow`,
+`dark` is the default; `light` reads better on a light Discord theme. The brand colour is
+Nova's magenta on Nova's cards and Cozy's presence rose otherwise; `--brand` sets the Agent's own
+colour. On the rings, harnesses wear their own brand colours (from their Provider entities), Nova
+is magenta, Leaf's apps are Leaf green and other Agents get their own `color` or a distinct one. The script prints `overflow`,
 `free_px` and the renderer used. **Open the PNG and look at it** before showing anyone: clipped
 text, a crowded ring, a picture you would not post, or a number that reads wrong all mean fix
 and render again. Check two or three numbers against `facts.json`. Design rules and the exact

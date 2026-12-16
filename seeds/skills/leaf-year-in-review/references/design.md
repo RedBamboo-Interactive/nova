@@ -16,9 +16,14 @@ extra bars. Values come from the tokens, never invented:
   brightness(.6)` in dark, a 1 px hairline at 10 % contrast, the Cozy shadow.
 - Dark palette `#262830` background, `#D0D1D6` text, `#A2A3A9` muted, white for figures;
   light palette `#FAFBFC`, `#1F2328`, `#656D76`.
-- Brand: the Agent's app colour (Nova's presence rose `#C74B7A` by default, `--brand` or
-  `story.brand` to change it). It colours the big number, the year's last two digits, bars,
-  icon chips and the timeline ramp; nothing else.
+- Brand: the Agent's colour (Nova's magenta `#D6338A` on Nova's cards, Cozy's presence rose
+  `#C74B7A` otherwise; `--brand` or `story.brand` to change it). It colours the big number, the
+  year's last two digits, icon chips and the timeline ramp; nothing else.
+- Ring colours say who is who. Harnesses: their Provider entity's `color` (Claude Code
+  `#D97757`, Codex `#10A37F`, OpenCode `#F2EFE7`). Agents: their own `color` if set, Nova
+  magenta, Leaf's apps Leaf green `#4A9D5B`, others a distinct palette colour chosen by name so
+  an Agent looks the same on every card. "N more" is the quiet faint colour. A colour too close
+  to the panel (near-white on light) is pulled toward the text colour until it reads.
 - Kinds of work use the shared domain colours, fixed for everyone: code technology blue
   `#5B8BC4`, games teal `#26A69A`, images & music imagination violet `#7C4DFF`, stories
   presence rose `#C74B7A`, life amber `#C9944A`, learning foundation green `#4A9D5B`.

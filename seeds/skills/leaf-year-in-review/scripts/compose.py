@@ -340,7 +340,7 @@ def build(facts: dict, lang: str, show_cost: bool, exclude: set[str], overrides:
     agents_rows, apps_total = [], 0
     for w in work:
         if w.get("kind") == "agent":
-            agents_rows.append({"name": w["name"], "avatar": w.get("avatar"), "value": w["jobs"]})
+            agents_rows.append({"name": w["name"], "avatar": w.get("avatar"), "color": w.get("color"), "value": w["jobs"]})
         elif w.get("kind") in ("plugin", "app"):
             apps_total += w["jobs"]
     merged = {}
@@ -348,9 +348,11 @@ def build(facts: dict, lang: str, show_cost: bool, exclude: set[str], overrides:
         m = merged.setdefault(r["name"], dict(r, value=0))
         m["value"] += r["value"]
         m["avatar"] = m.get("avatar") or r.get("avatar")
+        m["color"] = m.get("color") or r.get("color")
     rows = sorted(merged.values(), key=lambda r: -r["value"])
     if apps_total:
-        rows.append({"name": "Leaf apps" if lang == "en" else "Apps Leaf", "avatar": None, "icon": "leaf", "value": apps_total})
+        rows.append({"name": "Leaf apps" if lang == "en" else "Apps Leaf", "avatar": None, "icon": "leaf",
+                     "leafApps": True, "value": apps_total})
         rows.sort(key=lambda r: -r["value"])
     jobs_total = sum(r["value"] for r in rows)
     visible = [r for r in rows if r["value"] >= max(10, 0.005 * jobs_total)]
@@ -375,7 +377,8 @@ def build(facts: dict, lang: str, show_cost: bool, exclude: set[str], overrides:
     if hs:
         charts.append({"slot": "harnesses", "kind": "harnesses",
                        "title": "Harnais préférés" if lang == "fr" else "Favourite harnesses",
-                       "unit": "sessions", "rows": [{"name": h["name"], "value": h["sessions"],
+                       "unit": "sessions", "rows": [{"name": h["name"], "value": h["sessions"], "color": h.get("color"),
+                                                     "id": h.get("id"),
                                                      "models": [pretty_model(m) for m, n in h["topModels"][:2] if n >= 3],
                                                      "tokens": compact(h["tokensRead"] + h["tokensWritten"], lang)
                                                      if h["tokensRead"] + h["tokensWritten"] >= 1_000_000 else None}

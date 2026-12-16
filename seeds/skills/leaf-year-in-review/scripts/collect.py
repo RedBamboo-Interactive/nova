@@ -345,6 +345,28 @@ HARNESS_NAMES = {"claude-code": "Claude Code", "codex": "Codex", "opencode": "Op
                  "cursor": "Cursor", "aider": "Aider"}
 
 
+def _key(text) -> str:
+    return re.sub(r"[^a-z0-9]", "", str(text or "").lower())
+
+
+def provider_colours() -> dict:
+    """Each harness's own brand colour, from its Provider entity (`color`), keyed loosely so
+    a session's provider id ("claude-code") meets its Provider ("ClaudeCode", "Claude Code")."""
+    out = {}
+    try:
+        for e in entities("provider"):
+            d = jdata(e)
+            col = d.get("color")
+            if not (isinstance(col, str) and re.fullmatch(r"#[0-9A-Fa-f]{6}", col)):
+                continue
+            for k in (d.get("provider_type"), e.get("name"), (e.get("slug") or "").rsplit("-", 1)[0]):
+                if _key(k):
+                    out.setdefault(_key(k), col)
+    except Unavailable:
+        pass
+    return out
+
+
 def session_tokens(r: dict) -> tuple[int, int]:
     """(tokens read, tokens written) for one session, the same way for every harness.
     Anthropic-style harnesses report cache reads beside input; OpenAI-style ones fold the
@@ -383,7 +405,9 @@ def p_sessions(ctx: Ctx):
         h["written"] += wr
         if r.get("model"):
             h["models"][r["model"]] += 1
+    colours = provider_colours()
     harnesses = sorted(({"id": k, "name": HARNESS_NAMES.get(k, k.replace("-", " ").title()), "sessions": v["sessions"],
+                         "color": colours.get(_key(k)) or colours.get(_key(HARNESS_NAMES.get(k))),
                          "tokensRead": v["read"], "tokensWritten": v["written"],
                          "topModels": v["models"].most_common(3)} for k, v in harness.items()),
                        key=lambda h: -h["sessions"])
@@ -425,15 +449,17 @@ def p_compute(ctx: Ctx):
     for slug in ("agent", "plugin"):
         try:
             for e in entities(slug):
-                named[e["id"]] = {"name": e["name"], "kind": slug, "avatar": jdata(e).get("avatar") if slug == "agent" else None,
-                                  "icon": jdata(e).get("icon") if slug == "plugin" else None}
+                d = jdata(e)
+                named[e["id"]] = {"name": e["name"], "kind": slug, "avatar": d.get("avatar") if slug == "agent" else None,
+                                  "icon": d.get("icon") if slug == "plugin" else None,
+                                  "color": d.get("color") if slug == "agent" else None}
                 named[e["name"]] = named[e["id"]]
         except Unavailable:
             pass
     work = []
     for a, cnt in actors.items():
         meta = named.get(a) or {"name": a, "kind": "app" if a not in ("unknown", "direct-redcompute-api") else "other",
-                                "avatar": None, "icon": None}
+                                "avatar": None, "icon": None, "color": None}
         work.append({"id": a, **meta, "jobs": sum(cnt.values()), "byCapability": dict(cnt)})
     work.sort(key=lambda w: -w["jobs"])
     return {"capabilities": dict(caps), "media": dict(kinds), "mediaBytes": size, "work": work,

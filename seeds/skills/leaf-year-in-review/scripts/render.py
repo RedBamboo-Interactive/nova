@@ -6,7 +6,7 @@ inlined as small data URIs, so the browser never sees a token. Fonts are Leaf's 
 system (Lora, Inter, JetBrains Mono), cached once from the public fontsource CDN; without
 network the system fallbacks render instead.
 
-    python render.py story.json out.png [--theme dark|light] [--brand "#C74B7A"]
+    python render.py story.json out.png [--theme dark|light] [--brand "#RRGGBB"]
 
 One template for every person, drawn in Leaf's Cozy appearance: frosted-glass cards over the
 person's own wallpaper, in two glass panels and no more. The top panel: who, four big safe
@@ -46,6 +46,14 @@ DOMAIN = {"foundation": "#4A9D5B", "technology": "#5B8BC4", "life": "#C9944A",
 # One fixed colour per kind of work, from the shared domain language, the same on every card.
 KIND_COLOURS = [DOMAIN["technology"], DOMAIN["teal"], DOMAIN["imagination"], DOMAIN["presence"],
                 DOMAIN["life"], DOMAIN["foundation"]]
+# Who is who on the rings. Harnesses wear their own brand colour (the Provider entity's `color`,
+# collected with the facts; these are the fallbacks). Nova is magenta, Leaf's own apps are Leaf
+# green, an Agent with its own `color` keeps it, and every other Agent gets a distinct colour
+# chosen by its name, so the same Agent looks the same on every card.
+NOVA = "#D6338A"
+HARNESS_COLOURS = {"claudecode": "#D97757", "codex": "#10A37F", "opencode": "#F2EFE7",
+                   "geminicli": "#3186FF", "antigravity": "#3186FF"}
+AGENT_PALETTE = ["#5B8BC4", "#E0893A", "#7C4DFF", "#26A69A", "#E3B23C", "#4FB6E8", "#9C7BD0", "#7FB069"]
 COZY = {
     "dark": dict(bg="#262830", ink="#D0D1D6", strong="#FFFFFF", soft="#A2A3A9", faint="#6B6F77", contrast=(255, 255, 255),
                  glass="rgb(38 40 48 / .62)", filter="blur(26px) saturate(1.4) brightness(.6)",
@@ -368,7 +376,7 @@ def pie_svg(items: list, th: dict, size: int = 250, lang: str = "en") -> str:
         if rest / total >= .03:
             n = len(small)
             name = (f"{n} more" if lang == "en" else f"{n} autres") if n > 1 else small[0]["label"]
-            big.append({"label": name, "value": rest, "color": small[0]["color"]})
+            big.append({"label": name, "value": rest, "color": th["faint"] if n > 1 else small[0]["color"]})
     big = big[:5]
     total = sum(i["value"] for i in big) or 1
     c, stroke = size / 2, 9
@@ -410,6 +418,61 @@ def pie_svg(items: list, th: dict, size: int = 250, lang: str = "en") -> str:
             f'{track}{"".join(arcs)}{"".join(rows)}</svg>')
 
 
+def _hex_ok(c) -> bool:
+    return isinstance(c, str) and len(c) == 7 and c[0] == "#" and all(x in "0123456789abcdefABCDEF" for x in c[1:])
+
+
+def _lum(hexc: str) -> float:
+    def ch(v):
+        v /= 255
+        return v / 12.92 if v <= .03928 else ((v + .055) / 1.055) ** 2.4
+    r, g, b = (ch(v) for v in hex_rgb(hexc))
+    return .2126 * r + .7152 * g + .0722 * b
+
+
+def legible(col: str, th: dict, need: float = 1.8) -> str:
+    """A brand colour that would vanish into the panel (OpenCode's near-white on the light theme)
+    is pulled toward the text colour until the ring and its dot can be seen."""
+    for _ in range(8):
+        a, b = _lum(col), _lum(th["bg"])
+        if (max(a, b) + .05) / (min(a, b) + .05) >= need:
+            break
+        col = mix(th["ink"], col, .22)
+    return col
+
+
+def agent_colours(rows: list, th: dict) -> list:
+    import zlib
+    used, out = set(), []
+    for r in rows:
+        if _hex_ok(r.get("color")):
+            col = r["color"]
+        elif str(r.get("name", "")).strip().lower() == "nova":
+            col = NOVA
+        elif r.get("leafApps") or r.get("icon") == "leaf":
+            col = DOMAIN["foundation"]
+        else:
+            i = zlib.crc32(str(r.get("name", "")).lower().encode()) % len(AGENT_PALETTE)
+            for k in range(len(AGENT_PALETTE)):
+                if AGENT_PALETTE[(i + k) % len(AGENT_PALETTE)] not in used:
+                    i = (i + k) % len(AGENT_PALETTE)
+                    break
+            col = AGENT_PALETTE[i]
+        used.add(col)
+        out.append(legible(col, th))
+    return out
+
+
+def harness_colours(rows: list, th: dict) -> list:
+    import re as _re
+    out = []
+    for i, r in enumerate(rows):
+        key = _re.sub(r"[^a-z0-9]", "", str(r.get("id") or r.get("name") or "").lower())
+        col = r.get("color") if _hex_ok(r.get("color")) else HARNESS_COLOURS.get(key)             or HARNESS_COLOURS.get(_re.sub(r"[^a-z0-9]", "", str(r.get("name", "")).lower()))             or AGENT_PALETTE[(i + 3) % len(AGENT_PALETTE)]
+        out.append(legible(col, th))
+    return out
+
+
 def ramp(base: str, th: dict, n: int) -> list:
     """n solid shades of one colour, strongest first, mixed toward the panel colour."""
     steps = [1, .66, .44, .3, .24, .2, .18][:max(n, 1)]
@@ -433,13 +496,13 @@ def pie_chart_html(ch: dict, th: dict, lang: str) -> str:
         icon_name = "donut"
     elif ch["kind"] in ("agents", "agent-kinds"):
         rows = sorted(ch["rows"], key=lambda r: -r["value"])
-        cols = ramp(th["brand"], th, len(rows))
+        cols = agent_colours(rows, th) if ch["kind"] == "agents" else ramp(th["brand"], th, len(rows))
         items = [{"label": r["name"], "value": r["value"], "color": cols[i],
                   "img": data_uri(r.get("avatar"), 96) if r.get("avatar") else None} for i, r in enumerate(rows)]
         icon_name = "agents"
     else:  # harnesses
         rows = sorted(ch["rows"], key=lambda r: -r["value"])
-        cols = ramp(DOMAIN["teal"], th, len(rows))
+        cols = harness_colours(rows, th)
         items = [{"label": r["name"], "value": r["value"], "color": cols[i]} for i, r in enumerate(rows)]
         icon_name = "harnesses"
     return (f'<div class="pie-card"><div class="p-head"><div class="p-title">{esc(ch["title"])}</div>'
@@ -447,7 +510,8 @@ def pie_chart_html(ch: dict, th: dict, lang: str) -> str:
 
 
 def build_html(story: dict, theme: str, brand: str | None = None) -> str:
-    th = cozy_theme(theme, brand or story.get("brand") or DOMAIN["presence"])
+    main = str((story.get("agent") or {}).get("name") or "").strip().lower()
+    th = cozy_theme(theme, brand or story.get("brand") or (NOVA if main == "nova" else DOMAIN["presence"]))
     if story.get("avatars") is False:  # the Agent judged an avatar not safe to share: none are shown
         story = json.loads(json.dumps(story))
         (story.get("agent") or {})["avatar"] = None
@@ -719,7 +783,7 @@ def main():
     ap.add_argument("story")
     ap.add_argument("out")
     ap.add_argument("--theme", default="dark", choices=sorted(COZY), help="Cozy dark (default) or light")
-    ap.add_argument("--brand", help="brand colour, #RRGGBB; default: story.brand, else Nova's presence rose")
+    ap.add_argument("--brand", help="brand colour, #RRGGBB; default: story.brand, else Nova's magenta on Nova's cards, else presence rose")
     a = ap.parse_args()
     story = json.load(open(a.story, encoding="utf-8"))
     out = pathlib.Path(a.out)
