@@ -19,3 +19,7 @@ Thumbs.db
 
 # Claude Code worktrees
 .claude/worktrees/
+
+# Python (seeded Skill scripts)
+__pycache__/
+*.pyc

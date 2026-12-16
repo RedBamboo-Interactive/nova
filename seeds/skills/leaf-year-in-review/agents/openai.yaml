@@ -1,0 +1,4 @@
+interface:
+  display_name: "Leaf Year In Review"
+  short_description: "Make a shareable year-in-review image of someone's year with Leaf"
+  default_prompt: "Use $leaf-year-in-review to make my Leaf year in review."
