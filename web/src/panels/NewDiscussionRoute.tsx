@@ -1,3 +1,4 @@
+import { useUiTranslation } from "@redbamboo/ui"
 import { useEffect, useMemo, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { useUiEnvironment } from "@redbamboo/ui"
@@ -17,6 +18,7 @@ import type { AgentInfo } from "../lib/types"
  * and replaces this URL with the discussion's own so Back and reload never start another one.
  */
 export function NewDiscussionRoute() {
+  const { t: uiText } = useUiTranslation("nova")
   const location = useLocation()
   const navigate = useNavigate()
   const environment = useUiEnvironment()
@@ -60,7 +62,7 @@ export function NewDiscussionRoute() {
           className="w-full max-w-sm rounded-xl border border-destructive-a30 bg-card px-4 py-3 text-center shadow-lg"
         >
           <i aria-hidden="true" className="ph-bold ph-warning-circle text-xl text-destructive" />
-          <p className="mt-1 text-sm font-semibold text-contrast">Couldn&apos;t start a new discussion</p>
+          <p className="mt-1 text-sm font-semibold text-contrast">{uiText("couldntStartANewDiscussion")}</p>
           <p className="mt-1 break-words text-xs leading-relaxed text-text-muted">{error}</p>
           <div className="mt-3 flex justify-center gap-2">
             <button
@@ -68,21 +70,21 @@ export function NewDiscussionRoute() {
               onClick={() => setAttempt(value => value + 1)}
               className="inline-flex h-8 items-center justify-center rounded-md bg-primary px-3 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-a50"
             >
-              Retry
+              {uiText("retry")}
             </button>
             <button
               type="button"
               onClick={() => navigate("/apps/nova/chat", { replace: true })}
               className="inline-flex h-8 items-center justify-center rounded-md border border-border px-3 text-xs font-semibold text-text-default transition-colors hover:bg-bg-active focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-a50"
             >
-              Back to chat
+              {uiText("backToChat")}
             </button>
           </div>
         </div>
       ) : (
         <div role="status" className="flex items-center gap-2 text-sm text-text-muted">
           <i aria-hidden="true" className="ph-bold ph-spinner animate-spin text-xl opacity-60" />
-          Starting a new discussion…
+          {uiText("startingANewDiscussion")}
         </div>
       )}
     </div>

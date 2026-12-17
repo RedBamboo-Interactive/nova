@@ -1,3 +1,5 @@
+import { useUiTranslation } from "@redbamboo/ui"
+import { translateUi } from "../localization"
 import { useState, useCallback, useContext, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, type ButtonHTMLAttributes, type MouseEvent as ReactMouseEvent, type Ref } from "react"
 import { useParams, useNavigate, useLocation } from "react-router-dom"
 import { JournalView } from "../components/journal/journal-view"
@@ -155,9 +157,10 @@ function DiscussionShortcuts({
   share,
   rotate,
 }: DiscussionShortcutsProps) {
+  const { t: uiText } = useUiTranslation("nova")
   useCommand("nova-discussion-voice", {
-    label: "Open Voice",
-    description: "Open voice call controls for the current discussion",
+    label: uiText("openVoice"),
+    description: uiText("openVoiceCallControlsForTheCurrent"),
     group: "Discussions",
     shortcut: DISCUSSION_SHORTCUTS.voice,
     enabled: voiceAvailable,
@@ -169,7 +172,7 @@ function DiscussionShortcuts({
     idPrefix: "nova-discussion",
     group: "Discussions",
     noun: "Discussion",
-    info: { action: openSessionInfo, description: "Show the session, model and delegations of the open discussion" },
+    info: { action: openSessionInfo, description: uiText("showTheSessionModelAndDelegationsOf") },
     artifacts: { action: toggleArtifacts },
     rename: { action: startRename, enabled: canManage },
     updateTitle: { action: () => void updateTitle(discussionId), enabled: canManage },
@@ -177,8 +180,8 @@ function DiscussionShortcuts({
   })
 
   useCommand("nova-reset-live-timeline", {
-    label: "Reset daily discussion",
-    description: "Archive this daily discussion and start a fresh one",
+    label: uiText("resetDailyDiscussion"),
+    description: uiText("archiveThisDailyDiscussionAndStartA"),
     group: "Discussions",
     shortcut: DISCUSSION_SHORTCUTS.reset,
     keywords: ["rotate", "reset", "live"],
@@ -267,6 +270,7 @@ export function ChatView({
   onNewDiscussion,
   onDock,
 }: ChatViewProps = {}) {
+  const { t: uiText } = useUiTranslation("nova")
   const { discussionId: urlDiscussionId, date: journalDate } = useParams()
   const navigate = useNavigate()
   const disc = useDisc()
@@ -575,7 +579,7 @@ export function ChatView({
     } catch (error) {
       toast({
         variant: "error",
-        title: "Could not open file",
+        title: translateUi("couldNotOpenFile"),
         description: error instanceof Error ? error.message : "Unknown error",
       })
     }
@@ -699,8 +703,8 @@ export function ChatView({
 
     if (degraded) {
       toast({
-        title: "Context attached without screenshot",
-        description: "The source details and metadata are ready to send.",
+        title: translateUi("contextAttachedWithoutScreenshot"),
+        description: translateUi("theSourceDetailsAndMetadataAreReady"),
         variant: "default",
       })
     }
@@ -758,7 +762,7 @@ export function ChatView({
       await attachVisibleContext(discussionId, monitorCaptureToContext(capture), `what-i-see-${capture.name.toLowerCase().replace(/\s+/g, "-")}.png`)
     } catch (error) {
       toast({
-        title: "Monitor capture failed",
+        title: translateUi("monitorCaptureFailed"),
         description: error instanceof Error ? error.message : "The selected monitor could not be captured.",
         variant: "error",
       })
@@ -897,7 +901,7 @@ export function ChatView({
     hasEarlier: hasEarlierMessages && !earlierHistoryLoadFailure,
     isLoadingEarlier,
     loadEarlier: handleLoadEarlier,
-    onMissing: () => toast({ variant: "error", title: "That message is no longer in this conversation" }),
+    onMissing: () => toast({ variant: "error", title: uiText("thatMessageIsNoLongerInThis") }),
   })
   const focusRequest = goToMessage.focusRequest
   const seekingEarlier = goToMessage.seeking
@@ -1038,7 +1042,7 @@ export function ChatView({
     } catch (error) {
       toast({
         variant: "error",
-        title: "Could not update confidentiality",
+        title: translateUi("couldNotUpdateConfidentiality"),
         description: error instanceof Error ? error.message : "Unknown error",
       })
     } finally {
@@ -1054,7 +1058,7 @@ export function ChatView({
     } catch (error) {
       toast({
         variant: "error",
-        title: "Could not update the daily timeline setting",
+        title: translateUi("couldNotUpdateTheDailyTimelineSetting"),
         description: error instanceof Error ? error.message : "Unknown error",
       })
     } finally {
@@ -1070,7 +1074,7 @@ export function ChatView({
     } catch (error) {
       toast({
         variant: "error",
-        title: "Could not update Orchestrated",
+        title: translateUi("couldNotUpdateOrchestrated"),
         description: error instanceof Error ? error.message : "Unknown error",
       })
     } finally {
@@ -1087,7 +1091,7 @@ export function ChatView({
     } catch (error) {
       toast({
         variant: "error",
-        title: "Could not change where new sessions run",
+        title: translateUi("couldNotChangeWhereNewSessionsRun"),
         description: error instanceof Error ? error.message : "Unknown error",
       })
     } finally {
@@ -1339,7 +1343,7 @@ export function ChatView({
     nodeExtra: activeDiscussion && runOnAvailable && !owningApp && infoNode && !infoNode.onlyNode ? (
       <DiscussionRunOnSetting
         key={activeDiscussion.id}
-        title="Run new sessions on"
+        title={uiText("runNewSessionsOn")}
         nodeId={activeDiscussion.nodeId ?? null}
         sessionNodeId={sessionNodeId}
         hasSession={!!activeDiscussion.sessionId}
@@ -1351,7 +1355,7 @@ export function ChatView({
       <>
         {!!activeDiscussion.worktrees?.length && (
           <div>
-            <h3 className="mb-2 text-xs font-medium text-text-muted">Worktrees</h3>
+            <h3 className="mb-2 text-xs font-medium text-text-muted">{uiText("worktrees")}</h3>
             <WorktreeChips worktrees={activeDiscussion.worktrees} />
           </div>
         )}
@@ -1398,7 +1402,7 @@ export function ChatView({
     >
       <TabsList
         variant="line"
-        aria-label="Discussion views"
+        aria-label={uiText("discussionViews")}
         style={{ height: "100%", padding: 0 }}
       >
         <TabsTrigger
@@ -1411,7 +1415,7 @@ export function ChatView({
         {liveHeartbeatPair.heartbeat && (
           <TabsTrigger
             value="heartbeat"
-            aria-label={liveHeartbeatPair.heartbeat.status === "thinking" ? "Heartbeat, tick running" : "Heartbeat"}
+            aria-label={liveHeartbeatPair.heartbeat.status === "thinking" ? uiText("heartbeatTickRunning") : uiText("heartbeat")}
             className={LIVE_TAB_CLASS}
             style={{ height: "100%" }}
           >
@@ -1420,7 +1424,7 @@ export function ChatView({
               className={`ph-bold ph-heartbeat text-[12px] ${liveHeartbeatPair.heartbeat.status === "thinking" ? "animate-pulse" : ""}`}
               style={{ color: "var(--color-accent-gold)" }}
             />
-            Heartbeat
+            {uiText("heartbeat")}
           </TabsTrigger>
         )}
         {!floating && (
@@ -1434,7 +1438,7 @@ export function ChatView({
               className="ph-bold ph-notebook text-[12px]"
               style={{ color: "var(--color-accent-purple)" }}
             />
-            Journal
+            {uiText("journal")}
           </TabsTrigger>
         )}
       </TabsList>
@@ -1458,9 +1462,9 @@ export function ChatView({
     ...(hasIntrinsicBehaviours(activeDiscussion) ? [] : [{
       key: "orchestrated",
       icon: BEHAVIOUR_ICONS.orchestrated,
-      title: "Orchestrated",
+      title: uiText("orchestrated"),
       accent: orchestrationAccent(activeDiscussion),
-      description: "When it goes idle, the Heartbeat picks it up and decides what's next",
+      description: uiText("whenItGoesIdleTheHeartbeatPicks"),
       checked: effective.orchestrated,
       pending: orchestratedPending,
       blocked: activeDiscussion.confidential ? "Not while Confidential: the Heartbeat would read it"
@@ -1473,9 +1477,9 @@ export function ChatView({
     {
       key: "liveTimeline",
       icon: BEHAVIOUR_ICONS.liveTimeline,
-      title: "Daily timeline",
+      title: uiText("dailyTimeline"),
       accent: "var(--color-accent-teal)",
-      description: "Include recent events from the daily discussion in its context",
+      description: uiText("includeRecentEventsFromTheDailyDiscussion"),
       checked: effective.liveTimeline,
       pending: liveTimelinePending,
       settingPath: "discussion.liveTimeline",
@@ -1484,9 +1488,9 @@ export function ChatView({
     {
       key: "confidential",
       icon: BEHAVIOUR_ICONS.confidential,
-      title: "Confidential",
+      title: uiText("confidential"),
       accent: "var(--color-accent-gold)",
-      description: "Kept out of the daily discussion, the Heartbeat, other discussions and bulk exports. Sharing is disabled.",
+      description: uiText("keptOutOfTheDailyDiscussionThe"),
       checked: effective.confidential,
       pending: confidentialityPending,
       settingPath: "discussion.confidential",
@@ -1503,10 +1507,10 @@ export function ChatView({
     <PanelHeader
       leading={
         liveHeartbeatTabs ? <div className="flex flex-1 min-w-0 self-stretch">{liveHeartbeatTabs}</div> : discussionClosed || owningApp ? (
-          <span className="truncate text-sm font-medium text-contrast">{activeDisplayTitle || (activeDiscussion.type === "heartbeat" ? "Heartbeat" : "Untitled discussion")}</span>
+          <span className="truncate text-sm font-medium text-contrast">{activeDisplayTitle || (activeDiscussion.type === "heartbeat" ? uiText("heartbeat") : uiText("untitledDiscussion"))}</span>
         ) : (
           <EditableTitle
-            title={activeDisplayTitle || "New discussion"}
+            title={activeDisplayTitle || uiText("newDiscussion2")}
             onRename={(title) => renameDiscussion(activeDiscussion.id, title)}
             editing={titleEditing}
             onEditingChange={setTitleEditing}
@@ -1520,8 +1524,8 @@ export function ChatView({
       {!!activeDiscussion.worktrees?.length && (
         <ChatHeaderAction
           icon="ph-bold ph-git-branch"
-          label="Open discussion worktrees"
-          title="Worktrees"
+          label={uiText("openDiscussionWorktrees")}
+          title={uiText("worktrees")}
           iconOnly
           aria-haspopup="dialog"
           aria-expanded={sessionInfoTab === "workspace"}
@@ -1564,10 +1568,10 @@ export function ChatView({
         <ChatHeaderAction
           onClick={onDock}
           icon="ph-bold ph-arrow-square-in"
-          label="Dock"
+          label={uiText("dock")}
           data-ui-surface="nova:floating-chat"
           data-ui-action="dock"
-          title="Dock in RedLeaf"
+          title={uiText("dockInRedleaf")}
         />
       )}
       {floating && (
@@ -1589,7 +1593,7 @@ export function ChatView({
           agentName={activeAgent?.name}
           open={attachSkillOpen}
           onOpenChange={setAttachSkillOpen}
-          onError={message => toast({ variant: "error", title: "Skill not attached", description: message })}
+          onError={message => toast({ variant: "error", title: uiText("skillNotAttached"), description: message })}
         />
       )}
       {canAttachSkills && (
@@ -1599,7 +1603,7 @@ export function ChatView({
           agentName={activeAgent?.name}
           open={attachMcpOpen}
           onOpenChange={setAttachMcpOpen}
-          onError={message => toast({ variant: "error", title: "MCP server not attached", description: message })}
+          onError={message => toast({ variant: "error", title: uiText("mcpServerNotAttached"), description: message })}
         />
       )}
       {earlierHistoryLoadFailure && (
@@ -1610,14 +1614,14 @@ export function ChatView({
         >
           <div className="mx-auto flex max-w-3xl items-center justify-center gap-2 text-xs">
             <i aria-hidden="true" className="ph-bold ph-warning-circle shrink-0 text-sm" />
-            <span className="min-w-0">Couldn&apos;t load earlier messages.</span>
+            <span className="min-w-0">{uiText("couldntLoadEarlierMessages")}</span>
             <button
               type="button"
               onClick={handleLoadEarlier}
               disabled={isLoadingEarlier}
               className="shrink-0 rounded-md px-2 py-1 font-semibold text-destructive transition-colors hover:bg-destructive-a10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-destructive-a40 disabled:opacity-50"
             >
-              {isLoadingEarlier ? "Retrying…" : "Retry"}
+              {isLoadingEarlier ? uiText("retrying") : uiText("retry")}
             </button>
           </div>
         </div>
@@ -1630,14 +1634,14 @@ export function ChatView({
         >
           <div className="mx-auto flex max-w-3xl items-center justify-center gap-2 text-xs">
             <i aria-hidden="true" className="ph-bold ph-warning-circle shrink-0 text-sm" />
-            <span className="min-w-0">Couldn&apos;t load this discussion&apos;s history. {historyLoadFailure.message}</span>
+            <span className="min-w-0">{uiText("couldntLoadThisDiscussionsHistory")} {historyLoadFailure.message}</span>
             <button
               type="button"
               onClick={handleRetryHistory}
               disabled={isLoadingMessages}
               className="shrink-0 rounded-md px-2 py-1 font-semibold text-destructive transition-colors hover:bg-destructive-a10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-destructive-a40 disabled:opacity-50"
             >
-              {isLoadingMessages ? "Retrying…" : "Retry"}
+              {isLoadingMessages ? uiText("retrying") : uiText("retry")}
             </button>
           </div>
         </div>
@@ -1649,7 +1653,7 @@ export function ChatView({
   // collapse before the remaining space truncates the Discussions title.
   const sidebarTitle = (
     <span className="text-[14px] font-medium text-contrast flex-1 @min-[0px]/dock-header:min-w-0 @min-[0px]/dock-header:truncate">
-      {archiveMode ? "Archives" : "Discussions"}
+      {archiveMode ? uiText("archives") : uiText("discussions")}
     </span>
   )
   const sidebarHeader = (
@@ -1663,8 +1667,8 @@ export function ChatView({
         <button
           type="button"
           onClick={handleExitArchiveMode}
-          aria-label="Back to discussions"
-          title="Back to discussions"
+          aria-label={uiText("backToDiscussions")}
+          title={uiText("backToDiscussions")}
           className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-text-muted transition-colors hover:bg-overlay-10 hover:text-contrast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-a50"
         >
           <i aria-hidden="true" className="ph-bold ph-arrow-left text-base" />
@@ -1681,8 +1685,8 @@ export function ChatView({
           collapsible
         />
       )}
-      <button type="button" onClick={openSearch} aria-label="Search discussions"
-        aria-keyshortcuts="Control+Shift+F" title="Search discussions (Ctrl+Shift+F)"
+      <button type="button" onClick={openSearch} aria-label={uiText("searchDiscussions")}
+        aria-keyshortcuts="Control+Shift+F" title={uiText("searchDiscussionsCtrlShiftF")}
         className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-text-muted transition-colors hover:bg-overlay-10 hover:text-contrast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-a50 @max-[229px]/dock-header:w-6">
         <i aria-hidden="true" className="ph-bold ph-magnifying-glass text-base" />
       </button>
@@ -1691,11 +1695,11 @@ export function ChatView({
           type="button"
           onClick={openNewDiscussion}
           className="flex items-center gap-1 text-text-muted text-[12px] hover:text-contrast transition-colors px-2 py-1 rounded hover:bg-overlay-10 @min-[0px]/dock-header:shrink-0 @min-[0px]/dock-header:whitespace-nowrap @max-[229px]/dock-header:px-1.5"
-          title={`New discussion (${floating ? "Alt+N" : "Ctrl+N"})`}
-          aria-label="New discussion"
+          title={uiText("newDiscussion3", { v0: floating ? "Alt+N" : "Ctrl+N" })}
+          aria-label={uiText("newDiscussion2")}
         >
           <i className="ph-bold ph-plus text-xs" />
-          <span className="@max-[259px]/dock-header:hidden">New</span>
+          <span className="@max-[259px]/dock-header:hidden">{uiText("new")}</span>
         </button>
       )}
       <DiscussionListMenu archiveMode={archiveMode} onToggleArchive={handleToggleArchiveMode} />
@@ -1917,8 +1921,8 @@ export function ChatView({
           onClick={() => { void captureWhatISee() }}
           disabled={disabled || capturingContext}
           className="w-7 h-7 flex items-center justify-center rounded text-muted-a50 hover:text-text-muted hover:bg-overlay-6 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
-          title="Attach what I see"
-          aria-label="Attach what I see"
+          title={translateUi("attachWhatISee")}
+          aria-label={translateUi("attachWhatISee")}
           data-slot="what-i-see-trigger"
           data-mobile-direct-capture="true"
         >
@@ -1932,8 +1936,8 @@ export function ChatView({
         <PopoverTrigger
           disabled={disabled || capturingContext}
           className="w-7 h-7 flex items-center justify-center rounded text-muted-a50 hover:text-text-muted hover:bg-overlay-6 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
-          title="Attach what I see"
-          aria-label="Attach what I see"
+          title={translateUi("attachWhatISee")}
+          aria-label={translateUi("attachWhatISee")}
           data-slot="what-i-see-trigger"
           data-ui-surface={floating ? "nova:floating-chat" : undefined}
           data-ui-action="capture-context"
@@ -1947,8 +1951,8 @@ export function ChatView({
           data-slot="what-i-see-source-picker"
         >
           <PopoverHeader>
-            <PopoverTitle>Share what I see</PopoverTitle>
-            <p className="text-[11px] leading-snug text-text-muted">Choose exactly what Nova can see in this message.</p>
+            <PopoverTitle>{translateUi("shareWhatISee")}</PopoverTitle>
+            <p className="text-[11px] leading-snug text-text-muted">{translateUi("chooseExactlyWhatNovaCanSeeIn")}</p>
           </PopoverHeader>
 
           <div className="grid max-h-[22rem] grid-cols-2 gap-2 overflow-y-auto pr-0.5">
@@ -1964,7 +1968,7 @@ export function ChatView({
                 {redLeafPreview?.screenshot ? (
                   <img
                     src={`data:${redLeafPreview.screenshot.mediaType};base64,${redLeafPreview.screenshot.base64}`}
-                    alt="Current RedLeaf view"
+                    alt={translateUi("currentRedleafView")}
                     className="h-full w-full object-cover object-top"
                   />
                 ) : (
@@ -1973,7 +1977,7 @@ export function ChatView({
               </div>
               <div className="px-2 py-1.5">
                 <div className="truncate text-xs font-medium text-text-secondary">RedLeaf</div>
-                <div className="truncate text-[10px] text-text-muted">Current page only</div>
+                <div className="truncate text-[10px] text-text-muted">{translateUi("currentPageOnly")}</div>
               </div>
             </button>
 
@@ -1991,10 +1995,10 @@ export function ChatView({
                 <div className="relative aspect-video overflow-hidden bg-overlay-8">
                   <img
                     src={`data:${source.previewMediaType};base64,${source.previewBase64}`}
-                    alt={`Preview of ${source.name}`}
+                    alt={translateUi("previewOf", { v0: source.name })}
                     className="h-full w-full object-cover"
                   />
-                  {source.primary && <span className="absolute right-1 top-1 rounded bg-background/80 px-1 py-0.5 text-[8px] font-medium text-text-secondary">Primary</span>}
+                  {source.primary && <span className="absolute right-1 top-1 rounded bg-background/80 px-1 py-0.5 text-[8px] font-medium text-text-secondary">{translateUi("primary")}</span>}
                 </div>
                 <div className="px-2 py-1.5">
                   <div className="truncate text-xs font-medium text-text-secondary">{source.name}</div>
@@ -2008,14 +2012,14 @@ export function ChatView({
 
             {monitorSourcesLoading && monitorSources.length === 0 && (
               <div className="flex aspect-video items-center justify-center rounded-lg border border-overlay-10 bg-overlay-4 text-[10px] text-text-muted" data-slot="what-i-see-sources-loading">
-                <i className="ph-bold ph-spinner mr-1.5 animate-spin" aria-hidden="true" /> Loading monitors
+                <i className="ph-bold ph-spinner mr-1.5 animate-spin" aria-hidden="true" /> {translateUi("loadingMonitors")}
               </div>
             )}
           </div>
 
           {monitorSourcesError && (
             <p className="text-[10px] leading-snug text-text-muted" data-slot="what-i-see-monitors-unavailable">
-              Physical monitors are available only in the local RedLeaf app.
+              {translateUi("physicalMonitorsAreAvailableOnlyInThe")}
             </p>
           )}
         </PopoverContent>
@@ -2058,7 +2062,7 @@ export function ChatView({
     try {
       await stopDiscussionJob(activeDiscussionId, job.id, path => api.post(path))
     } catch (error) {
-      toast({ title: "Could not stop the job", description: error instanceof Error ? error.message : String(error), variant: "error" })
+      toast({ title: translateUi("couldNotStopTheJob"), description: error instanceof Error ? error.message : String(error), variant: "error" })
     }
   }, [activeDiscussionId, toast])
   const { autoFocusMode } = useComposerFocusSettings()
@@ -2095,7 +2099,7 @@ export function ChatView({
       {historyPending && (
         <div role="status" className="pointer-events-none absolute inset-0 flex items-center justify-center z-10">
           <i aria-hidden="true" className="ph-bold ph-spinner animate-spin text-2xl opacity-40" />
-          <span className="sr-only">Loading discussion.</span>
+          <span className="sr-only">{uiText("loadingDiscussion")}</span>
         </div>
       )}
       {historyLoadFailure && activeMessages.length === 0 && !historyPending && (
@@ -2106,14 +2110,14 @@ export function ChatView({
             className="pointer-events-auto w-full max-w-sm rounded-xl border border-destructive-a30 bg-card px-4 py-3 text-center shadow-lg"
           >
             <i aria-hidden="true" className="ph-bold ph-warning-circle text-xl text-destructive" />
-            <p className="mt-1 text-sm font-semibold text-contrast">Couldn&apos;t load this discussion</p>
+            <p className="mt-1 text-sm font-semibold text-contrast">{uiText("couldntLoadThisDiscussion")}</p>
             <p className="mt-1 break-words text-xs leading-relaxed text-text-muted">{historyLoadFailure.message}</p>
             <button
               type="button"
               onClick={handleRetryHistory}
               className="mt-3 inline-flex h-8 items-center justify-center rounded-md bg-primary px-3 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-a50"
             >
-              Retry
+              {uiText("retry")}
             </button>
           </div>
         </div>
@@ -2219,16 +2223,16 @@ export function ChatView({
                 className="shrink-0 border-t border-overlay-8 bg-card px-4 py-3"
               >
                 <div className="mx-auto flex max-w-3xl items-center justify-between gap-3">
-                  <span className="text-sm text-text-muted">This discussion is archived</span>
+                  <span className="text-sm text-text-muted">{uiText("thisDiscussionIsArchived")}</span>
                   <button
                     type="button"
                     onClick={() => { void handleReopen() }}
                     disabled={reopenPending || activeDiscussion.status === "archiving" || !activeDiscussion.sessionId}
-                    title={!activeDiscussion.sessionId ? "This archive has no provider session to reopen" : undefined}
+                    title={!activeDiscussion.sessionId ? uiText("thisArchiveHasNoProviderSessionTo") : undefined}
                     className="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     <i aria-hidden="true" className={`ph-bold ${reopenPending ? "ph-spinner animate-spin" : "ph-arrow-counter-clockwise"}`} />
-                    {activeDiscussion.status === "archiving" ? "Finalizing…" : reopenPending ? "Reopening…" : "Reopen"}
+                    {activeDiscussion.status === "archiving" ? uiText("finalizing") : reopenPending ? uiText("reopening") : uiText("reopen")}
                   </button>
                 </div>
               </div>
@@ -2246,18 +2250,18 @@ export function ChatView({
       {isSpawning || discussionSelectionPending || isResolvingDiscussion || discussionListLoadState === "loading" ? (
         <div role="status" className="text-center">
           <i aria-hidden="true" className="ph-bold ph-spinner animate-spin text-2xl mx-auto mb-3 opacity-40" />
-          <p className="text-sm">{isSpawning ? "Starting discussion…" : discussionSelectionPending || isResolvingDiscussion ? "Loading discussion…" : "Loading discussions…"}</p>
+          <p className="text-sm">{isSpawning ? uiText("startingDiscussion") : discussionSelectionPending || isResolvingDiscussion ? uiText("loadingDiscussion2") : uiText("loadingDiscussions")}</p>
         </div>
       ) : (
         <div className="text-center">
           <i className="ph-bold ph-star text-3xl mx-auto mb-3 opacity-30" />
-          <p className="text-sm mb-4">Start a conversation</p>
+          <p className="text-sm mb-4">{uiText("startAConversation")}</p>
           <button
             onClick={openNewDiscussion}
             className="text-xs px-3 py-1.5 rounded bg-overlay-10 hover:bg-overlay-15 text-contrast transition-colors"
           >
             <i className="ph-bold ph-plus mr-1.5" />
-            New Discussion
+            {uiText("newDiscussion")}
           </button>
         </div>
       )}
@@ -2420,7 +2424,7 @@ export function ChatView({
               <PanelHeader
                 leading={liveHeartbeatTabs
                   ? <div className="flex flex-1 min-w-0 self-stretch">{liveHeartbeatTabs}</div>
-                  : <span className="truncate text-sm font-medium text-contrast">Journal</span>}
+                  : <span className="truncate text-sm font-medium text-contrast">{uiText("journal")}</span>}
               />
               <JournalView agent={journalAgent} date={journalDate ?? null} resolveImageSrc={resolveImageSrc} />
             </div>
@@ -2444,7 +2448,7 @@ export function ChatView({
         className="pointer-events-none absolute left-1/2 top-16 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full border border-overlay-10 bg-popover px-3 py-1.5 text-xs text-text-muted shadow-md"
       >
         <i aria-hidden="true" className="ph-bold ph-spinner animate-spin" />
-        Loading earlier messages
+        {uiText("loadingEarlierMessages")}
       </div>
     )}
     <ShareDialog

@@ -1,3 +1,4 @@
+import { useUiTranslation } from "@redbamboo/ui"
 import { useEffect, useId, useState } from "react"
 import { KeyCaptureInput, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, SettingRow, SectionHeader, Switch, useToast, useUiEnvironment } from "@redbamboo/ui"
 import { composerFocusSettingsStore, normalizePushToTalkKey, pushToTalkSettingsStore, useComposerFocusSettings, usePushToTalkSettings, type ComposerAutoFocusMode } from "@redbamboo/chat"
@@ -17,6 +18,7 @@ const summarySettingsPath = "/api/apps/nova/discussion-summaries/settings"
 const WORK_STEP_OPTIONS = [["detailed", "Detailed"], ["quiet", "Quiet"], ["minimal", "Minimal"], ["pulse", "Pulse"]] as const
 
 export function NovaSettingsPanel() {
+  const { t: uiText } = useUiTranslation("nova")
   const localSettings = useLocalSettings()
   const groupingMode = discussionGroupingMode(localSettings)
   const groupingEnabled = groupingMode !== "none"
@@ -43,7 +45,7 @@ export function NovaSettingsPanel() {
       setSummaryDefault(saved.enabled)
       environment.window.dispatchEvent(new Event(SUMMARY_SETTINGS_CHANGED))
     } catch {
-      toast({ variant: "error", title: "Could not save the Auto-summary default" })
+      toast({ variant: "error", title: uiText("couldNotSaveTheAutoSummaryDefault") })
     } finally {
       setSummarySaving(false)
     }
@@ -51,62 +53,62 @@ export function NovaSettingsPanel() {
 
   return (
     <div>
-      <SectionHeader>Appearance</SectionHeader>
-      <SettingRow label="Show avatar">
+      <SectionHeader>{uiText("appearance")}</SectionHeader>
+      <SettingRow label={uiText("showAvatar")}>
         <Switch
           checked={localSettings.showAvatar}
           onCheckedChange={(v) => setLocalSettings({ showAvatar: v })}
         />
       </SettingRow>
-      <SettingRow label="Discussion icon">
-        <DiscussionSettingSelect label="Discussion icon" options={discussionIconOptions} value={discussionIconMode(localSettings)}
+      <SettingRow label={uiText("discussionIcon")}>
+        <DiscussionSettingSelect label={uiText("discussionIcon")} options={discussionIconOptions} value={discussionIconMode(localSettings)}
           onChange={setDiscussionIconMode} />
       </SettingRow>
       <div role="group" aria-labelledby={groupingHeadingId} className="mb-2 mt-2 rounded-lg bg-overlay-4 px-3 py-2.5">
-        <h3 id={groupingHeadingId} className="text-sm font-medium text-contrast">Grouping</h3>
-        <SettingRow label="Group by" hint="Project uses titles and conversation excerpts. Node follows the discussion’s Run on setting.">
-          <DiscussionSettingSelect label="Group by" options={discussionGroupingOptions} value={groupingMode}
+        <h3 id={groupingHeadingId} className="text-sm font-medium text-contrast">{uiText("grouping")}</h3>
+        <SettingRow label={uiText("groupBy")} hint={uiText("projectUsesTitlesAndConversationExcerptsNode")}>
+          <DiscussionSettingSelect label={uiText("groupBy")} options={discussionGroupingOptions} value={groupingMode}
             onChange={discussionGrouping => setLocalSettings({ discussionGrouping })} />
         </SettingRow>
-        <SettingRow label="Refine titles" hint="Show concise labels when grouped by project.">
+        <SettingRow label={uiText("refineTitles")} hint={uiText("showConciseLabelsWhenGroupedByProject")}>
           <Switch
-            aria-label="Refine titles"
+            aria-label={uiText("refineTitles")}
             checked={localSettings.refineDiscussionTitles}
             disabled={!projectGrouping}
             onCheckedChange={refineDiscussionTitles => setLocalSettings({ refineDiscussionTitles })}
           />
         </SettingRow>
         {groupingEnabled && (
-          <SettingRow label="Sort groups" hint="Choose how group headings are ordered. In Manual, drag a heading or use its move buttons.">
-            <DiscussionSettingSelect label="Sort groups" options={discussionGroupSortOptions} value={localSettings.discussionGroupSort}
+          <SettingRow label={uiText("sortGroups")} hint={uiText("chooseHowGroupHeadingsAreOrderedIn")}>
+            <DiscussionSettingSelect label={uiText("sortGroups")} options={discussionGroupSortOptions} value={localSettings.discussionGroupSort}
               onChange={discussionGroupSort => setLocalSettings({ discussionGroupSort })} />
           </SettingRow>
         )}
       </div>
-      <SettingRow label="Sort discussions" hint="Choose the order of discussions in the list or within each group.">
-        <DiscussionSettingSelect label="Sort discussions" options={groupedDiscussionSortOptions} value={localSettings.groupedDiscussionSort}
+      <SettingRow label={uiText("sortDiscussions")} hint={uiText("chooseTheOrderOfDiscussionsInThe")}>
+        <DiscussionSettingSelect label={uiText("sortDiscussions")} options={groupedDiscussionSortOptions} value={localSettings.groupedDiscussionSort}
           onChange={groupedDiscussionSort => setLocalSettings({ groupedDiscussionSort })} />
       </SettingRow>
-      <SectionHeader>Chat</SectionHeader>
-      <SettingRow label="Composer autofocus" hint="Choose when opening or switching a discussion moves focus to the message field.">
+      <SectionHeader>{uiText("chat")}</SectionHeader>
+      <SettingRow label={uiText("composerAutofocus")} hint={uiText("chooseWhenOpeningOrSwitchingADiscussion")}>
         <Select
           value={composerFocus.autoFocusMode}
           onValueChange={(value: unknown) => composerFocusSettingsStore.set({ autoFocusMode: value as ComposerAutoFocusMode })}
         >
           <SelectTrigger className="w-40">
             <SelectValue>
-              {composerFocus.autoFocusMode === "desktop-only" ? "Desktop only" : composerFocus.autoFocusMode === "always" ? "Always" : "Never"}
+              {composerFocus.autoFocusMode === "desktop-only" ? uiText("desktopOnly") : composerFocus.autoFocusMode === "always" ? uiText("always") : uiText("never")}
             </SelectValue>
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="desktop-only">Desktop only</SelectItem>
-            <SelectItem value="always">Always</SelectItem>
-            <SelectItem value="never">Never</SelectItem>
+            <SelectItem value="desktop-only">{uiText("desktopOnly")}</SelectItem>
+            <SelectItem value="always">{uiText("always")}</SelectItem>
+            <SelectItem value="never">{uiText("never")}</SelectItem>
           </SelectContent>
         </Select>
       </SettingRow>
-      <SettingRow label="Work steps" hint="How much of Nova's work shows under each reply.">
-        <div role="radiogroup" aria-label="Work steps" data-setting-path="friezeDensity"
+      <SettingRow label={uiText("workSteps")} hint={uiText("howMuchOfNovasWorkShowsUnder")}>
+        <div role="radiogroup" aria-label={uiText("workSteps")} data-setting-path="friezeDensity"
           className="flex shrink-0 gap-0.5 rounded-lg bg-overlay-6 p-0.5">
           {WORK_STEP_OPTIONS.map(([value, label]) => (
             <label key={value} className="cursor-pointer">
@@ -121,13 +123,13 @@ export function NovaSettingsPanel() {
         </div>
       </SettingRow>
       <FriezeMarkerSettings />
-      <SettingRow label="Auto-summary by default" hint="Applies to every discussion. Fast summarizes after three minutes idle if Heartbeat hasn’t resumed the work.">
+      <SettingRow label={uiText("autoSummaryByDefault")} hint={uiText("appliesToEveryDiscussionFastSummarizesAfter")}>
         <Switch checked={summaryDefault === true} disabled={summaryDefault === null || summarySaving}
-          onCheckedChange={changeSummaryDefault} aria-label="Auto-summary by default" />
+          onCheckedChange={changeSummaryDefault} aria-label={uiText("autoSummaryByDefault")} />
       </SettingRow>
-      <SectionHeader>Voice</SectionHeader>
+      <SectionHeader>{uiText("voice")}</SectionHeader>
       <VoiceDeviceSettings />
-      <SettingRow label="Push-to-talk key" hint="Hold this key to record a voice reply. Float Nova leases the same key globally while open.">
+      <SettingRow label={uiText("pushToTalkKey")} hint={uiText("holdThisKeyToRecordAVoice")}>
         <KeyCaptureInput
           value={pushToTalk.key}
           onChange={(key) => pushToTalkSettingsStore.set({ key })}

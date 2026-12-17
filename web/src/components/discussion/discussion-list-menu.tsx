@@ -1,3 +1,4 @@
+import { useUiTranslation } from "@redbamboo/ui"
 import { useId, useState } from "react"
 import {
   Button, Popover, PopoverContent, PopoverHeader, PopoverTitle, PopoverTrigger, Select,
@@ -37,6 +38,7 @@ export function DiscussionListMenu({ archiveMode, onToggleArchive }: {
   archiveMode: boolean
   onToggleArchive: () => void
 }) {
+  const { t: uiText } = useUiTranslation("nova")
   const [open, setOpen] = useState(false)
   const titleId = useId()
   const settings = useLocalSettings()
@@ -47,8 +49,8 @@ export function DiscussionListMenu({ archiveMode, onToggleArchive }: {
       <PopoverTrigger
         render={<Button variant="ghost" size="icon-sm" />}
         className="text-text-muted @max-[229px]/dock-header:w-6"
-        aria-label="More discussion options"
-        title="More"
+        aria-label={uiText("moreDiscussionOptions")}
+        title={uiText("more")}
       >
         <i aria-hidden="true" className="ph-bold ph-dots-three-vertical text-base" />
       </PopoverTrigger>
@@ -58,23 +60,23 @@ export function DiscussionListMenu({ archiveMode, onToggleArchive }: {
         className="max-h-(--available-height) w-[min(18.5rem,calc(100vw-1.5rem))] overflow-y-auto [&_[data-slot=setting-row]]:py-1"
       >
         <PopoverHeader className="px-1">
-          <PopoverTitle id={titleId} className="text-base font-semibold">{archiveMode ? "Archives" : "Discussion list"}</PopoverTitle>
+          <PopoverTitle id={titleId} className="text-base font-semibold">{archiveMode ? uiText("archives") : uiText("discussionList")}</PopoverTitle>
         </PopoverHeader>
         {!archiveMode && (
           <>
             <div className="px-1">
-              <SettingRow label="Discussion icon">
+              <SettingRow label={uiText("discussionIcon")}>
                 <DiscussionSettingSelect
-                  label="Discussion icon"
+                  label={uiText("discussionIcon")}
                   options={discussionIconOptions}
                   value={discussionIconMode(settings)}
                   onChange={setDiscussionIconMode}
                 />
               </SettingRow>
               <label className="flex min-h-8 items-center justify-between gap-4 text-sm text-text-muted has-disabled:opacity-50"
-                title={grouping === "project" ? undefined : "Available when grouping by project"}
+                title={grouping === "project" ? undefined : uiText("availableWhenGroupingByProject")}
               >
-                Refine titles
+                {uiText("refineTitles")}
                 <input
                   type="checkbox"
                   className="me-2 size-4 shrink-0 accent-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
@@ -85,23 +87,23 @@ export function DiscussionListMenu({ archiveMode, onToggleArchive }: {
               </label>
             </div>
             <Separator className="h-px w-full bg-overlay-10" />
-            <div role="group" aria-label="Grouping" className="px-1">
-              <div aria-hidden="true" className="mb-1 text-xs font-medium text-text-muted">Grouping</div>
-              <SettingRow label="Group by">
-                <DiscussionSettingSelect label="Group by" options={discussionGroupingOptions} value={grouping}
+            <div role="group" aria-label={uiText("grouping")} className="px-1">
+              <div aria-hidden="true" className="mb-1 text-xs font-medium text-text-muted">{uiText("grouping")}</div>
+              <SettingRow label={uiText("groupBy")}>
+                <DiscussionSettingSelect label={uiText("groupBy")} options={discussionGroupingOptions} value={grouping}
                   onChange={discussionGrouping => setSettings({ discussionGrouping })} />
               </SettingRow>
               {grouping !== "none" && (
-                <SettingRow label="Sort groups">
-                  <DiscussionSettingSelect label="Sort groups" options={discussionGroupSortOptions} value={settings.discussionGroupSort}
+                <SettingRow label={uiText("sortGroups")}>
+                  <DiscussionSettingSelect label={uiText("sortGroups")} options={discussionGroupSortOptions} value={settings.discussionGroupSort}
                     onChange={discussionGroupSort => setSettings({ discussionGroupSort })} />
                 </SettingRow>
               )}
             </div>
             <Separator className="h-px w-full bg-overlay-10" />
             <div className="px-1">
-              <SettingRow label="Sort discussions">
-                <DiscussionSettingSelect label="Sort discussions" options={groupedDiscussionSortOptions} value={settings.groupedDiscussionSort}
+              <SettingRow label={uiText("sortDiscussions")}>
+                <DiscussionSettingSelect label={uiText("sortDiscussions")} options={groupedDiscussionSortOptions} value={settings.groupedDiscussionSort}
                   onChange={groupedDiscussionSort => setSettings({ groupedDiscussionSort })} />
               </SettingRow>
             </div>
@@ -113,7 +115,7 @@ export function DiscussionListMenu({ archiveMode, onToggleArchive }: {
           onToggleArchive()
         }}>
           <i aria-hidden="true" className={archiveMode ? "ph-bold ph-arrow-left" : "ph-bold ph-archive"} />
-          {archiveMode ? "Back to discussions" : "Browse archives"}
+          {archiveMode ? uiText("backToDiscussions") : uiText("browseArchives")}
         </Button>
       </PopoverContent>
     </Popover>

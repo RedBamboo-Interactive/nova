@@ -1,3 +1,4 @@
+import { useUiTranslation } from "@redbamboo/ui"
 import { useState, useEffect, useRef } from "react"
 import { api } from "../lib/api"
 import type { AgentInfo } from "../lib/types"
@@ -47,6 +48,7 @@ interface Props {
 }
 
 export function NewDiscussionPicker({ open, onClose, onSelect }: Props) {
+  const { t: uiText } = useUiTranslation("nova")
   const environment = useUiEnvironment()
   const [agents, setAgents] = useState<AgentInfo[]>([])
   const [loading, setLoading] = useState(false)
@@ -196,10 +198,10 @@ export function NewDiscussionPicker({ open, onClose, onSelect }: Props) {
               <i className="ph-bold ph-chat-circle-dots text-lg text-primary" />
             </div>
             <div>
-              <DialogTitle>New Discussion</DialogTitle>
+              <DialogTitle>{uiText("newDiscussion")}</DialogTitle>
               <DialogDescription>
                 {loading
-                  ? "Loading agents…"
+                  ? uiText("loadingAgents")
                   : `${agents.length} ${agents.length === 1 ? "agent" : "agents"} available`}
               </DialogDescription>
             </div>
@@ -225,7 +227,7 @@ export function NewDiscussionPicker({ open, onClose, onSelect }: Props) {
                   setHighlightedAgentId(firstMatch?.id ?? null)
                 }}
                 onKeyDown={onInputKeyDown}
-                placeholder="Filter agents..."
+                placeholder={uiText("filterAgents")}
                 autoFocus={autoFocusFilter}
                 className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
               />
@@ -239,9 +241,9 @@ export function NewDiscussionPicker({ open, onClose, onSelect }: Props) {
           data-slot="new-discussion-agent-list"
           className="-mx-5 min-h-0 max-h-80 overflow-y-auto border-t border-foreground-a10 p-2"
         >
-          {loading && <p className="p-4 text-sm text-text-muted">Loading...</p>}
+          {loading && <p className="p-4 text-sm text-text-muted">{uiText("loading2")}</p>}
           {!loading && filtered.length === 0 && (
-            <p className="p-4 text-sm text-text-muted">No agents found</p>
+            <p className="p-4 text-sm text-text-muted">{uiText("noAgentsFound")}</p>
           )}
           {filtered.map((agent, i) => (
             <button
@@ -276,7 +278,7 @@ export function NewDiscussionPicker({ open, onClose, onSelect }: Props) {
                   )}
                   {!agent.workspaceId && (
                     <p className="text-[11px] text-text-muted/70 truncate">
-                      Disposable storage · no cross-discussion memory
+                      {uiText("disposableStorageNoCrossDiscussionMemory")}
                     </p>
                   )}
                 </div>
@@ -295,7 +297,7 @@ export function NewDiscussionPicker({ open, onClose, onSelect }: Props) {
                     className="text-[10px]"
                     style={{ color: selectedProv?.color }}
                   />
-                  <span>{selectedProv?.name ?? "Provider"}</span>
+                  <span>{selectedProv?.name ?? uiText("provider")}</span>
                   <Icon name="ph-bold ph-caret-down" className="text-[8px] opacity-50" />
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="start" sideOffset={4}>
@@ -348,14 +350,14 @@ export function NewDiscussionPicker({ open, onClose, onSelect }: Props) {
               onClick={onClose}
               className="px-3 py-1.5 text-sm text-text-muted hover:text-contrast transition-colors"
             >
-              Cancel
+              {uiText("cancel")}
             </button>
             <button
               disabled={starting || filtered.length === 0 || !selectedTier}
               onClick={() => { if (highlightedAgent) selectAgent(highlightedAgent.id) }}
               className="px-4 py-1.5 text-sm font-medium bg-primary text-primary-foreground rounded-md hover:bg-primary/90 transition-colors disabled:opacity-50"
             >
-              Go
+              {uiText("go")}
             </button>
           </div>
         </div>

@@ -1,3 +1,4 @@
+import { useUiTranslation } from "@redbamboo/ui"
 import { useState, useEffect, useCallback } from "react"
 import { useNavigate } from "react-router-dom"
 import { useCommand } from "@redbamboo/utility"
@@ -14,6 +15,7 @@ import { novaExecution } from "../../lib/api"
  * throughout Nova's chat routes.
  */
 function DiscussionCommands({ navigate, onNewDiscussion }: { navigate: (path: string) => void; onNewDiscussion: () => void }) {
+  const { t: uiText } = useUiTranslation("nova")
   const {
     discussions,
     activeDiscussion,
@@ -26,8 +28,8 @@ function DiscussionCommands({ navigate, onNewDiscussion }: { navigate: (path: st
   const { grouping, groupSort, collapsedGroups } = useSidebarGrouping()
 
   useCommand("nova-new-discussion", {
-    label: "New Discussion",
-    description: "Start a new discussion and open it in the chat panel",
+    label: uiText("newDiscussion"),
+    description: uiText("startANewDiscussionAndOpenIt"),
     group: "Discussions",
     shortcut: "Ctrl+N",
     keywords: ["start", "create", "new", "chat"],
@@ -35,8 +37,8 @@ function DiscussionCommands({ navigate, onNewDiscussion }: { navigate: (path: st
   })
 
   useCommand("nova-switch-discussion", {
-    label: "Next Discussion",
-    description: "Cycle to the next discussion in the sidebar",
+    label: uiText("nextDiscussion"),
+    description: uiText("cycleToTheNextDiscussionInThe"),
     group: "Discussions",
     shortcut: "Alt+ArrowDown",
     keywords: ["switch", "cycle", "next", "tab"],
@@ -47,8 +49,8 @@ function DiscussionCommands({ navigate, onNewDiscussion }: { navigate: (path: st
   })
 
   useCommand("nova-switch-discussion-prev", {
-    label: "Previous Discussion",
-    description: "Cycle to the previous discussion in the sidebar",
+    label: uiText("previousDiscussion"),
+    description: uiText("cycleToThePreviousDiscussionInThe"),
     group: "Discussions",
     shortcut: "Alt+ArrowUp",
     keywords: ["switch", "cycle", "previous", "prev", "tab"],
@@ -59,8 +61,8 @@ function DiscussionCommands({ navigate, onNewDiscussion }: { navigate: (path: st
   })
 
   useCommand("nova-close-discussion", {
-    label: "Close Discussion",
-    description: "Close the active discussion and stop its session",
+    label: uiText("closeDiscussion"),
+    description: uiText("closeTheActiveDiscussionAndStopIts"),
     group: "Discussions",
     shortcut: "Alt+W",
     keywords: ["close", "archive", "remove"],
@@ -76,8 +78,8 @@ function DiscussionCommands({ navigate, onNewDiscussion }: { navigate: (path: st
   })
 
   useCommand("nova-interrupt-discussion", {
-    label: "Interrupt Response",
-    description: "Stop the current response in the active discussion (Escape in the chat composer does the same)",
+    label: uiText("interruptResponse"),
+    description: uiText("stopTheCurrentResponseInTheActive"),
     group: "Discussions",
     keywords: ["stop", "cancel", "interrupt", "abort", "escape"],
     enabled: isStreaming,
@@ -87,8 +89,8 @@ function DiscussionCommands({ navigate, onNewDiscussion }: { navigate: (path: st
   })
 
   useCommand("nova-export-conversations", {
-    label: "Export Conversations",
-    description: "Download the last 7 days of conversations as a markdown file",
+    label: uiText("exportConversations"),
+    description: uiText("downloadTheLast7DaysOfConversations"),
     group: "Discussions",
     keywords: ["export", "download", "markdown", "backup", "save"],
     action: async () => {
@@ -108,9 +110,10 @@ function DiscussionCommands({ navigate, onNewDiscussion }: { navigate: (path: st
 }
 
 function SearchCommand({ onOpen }: { onOpen: () => void }) {
+  const { t: uiText } = useUiTranslation("nova")
   useCommand("nova-search-conversations", {
-    label: "Search Discussions",
-    description: "Search discussion titles and messages, with agent and archive filters",
+    label: uiText("searchDiscussions2"),
+    description: uiText("searchDiscussionTitlesAndMessagesWithAgent"),
     group: "Discussions",
     shortcut: "Ctrl+Shift+F",
     keywords: ["search", "find", "conversations", "history"],

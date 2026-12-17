@@ -1,3 +1,5 @@
+import { useUiTranslation } from "@redbamboo/ui"
+import { translateUi } from "../../localization"
 import { createContext, Fragment, useEffect, useId, useRef, useState } from "react"
 import {
   Button, Dialog, DialogContent, DialogHeader, DialogSearchField, DialogTitle, Select,
@@ -37,16 +39,16 @@ interface FilterOption {
 }
 
 const SEARCH_SCOPE = [
-  { value: "all", label: "Titles and messages", icon: "ph-magnifying-glass" },
-  { value: "titles", label: "Titles only", icon: "ph-text-aa" },
-  { value: "messages", label: "Messages only", icon: "ph-chat-circle-text" },
+  { value: "all", get label() { return translateUi("titlesAndMessages") }, icon: "ph-magnifying-glass" },
+  { value: "titles", get label() { return translateUi("titlesOnly") }, icon: "ph-text-aa" },
+  { value: "messages", get label() { return translateUi("messagesOnly") }, icon: "ph-chat-circle-text" },
 ]
 const STATUS = [
-  { value: "", label: "Any status", icon: "ph-list-bullets" },
-  { value: "open", label: "Open", icon: "ph-folder-open" },
-  { value: "archived", label: "Archived", icon: "ph-archive" },
+  { value: "", get label() { return translateUi("anyStatus") }, icon: "ph-list-bullets" },
+  { value: "open", get label() { return translateUi("open") }, icon: "ph-folder-open" },
+  { value: "archived", get label() { return translateUi("archived") }, icon: "ph-archive" },
 ]
-const ALL_AGENTS = { value: "", label: "All agents", icon: "ph-users" }
+const ALL_AGENTS = { value: "", get label() { return translateUi("allAgents") }, icon: "ph-users" }
 
 export const DiscussionSearchOpenContext = createContext<(() => void) | null>(null)
 
@@ -139,6 +141,7 @@ export function SearchOverlay({ agents, onClose, onNavigate }: Props) {
 }
 
 function SearchContent({ agents, onNavigate }: Pick<Props, "agents" | "onNavigate">) {
+  const { t: uiText } = useUiTranslation("nova")
   const [query, setQuery] = useState("")
   const [scope, setScope] = useState("all")
   const [agent, setAgent] = useState("")
@@ -191,14 +194,14 @@ function SearchContent({ agents, onNavigate }: Pick<Props, "agents" | "onNavigat
   return (
     <DialogContent initialFocus={inputRef} data-modal="discussion-search" className="gap-3 sm:gap-4 sm:max-w-2xl">
       <DialogHeader>
-        <DialogTitle className="text-contrast">Search discussions</DialogTitle>
+        <DialogTitle className="text-contrast">{uiText("searchDiscussions")}</DialogTitle>
       </DialogHeader>
       <DialogSearchField className="shrink-0">
-        <input ref={inputRef} aria-label="Search query" maxLength={200}
+        <input ref={inputRef} aria-label={uiText("searchQuery")} maxLength={200}
           className="w-full min-w-0 bg-transparent text-base outline-none placeholder:text-muted-foreground sm:text-sm"
           placeholder={placeholder} value={query} onChange={event => setQuery(event.target.value)} />
         {query && (
-          <Button variant="ghost" size="icon-xs" aria-label="Clear search"
+          <Button variant="ghost" size="icon-xs" aria-label={uiText("clearSearch")}
             onClick={() => { setQuery(""); inputRef.current?.focus() }}>
             <i className="ph-bold ph-x" aria-hidden="true" />
           </Button>
@@ -206,23 +209,23 @@ function SearchContent({ agents, onNavigate }: Pick<Props, "agents" | "onNavigat
       </DialogSearchField>
       <div className="grid shrink-0 grid-cols-2 gap-2.5 sm:grid-cols-[1.45fr_1fr_1fr]">
         <div className="col-span-2 min-w-0 sm:col-span-1">
-          <SearchFilter label="Search in" options={SEARCH_SCOPE} value={scope} onChange={setScope} />
+          <SearchFilter label={uiText("searchIn")} options={SEARCH_SCOPE} value={scope} onChange={setScope} />
         </div>
-        <SearchFilter label="Agent" options={agentOptions} value={activeAgent} onChange={setAgent} />
-        <SearchFilter label="Status" options={STATUS} value={status} onChange={setStatus} />
+        <SearchFilter label={uiText("agent")} options={agentOptions} value={activeAgent} onChange={setAgent} />
+        <SearchFilter label={uiText("status")} options={STATUS} value={status} onChange={setStatus} />
       </div>
       <div className="flex min-h-0 flex-col border-t border-border pt-2">
         <div className="flex min-h-8 shrink-0 items-center justify-between gap-2 px-1 pb-1.5 text-xs text-muted-foreground">
           <span role="status">
-            {q.length < 2 ? "Enter at least 2 characters." : !current ? "Searching…" : !current.data
-              ? "Couldn’t search discussions." : current.data.hasMore ? `Showing the first ${results.length} discussions`
-              : results.length === 0 ? "No matching discussions" : `${results.length} ${results.length === 1 ? "discussion" : "discussions"}`}
+            {q.length < 2 ? uiText("enterAtLeast2Characters") : !current ? uiText("searching") : !current.data
+              ? uiText("couldntSearchDiscussions") : current.data.hasMore ? uiText("showingTheFirstDiscussions", { v0: results.length })
+              : results.length === 0 ? uiText("noMatchingDiscussions") : `${results.length} ${results.length === 1 ? "discussion" : "discussions"}`}
           </span>
           <div className="flex shrink-0 items-center gap-1">
             {current?.data === null && q.length >= 2 && (
-              <Button variant="ghost" size="xs" onClick={() => setRetry(value => value + 1)}>Retry</Button>
+              <Button variant="ghost" size="xs" onClick={() => setRetry(value => value + 1)}>{uiText("retry")}</Button>
             )}
-            {filtered && <Button variant="ghost" size="xs" onClick={resetFilters}>Reset filters</Button>}
+            {filtered && <Button variant="ghost" size="xs" onClick={resetFilters}>{uiText("resetFilters")}</Button>}
           </div>
         </div>
         <div className="min-h-0 overflow-y-auto" aria-busy={q.length >= 2 && !current}>

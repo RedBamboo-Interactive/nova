@@ -1,3 +1,5 @@
+import { useUiTranslation } from "@redbamboo/ui"
+import { translateUi } from "../../localization"
 import { memo, useCallback, useId, useMemo, useRef, useState } from "react"
 import type { ComponentProps } from "react"
 import { ItemList, ItemListRow, RowActionsMenu, ScrollArea, useContextTarget, type ContextMenuEntry } from "@redbamboo/ui"
@@ -43,7 +45,8 @@ function DiscussionStateSquare({ state }: { state: DiscussionState }) {
 }
 
 function DiscussionUnreadDot() {
-  return <span aria-label="Unread" className="w-2 h-2 rounded-full bg-accent-teal shrink-0" />
+  const { t: uiText } = useUiTranslation("nova")
+  return <span aria-label={uiText("unread")} className="w-2 h-2 rounded-full bg-accent-teal shrink-0" />
 }
 
 function DiscussionRowVisual({ state, icon, mode, agent, preview, dimmed }: {
@@ -145,6 +148,7 @@ interface Props {
 const NO_HEARTBEATS: ReadonlySet<string | null> = new Set()
 
 export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, offlineSessionNodes, loadState, onRetryLoad, delegationActivity, backgroundTasks, awaitingAnswer = {}, summaryViews, activeDiscussionId, onSelect, onArchive, onRotate, onDismiss, onRowAction, onUpdateTitle, onFloat, onStop, getAgent, heartbeatAgents = NO_HEARTBEATS, iconMode = "agent-avatar", grouping = null, groupingEnabled = false, refineTitles, groupingLoading = false, groupingUnavailable = false, groupingRetryPending = false, onRetryGrouping, collapsedGroups, onToggleGroup, groupSort, onReorderGroups, archiveMode = false, archiveQuery = "", archiveHasMore = false, onArchiveQueryChange, onExitArchiveMode, onLoadMoreArchived }: Props) {
+  const { t: uiText } = useUiTranslation("nova")
   const sidebarSelectionId = resolveLiveSidebarSelection(discussions, activeDiscussionId)
   const { live, chat } = useMemo(() => {
     const live: DiscussionInfo[] = []
@@ -223,7 +227,7 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
               <DiscussionUnreadDot />
             )}
             <OfflineSessionNodeIcon node={discussion.sessionId ? offlineSessionNodes?.get(discussion.sessionId) : undefined} />
-            <RowActionsMenu label={`Actions for ${title}`} entries={entries} />
+            <RowActionsMenu label={translateUi("actionsFor", { v0: title })} entries={entries} />
           </div>
         }
       />
@@ -240,7 +244,7 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
     const state = stateOf(discussion)
     const agent = getAgent?.(discussion.agentId)
     const entries: ContextMenuEntry[] = discussion.status === "archived"
-      ? [{ id: "remove", label: "Remove from list", icon: "ph-bold ph-x", run: () => onDismiss(discussion.id) }]
+      ? [{ id: "remove", label: translateUi("removeFromList"), icon: "ph-bold ph-x", run: () => onDismiss(discussion.id) }]
       : discussion.ownedBy
         ? discussionActionEntries({
             showShortcuts: discussion.id === activeDiscussionId,
@@ -295,10 +299,10 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
                 <DiscussionUnreadDot />
               )}
               <OfflineSessionNodeIcon node={discussion.sessionId ? offlineSessionNodes?.get(discussion.sessionId) : undefined} />
-              <RowActionsMenu label="Conversation actions" entries={entries} />
+              <RowActionsMenu label={translateUi("conversationActions")} entries={entries} />
             </div>
           ) : (
-            <RowActionsMenu label="Conversation actions" entries={entries} />
+            <RowActionsMenu label={translateUi("conversationActions")} entries={entries} />
           )
         }
       />
@@ -326,7 +330,7 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
           title={
             <>
               {discussion.type === "live" && <i className="ph-bold ph-broadcast mr-1.5 text-[10px] text-status-live" />}
-              {titleOf(discussion) || "Untitled discussion"}
+              {titleOf(discussion) || translateUi("untitledDiscussion")}
               {discussion.confidential && <i className="ph-bold ph-lock-simple ml-1.5 text-[10px] text-text-muted opacity-60" />}
             </>
           }
@@ -343,7 +347,7 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
       <div className="flex h-full flex-col overflow-hidden" data-archive-mode="true">
         <div className="shrink-0 border-b border-overlay-6 p-3">
           <label className="relative block">
-            <span className="sr-only">Search archived discussions</span>
+            <span className="sr-only">{uiText("searchArchivedDiscussions")}</span>
             <i aria-hidden="true" className="ph-bold ph-magnifying-glass absolute left-2.5 top-1/2 -translate-y-1/2 text-xs text-text-muted" />
             <input
               type="search"
@@ -358,7 +362,7 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
                 else
                   onExitArchiveMode?.()
               }}
-              placeholder="Search archives…"
+              placeholder={uiText("searchArchives")}
               className="h-8 w-full rounded-md border border-overlay-10 bg-overlay-4 pl-8 pr-3 text-xs text-contrast outline-none placeholder:text-text-muted focus:border-accent-a40"
             />
           </label>
@@ -367,13 +371,13 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
           {discussions.length === 0 && loadState === "loading" ? (
             <p data-archive-list-state="loading" className="p-4 text-center text-sm text-text-muted">
               <i aria-hidden="true" className="ph-bold ph-spinner mr-1.5 animate-spin" />
-              Loading archived discussions…
+              {uiText("loadingArchivedDiscussions")}
             </p>
           ) : discussions.length === 0 && loadState === "failed" ? (
             <div data-archive-list-state="failed" className="p-4 text-center text-sm text-text-muted">
-              <p className="mb-3">Couldn&apos;t load archived discussions</p>
+              <p className="mb-3">{uiText("couldntLoadArchivedDiscussions")}</p>
               <button onClick={onRetryLoad} className="rounded bg-overlay-10 px-3 py-1.5 text-xs text-contrast hover:bg-overlay-15">
-                <i aria-hidden="true" className="ph-bold ph-arrow-clockwise mr-1.5" />Retry
+                <i aria-hidden="true" className="ph-bold ph-arrow-clockwise mr-1.5" />{uiText("retry")}
               </button>
             </div>
           ) : (
@@ -392,7 +396,7 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
                     disabled={loadState === "loading"}
                     className="rounded-md bg-overlay-8 px-3 py-1.5 text-xs text-text-muted hover:bg-overlay-12 hover:text-contrast disabled:opacity-50"
                   >
-                    {loadState === "loading" ? "Loading…" : "Load more"}
+                    {loadState === "loading" ? uiText("loading") : uiText("loadMore")}
                   </button>
                 </div>
               )}
@@ -421,27 +425,27 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
         {discussions.length === 0 && loadState === "loading" ? (
           <p data-discussion-list-state="loading" className="text-text-muted text-sm p-4 text-center">
             <i aria-hidden="true" className="ph-bold ph-spinner animate-spin mr-1.5" />
-            Loading discussions…
+            {uiText("loadingDiscussions")}
           </p>
         ) : discussions.length === 0 && loadState === "failed" ? (
           <div data-discussion-list-state="failed" className="text-text-muted text-sm p-4 text-center">
-            <p className="mb-3">Couldn't load discussions</p>
+            <p className="mb-3">{uiText("couldntLoadDiscussions")}</p>
             <button
               onClick={onRetryLoad}
               className="text-xs px-3 py-1.5 rounded bg-overlay-10 hover:bg-overlay-15 text-contrast transition-colors"
             >
               <i aria-hidden="true" className="ph-bold ph-arrow-clockwise mr-1.5" />
-              Retry
+              {uiText("retry")}
             </button>
           </div>
         ) : (
           groupingEnabled ? (
             <ScrollArea data-slot="item-list" className="h-full" data-discussion-grouping="true">
               <div className={hasNamedSections ? "flex flex-col gap-2 p-2" : "flex flex-col"}>
-                {groupingLoading && !groupingUnavailable && !grouping?.assignments.length && <p role="status" className="px-4 py-2 text-[11px] text-text-muted">Organizing discussions…</p>}
+                {groupingLoading && !groupingUnavailable && !grouping?.assignments.length && <p role="status" className="px-4 py-2 text-[11px] text-text-muted">{uiText("organizingDiscussions")}</p>}
                 {groupingUnavailable && <div className="flex items-center justify-between gap-2 px-4 py-2 text-[11px] text-text-muted">
-                  <span role="status">{groupingLoading ? "Organizing discussions…" : groupingRetryPending ? "Retry scheduled" : "Project grouping is unavailable"}</span>
-                  <button type="button" className="hover:text-contrast" onClick={onRetryGrouping} disabled={groupingLoading || groupingRetryPending}>Retry</button>
+                  <span role="status">{groupingLoading ? uiText("organizingDiscussions") : groupingRetryPending ? uiText("retryScheduled") : uiText("projectGroupingIsUnavailable")}</span>
+                  <button type="button" className="hover:text-contrast" onClick={onRetryGrouping} disabled={groupingLoading || groupingRetryPending}>{uiText("retry")}</button>
                 </div>}
                 {sections.map((section, index) => {
                   const { key, name } = section
@@ -454,7 +458,7 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
                     <section
                       className="flex flex-col gap-2"
                       key={JSON.stringify(key)}
-                      aria-label={heading ?? "Other discussions"}
+                      aria-label={heading ?? uiText("otherDiscussions")}
                       data-discussion-group={section.name ?? "ungrouped"}
                     >
                       {heading && <div
@@ -508,7 +512,7 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
                           <div className="flex shrink-0 items-center text-text-muted">
                             <span
                               aria-hidden="true"
-                              title="Drag to reorder"
+                              title={uiText("dragToReorder")}
                               draggable
                               className="flex size-7 cursor-grab items-center justify-center active:cursor-grabbing"
                               onDragStart={event => {
@@ -526,9 +530,9 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
                               return <button
                                 key={direction}
                                 type="button"
-                                aria-label={`Move ${name} ${move}`}
+                                aria-label={uiText("move", { v0: name, v1: move })}
                                 aria-disabled={!target}
-                                title={`Move ${move}`}
+                                title={uiText("move2", { v0: move })}
                                 className="flex size-8 items-center justify-center rounded-md aria-disabled:opacity-40 aria-[disabled=false]:hover:bg-overlay-6 aria-[disabled=false]:hover:text-contrast focus-visible:outline focus-visible:outline-accent-teal"
                                 onClick={() => { if (target) onReorderGroups(key, target, groupNames) }}
                               >
@@ -548,7 +552,7 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
                     </section>
                   )
                 })}
-                {chat.length === 0 && <p className="p-4 text-center text-sm text-text-muted">No discussions yet</p>}
+                {chat.length === 0 && <p className="p-4 text-center text-sm text-text-muted">{uiText("noDiscussionsYet")}</p>}
               </div>
             </ScrollArea>
           ) : <ItemList
