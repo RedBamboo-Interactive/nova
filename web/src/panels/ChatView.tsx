@@ -1651,19 +1651,15 @@ export function ChatView({
     </>
   )
 
-  // Prioritize the header actions at narrow dock widths. The agent and New labels
-  // collapse before the remaining space truncates the Discussions title.
+  // Compact action labels leave room for the list title in the default dock.
   const sidebarTitle = (
-    <span className="text-[14px] font-medium text-contrast flex-1 @min-[0px]/dock-header:min-w-0 @min-[0px]/dock-header:truncate">
+    <span data-slot="nova-sidebar-title" className="min-w-max flex-1 whitespace-nowrap text-[14px] font-medium text-contrast">
       {archiveMode ? uiText("archives") : uiText("discussions")}
     </span>
   )
   const sidebarHeader = (
     <PanelHeader
-      // The dock-header container exists only where the dock does (docked, the dock's
-      // slot; inline from 768px, this header). Phones (tabs) and Floating Nova have no
-      // container, so every rule gated on it is off and the header renders as before.
-      className="nova-discussions-header"
+      className="nova-discussions-header max-md:h-auto max-md:min-h-12 max-md:flex-wrap max-md:gap-y-1 max-md:py-1.5"
       // Back is its own slot, so it stays in the row when the dock tabs this list.
       back={archiveMode ? (
         <button
@@ -1678,33 +1674,35 @@ export function ChatView({
       ) : undefined}
       leading={sidebarTitle}
     >
-      {multiAgent && (
-        <AgentPicker
-          agents={agents}
-          selectedId={agentFilter}
-          onSelect={(id) => setSettings({ agentFilter: id })}
-          showAll
-          collapsible
-        />
-      )}
-      <button type="button" onClick={openSearch} aria-label={uiText("searchDiscussions")}
-        aria-keyshortcuts="Control+Shift+F" title={uiText("searchDiscussionsCtrlShiftF")}
-        className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-text-muted transition-colors hover:bg-overlay-10 hover:text-contrast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-a50 @max-[229px]/dock-header:w-6">
-        <i aria-hidden="true" className="ph-bold ph-magnifying-glass text-base" />
-      </button>
-      {!archiveMode && (
-        <button
-          type="button"
-          onClick={openNewDiscussion}
-          className="flex items-center gap-1 text-text-muted text-[12px] hover:text-contrast transition-colors px-2 py-1 rounded hover:bg-overlay-10 @min-[0px]/dock-header:shrink-0 @min-[0px]/dock-header:whitespace-nowrap @max-[229px]/dock-header:px-1.5"
-          title={uiText("newDiscussion3", { v0: floating ? "Alt+N" : "Ctrl+N" })}
-          aria-label={uiText("newDiscussion2")}
-        >
-          <i className="ph-bold ph-plus text-xs" />
-          <span className="@max-[259px]/dock-header:hidden">{uiText("new")}</span>
+      <div className="contents max-md:ml-auto max-md:flex max-md:shrink-0 max-md:items-center max-md:gap-2">
+        {multiAgent && (
+          <AgentPicker
+            agents={agents}
+            selectedId={agentFilter}
+            onSelect={(id) => setSettings({ agentFilter: id })}
+            showAll
+            collapsible
+          />
+        )}
+        <button type="button" onClick={openSearch} aria-label={uiText("searchDiscussions")}
+          aria-keyshortcuts="Control+Shift+F" title={uiText("searchDiscussionsCtrlShiftF")}
+          className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-text-muted transition-colors hover:bg-overlay-10 hover:text-contrast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-a50 @max-[229px]/dock-header:w-6">
+          <i aria-hidden="true" className="ph-bold ph-magnifying-glass text-base" />
         </button>
-      )}
-      <DiscussionListMenu archiveMode={archiveMode} onToggleArchive={handleToggleArchiveMode} />
+        {!archiveMode && (
+          <button
+            type="button"
+            onClick={openNewDiscussion}
+            className="flex items-center gap-1 text-text-muted text-[12px] hover:text-contrast transition-colors px-2 py-1 rounded hover:bg-overlay-10 @min-[0px]/dock-header:shrink-0 @min-[0px]/dock-header:whitespace-nowrap @max-[229px]/dock-header:px-1.5"
+            title={uiText("newDiscussion3", { v0: floating ? "Alt+N" : "Ctrl+N" })}
+            aria-label={uiText("newDiscussion2")}
+          >
+            <i className="ph-bold ph-plus text-xs" />
+            <span className="@max-[320px]/dock-header:hidden">{uiText("new")}</span>
+          </button>
+        )}
+        <DiscussionListMenu archiveMode={archiveMode} onToggleArchive={handleToggleArchiveMode} />
+      </div>
     </PanelHeader>
   )
 
@@ -2343,7 +2341,7 @@ export function ChatView({
         layoutKey={floating ? undefined : "nova-discussions"}
         presentation={floating ? "compact" : "responsive"}
         className={!floating ? `nova-chat-layout${showAvatar ? " nova-chat-layout--mobile-avatar" : ""}` : undefined}
-        mobileLabels={["Discussions", "Chat"]}
+        mobileLabels={[uiText("discussions"), uiText("nav.chat")]}
         mobileTab={mobileTab}
         onMobileTabChange={setMobileTab}
         sidebar={

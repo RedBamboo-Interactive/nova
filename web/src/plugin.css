@@ -288,13 +288,9 @@
   }
 }
 
-/* The Discussions header adapts to its own width through the dock-header container (see
-   ChatView). Docked, the dock's header slot is that container; inline it is the header
-   itself, from 768px only, so phones (tabs) and Floating Nova render exactly as before. */
-@media (width >= 48rem) {
-  .nova-discussions-header {
-    container: dock-header / inline-size;
-  }
+/* Docked headers use the dock's slot. Inline headers measure their own width. */
+.nova-discussions-header {
+  container: dock-header / inline-size;
 }
 
 /* Portrait Stage is a sibling surface in Cozy, with the same frame as the discussion. */

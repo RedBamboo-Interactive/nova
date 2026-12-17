@@ -107,21 +107,23 @@ export function NovaSettingsPanel() {
           </SelectContent>
         </Select>
       </SettingRow>
-      <SettingRow label={uiText("workSteps")} hint={uiText("howMuchOfNovasWorkShowsUnder")}>
-        <div role="radiogroup" aria-label={uiText("workSteps")} data-setting-path="friezeDensity"
-          className="flex flex-wrap justify-end gap-0.5 rounded-lg bg-overlay-6 p-0.5">
-          {WORK_STEP_OPTIONS.map(value => (
-            <label key={value} className="cursor-pointer">
-              <input type="radio" name={workStepsName} value={value} className="peer sr-only"
-                checked={normalizeFriezeDensity(localSettings.friezeDensity) === value}
-                onChange={() => setLocalSettings({ friezeDensity: value })} />
-              <span className="block rounded-md px-2 py-1 text-xs text-text-muted hover:text-text-primary peer-checked:bg-overlay-10 peer-checked:text-text-primary peer-focus-visible:outline-2 peer-focus-visible:outline-ring">
-                {uiText(`work.${value}`)}
-              </span>
-            </label>
-          ))}
-        </div>
-      </SettingRow>
+      <div className="[&>[data-slot=setting-row]>div]:flex-wrap [&>[data-slot=setting-row]>div]:gap-y-2">
+        <SettingRow label={uiText("workSteps")} hint={uiText("howMuchOfNovasWorkShowsUnder")}>
+          <div role="radiogroup" aria-label={uiText("workSteps")} data-setting-path="friezeDensity"
+            className="ml-auto flex shrink-0 gap-0.5 whitespace-nowrap rounded-lg bg-overlay-6 p-0.5">
+            {WORK_STEP_OPTIONS.map(value => (
+              <label key={value} className="cursor-pointer">
+                <input type="radio" name={workStepsName} value={value} className="peer sr-only"
+                  checked={normalizeFriezeDensity(localSettings.friezeDensity) === value}
+                  onChange={() => setLocalSettings({ friezeDensity: value })} />
+                <span className="block rounded-md px-2 py-1 text-xs text-text-muted hover:text-text-primary peer-checked:bg-overlay-10 peer-checked:text-text-primary peer-focus-visible:outline-2 peer-focus-visible:outline-ring">
+                  {uiText(`work.${value}`)}
+                </span>
+              </label>
+            ))}
+          </div>
+        </SettingRow>
+      </div>
       <FriezeMarkerSettings />
       <SettingRow label={uiText("autoSummaryByDefault")} hint={uiText("appliesToEveryDiscussionFastSummarizesAfter")}>
         <Switch checked={summaryDefault === true} disabled={summaryDefault === null || summarySaving}
