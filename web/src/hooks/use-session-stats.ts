@@ -1,40 +1,7 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from "react"
 import type { AccessLevel, SessionStats } from "@redbamboo/chat"
 import { api } from "../lib/api"
-import { readAccessLevel, readAccessLevels } from "../lib/session-access"
-
-interface RedComputeSession {
-  provider?: string
-  providerEntity?: string
-  qualityTier?: string
-  model?: string
-  status?: string
-  startedAt?: string
-  costUsd?: number
-  costEstimated?: boolean
-  messageCount?: number
-  outputTokens?: number
-  cachedInputTokens?: number
-  promptCache?: SessionStats["promptCache"]
-  contextTokens?: number
-  contextWindow?: number
-  effort?: string
-  jobId?: string
-  accessLevel?: unknown
-  maxAccessLevel?: unknown
-  supportedAccessLevels?: unknown
-  /** The node the session runs on (Phase 1); absent from an older RedCompute. */
-  nodeId?: string | null
-  /** The folder the session works in (an Agent's workspace for a Nova discussion). */
-  projectPath?: string | null
-}
-
-interface DiscussionRef {
-  id: string
-  title: string | null
-  provider?: string | null
-  qualityTier?: string | null
-}
+import { mapSessionStats, type DiscussionRef, type RedComputeSession } from "./session-stats-mapping"
 
 export interface SessionStatsState {
   stats: SessionStats | null
@@ -86,30 +53,7 @@ export function useSessionStats(sessionId: string | null | undefined, isStreamin
 
   const stats = useMemo(() => {
     if (!sessionData || !sessionId || dataSessionRef.current !== sessionId) return null
-    return {
-      name: discussion?.title || undefined,
-      sessionId,
-      discussionId: discussion?.id,
-      jobHash: sessionData.jobId,
-      model: sessionData.model,
-      status: sessionData.status,
-      startedAt: sessionData.startedAt,
-      costUsd: sessionData.costUsd,
-      costEstimated: sessionData.costEstimated,
-      messageCount: sessionData.messageCount,
-      outputTokens: sessionData.outputTokens,
-      cachedInputTokens: sessionData.cachedInputTokens,
-      promptCache: sessionData.promptCache,
-      contextTokens: sessionData.contextTokens,
-      contextWindow: sessionData.contextWindow,
-      effort: sessionData.effort,
-      provider: discussion?.provider ?? sessionData.provider,
-      providerEntity: discussion?.provider ?? sessionData.providerEntity,
-      qualityTier: discussion?.qualityTier ?? sessionData.qualityTier,
-      accessLevel: readAccessLevel(sessionData.accessLevel),
-      maxAccessLevel: readAccessLevel(sessionData.maxAccessLevel),
-      supportedAccessLevels: readAccessLevels(sessionData.supportedAccessLevels),
-    }
+    return mapSessionStats(sessionData, sessionId, discussion)
   }, [sessionData, sessionId, discussion?.id, discussion?.title, discussion?.provider, discussion?.qualityTier])
 
   const nodeId = sessionData && sessionId && dataSessionRef.current === sessionId && typeof sessionData.nodeId === "string" ? sessionData.nodeId : null

@@ -44,6 +44,7 @@ import { LiveQuotaContext, providerUsageStore, type LiveQuotaContextValue } from
 import { useReactions } from "../hooks/use-reactions"
 import { useDisc, useNovaAgents, useNovaPendingContext, useSidebarGrouping } from "../App"
 import { useSessionStats } from "../hooks/use-session-stats"
+import { useSessionHealth } from "../hooks/use-session-health"
 import { ProviderRecoveryNotice } from "../components/discussion/provider-recovery-notice"
 import { StateActionButton } from "../components/discussion/state-action-button"
 import { WRAP_UP_START_TIMEOUT_MS, focusPendingPrompt, wrapUpStep, type WrapUpPhase } from "../lib/discussion-state-action"
@@ -1217,6 +1218,10 @@ export function ChatView({
     void refreshDelegationActivity(true)
     setSessionInfoTab(tab)
   }, [refreshDelegationActivity])
+  // The composer's health pill: its "Session details" opens Info on the overview, as the Info button does.
+  // No onStartFresh / onCompact: RedCompute has no route for either, so those buttons stay hidden.
+  const openSessionDetails = useCallback(() => openSessionInfo("overview"), [openSessionInfo])
+  const sessionHealth = useSessionHealth(sessionStats, providerUsageStore, providers, openSessionDetails)
 
   // Read RedLeaf's policy each time Info opens, so Full turned on in Settings shows next time.
   const fullAccessEnabled = useFullAccessEnabled(sessionInfoOpen)
@@ -2155,6 +2160,7 @@ export function ChatView({
             maintenanceStatus={maintenance.status}
             maintenanceStatusUnavailable={maintenance.unavailable}
             hasServerSession={Boolean(payloadSessionId)}
+            sessionHealth={sessionHealth}
             prepareOutgoingMessage={prepareOutgoingMessage}
             attachmentTransport={attachmentTransport}
             enableFileAttachments
