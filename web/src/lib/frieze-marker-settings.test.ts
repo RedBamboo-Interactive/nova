@@ -18,6 +18,7 @@ const event = (key: string): MessagePart => ({ type: "tool_use", toolName: `even
 test("work steps preserve saved modes and default old or malformed preferences to Detailed", () => {
   assert.equal(normalizeFriezeDensity("quiet"), "quiet")
   assert.equal(normalizeFriezeDensity("minimal"), "minimal")
+  assert.equal(normalizeFriezeDensity("pulse"), "pulse")
   for (const value of ["detailed", undefined, null, "unknown", {}]) {
     assert.equal(normalizeFriezeDensity(value), "detailed")
   }

@@ -2,6 +2,7 @@ import type { FriezeDensity } from "@redbamboo/chat"
 import { createLocalStore } from "@redbamboo/utility"
 import { discussionGroupingMode, type DiscussionGroupingMode, type DiscussionGroupSortMode, type GroupedDiscussionSortMode, type MetadataGroupingMode } from "./discussion-grouping"
 import type { HiddenFriezeMarkers } from "./frieze-marker-settings"
+import { DEFAULT_WORK_STEPS, NOVA_SETTINGS_KEY } from "./work-step-preference"
 
 export const discussionIconOptions = [
   { value: "agent-avatar", label: "Agent Avatar" },
@@ -41,7 +42,7 @@ export type LocalSettings = {
   friezeDensity: FriezeDensity
 }
 
-export const settingsStore = createLocalStore<LocalSettings>("nova_settings", {
+export const settingsStore = createLocalStore<LocalSettings>(NOVA_SETTINGS_KEY, {
   showAvatar: true,
   showDiscussionAvatars: true,
   groupDiscussions: false,
@@ -60,7 +61,7 @@ export const settingsStore = createLocalStore<LocalSettings>("nova_settings", {
   voiceOutputDeviceLabel: null,
   voiceProcessing: true,
   hiddenFriezeMarkers: { live: [], discussions: [] },
-  friezeDensity: "detailed",
+  friezeDensity: DEFAULT_WORK_STEPS,
 })
 
 export function discussionIconMode(settings: LocalSettings): DiscussionIconMode {

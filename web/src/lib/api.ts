@@ -1,15 +1,15 @@
 import { createExecutionTokenClient } from "@redbamboo/utility"
+import { LEAF_INSTALLATION_ID_KEY, LEGACY_NOVA_DEVICE_ID_KEY } from "./work-step-preference"
 
 const BASE = ""
 export const novaExecution = createExecutionTokenClient("nova")
 
 function getDeviceId(): string {
-  const key = "leaf:installation-id"
-  let id = localStorage.getItem(key) ?? localStorage.getItem("nova-device-id")
+  let id = localStorage.getItem(LEAF_INSTALLATION_ID_KEY) ?? localStorage.getItem(LEGACY_NOVA_DEVICE_ID_KEY)
   if (!id) {
     id = crypto.randomUUID()
   }
-  localStorage.setItem(key, id)
+  localStorage.setItem(LEAF_INSTALLATION_ID_KEY, id)
   return id
 }
 

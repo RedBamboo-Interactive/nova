@@ -14,7 +14,7 @@ import { SUMMARY_SETTINGS_CHANGED } from "../lib/discussion-summaries"
 const summarySettingsExecution = createExecutionTokenClient("redleaf")
 const summarySettingsPath = "/api/apps/nova/discussion-summaries/settings"
 
-const WORK_STEP_OPTIONS = [["detailed", "Detailed"], ["quiet", "Quiet"], ["minimal", "Minimal"]] as const
+const WORK_STEP_OPTIONS = [["detailed", "Detailed"], ["quiet", "Quiet"], ["minimal", "Minimal"], ["pulse", "Pulse"]] as const
 
 export function NovaSettingsPanel() {
   const localSettings = useLocalSettings()

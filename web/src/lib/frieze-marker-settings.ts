@@ -17,7 +17,7 @@ export interface HiddenFriezeMarkers {
 export type FriezeMarkerScope = keyof HiddenFriezeMarkers
 
 export function normalizeFriezeDensity(value: unknown): FriezeDensity {
-  return value === "quiet" || value === "minimal" ? value : "detailed"
+  return value === "quiet" || value === "minimal" || value === "pulse" ? value : "detailed"
 }
 
 export const JOB_MARKER_KEY = "job"
