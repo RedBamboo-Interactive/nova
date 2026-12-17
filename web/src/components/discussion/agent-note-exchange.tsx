@@ -3,6 +3,7 @@ import { ChatMessage, MarkdownRenderer, PART_COLOR, USER_BUBBLE_SHAPE_STYLE, typ
 import { Badge, Button, DialogHeader, DialogTitle, EntityCard } from "@redbamboo/ui"
 import { api } from "../../lib/api"
 import { createDiscussionTitleResolver } from "../../lib/discussion-display-title"
+import { useDiscussionDisplayDay } from "./discussion-display-day"
 import { discussionLabel, groupingIcon, type DiscussionGroupingView } from "../../lib/discussion-grouping"
 import { useDiscussionThumbnailSource } from "./discussion-thumbnail"
 import type { DiscussionInfo } from "../../lib/types"
@@ -189,10 +190,11 @@ export function AgentNoteExchange({
 
   const exchange = load.kind === "ready" ? load.exchange : undefined
   const notes = withOpenedExchangeNote(exchange?.notes ?? [], clicked)
+  const now = useDiscussionDisplayDay()
   const counterpart = exchange?.discussion
   const displayOther: NoteDiscussion = counterpart ? {
     id: counterpart.id,
-    title: createDiscussionTitleResolver([counterpart])(counterpart) ?? other.title,
+    title: createDiscussionTitleResolver([counterpart], { now })(counterpart) ?? other.title,
     agentId: counterpart.agentId,
     summary: counterpart,
     canOpen: counterpart.status !== "archived" && counterpart.status !== "archiving",

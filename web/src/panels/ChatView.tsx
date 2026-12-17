@@ -60,7 +60,8 @@ import { discussionGroupPreferences, discussionIconMode, getSettings, saveDiscus
 import { api, novaExecution } from "../lib/api"
 import { findCurrentLive, findLiveHeartbeatPair } from "../lib/live-heartbeat"
 import { getAdjacentSidebarDiscussion, getSidebarDiscussionOrder } from "../lib/discussion-navigation"
-import { createDiscussionTitleResolver, discussionTitleLookup } from "../lib/discussion-display-title"
+import { createDiscussionTitleResolver, DAILY_DISCUSSION_LABEL, discussionTitleLookup } from "../lib/discussion-display-title"
+import { useDiscussionDisplayDay } from "../components/discussion/discussion-display-day"
 import {
   FLOATING_NOVA_NAVIGATION_EVENT,
   FLOATING_NOVA_SHORTCUT_LIST,
@@ -176,8 +177,8 @@ function DiscussionShortcuts({
   })
 
   useCommand("nova-reset-live-timeline", {
-    label: "Reset Live Timeline",
-    description: "Rotate Live onto a fresh timeline",
+    label: "Reset daily discussion",
+    description: "Archive this daily discussion and start a fresh one",
     group: "Discussions",
     shortcut: DISCUSSION_SHORTCUTS.reset,
     keywords: ["rotate", "reset", "live"],
@@ -465,10 +466,10 @@ export function ChatView({
     discussionPaneRef.current?.querySelector<HTMLTextAreaElement>(COMPOSER_INPUT)?.focus({ preventScroll: true })
   }, [activeDiscussion, discussionSelectionPending])
 
-  // Same-day Lives are told apart against every discussion this view has loaded.
-  const activeDisplayTitle = useMemo(() => activeDiscussion
-    ? createDiscussionTitleResolver([...discussions, ...archivedDiscussions])(activeDiscussion)
-    : null, [activeDiscussion, discussions, archivedDiscussions])
+  const now = useDiscussionDisplayDay()
+  const titleOf = useMemo(() => createDiscussionTitleResolver([...discussions, ...archivedDiscussions], { now }),
+    [discussions, archivedDiscussions, now])
+  const activeDisplayTitle = activeDiscussion ? titleOf(activeDiscussion) : null
   const discussionClosed = activeDiscussion?.status === "archived" || activeDiscussion?.status === "archiving"
 
   // The route's segment would read "journal"; a dated day has its own crumb under it.
@@ -832,9 +833,9 @@ export function ChatView({
     reply: (text) => { void handleSend(text) },
     stateOf: discussionStateResolver({
       delegationActivity, backgroundTasks: backgroundTasksByDiscussion, awaitingAnswer: awaitingAnswerByDiscussion,
-      summaryViews: disc.summaryViews, heartbeatAgents, titleOf: discussionTitleLookup(discussions), offlineSessionNodes,
+      summaryViews: disc.summaryViews, heartbeatAgents, titleOf: discussionTitleLookup(discussions, { now }), offlineSessionNodes,
     }),
-  }), [discussions, grouping.view, handleSend, projectGrouping, delegationActivity, backgroundTasksByDiscussion, awaitingAnswerByDiscussion, disc.summaryViews, heartbeatAgents, offlineSessionNodes])
+  }), [discussions, grouping.view, handleSend, projectGrouping, delegationActivity, backgroundTasksByDiscussion, awaitingAnswerByDiscussion, disc.summaryViews, heartbeatAgents, offlineSessionNodes, now])
 
   // Cards in the Agent's replies remember what the person chose, and Send is the person's own message.
   const cardHost = useCardHost(activeDiscussionId, activeAgent?.name, useCallback((text: string) => { void handleSend(text) }, [handleSend]))
@@ -1053,7 +1054,7 @@ export function ChatView({
     } catch (error) {
       toast({
         variant: "error",
-        title: "Could not update the LIVE timeline setting",
+        title: "Could not update the daily timeline setting",
         description: error instanceof Error ? error.message : "Unknown error",
       })
     } finally {
@@ -1397,7 +1398,7 @@ export function ChatView({
     >
       <TabsList
         variant="line"
-        aria-label="Live views"
+        aria-label="Discussion views"
         style={{ height: "100%", padding: 0 }}
       >
         <TabsTrigger
@@ -1405,12 +1406,7 @@ export function ChatView({
           className={LIVE_TAB_CLASS}
           style={{ height: "100%" }}
         >
-          <i
-            aria-hidden="true"
-            className={`ph-bold ph-broadcast text-[12px] ${liveHeartbeatPair.live.status === "thinking" ? "animate-pulse" : ""}`}
-            style={{ color: "var(--color-status-live)" }}
-          />
-          Live
+          {titleOf(liveHeartbeatPair.live) ?? DAILY_DISCUSSION_LABEL}
         </TabsTrigger>
         {liveHeartbeatPair.heartbeat && (
           <TabsTrigger
@@ -1452,7 +1448,7 @@ export function ChatView({
   const activeSummary = isStreaming ? null : currentDiscussionSummary(activeDiscussion, summaryView)
   // The activity row's state square says what the list row's square says, through the same function.
   // An Orchestrated discussion waiting on another names it, from the Heartbeat's decision (the current summary).
-  const discussionTitle = useMemo(() => discussionTitleLookup(discussions), [discussions])
+  const discussionTitle = useMemo(() => discussionTitleLookup(discussions, { now }), [discussions, now])
   const activeState = activeDiscussion ? discussionStateResolver({
     delegationActivity, backgroundTasks: backgroundTasksByDiscussion, summaryViews: disc.summaryViews, heartbeatAgents, titleOf: discussionTitle, offlineSessionNodes,
     awaitingAnswer: { [activeDiscussion.id]: pendingQuestion ? (pendingQuestion.kind === "permission" ? "permission" : "question")
@@ -1477,9 +1473,9 @@ export function ChatView({
     {
       key: "liveTimeline",
       icon: BEHAVIOUR_ICONS.liveTimeline,
-      title: "LIVE timeline",
+      title: "Daily timeline",
       accent: "var(--color-accent-teal)",
-      description: "Recent LIVE events (mail, automations, lights, music, other discussions) in its context",
+      description: "Include recent events from the daily discussion in its context",
       checked: effective.liveTimeline,
       pending: liveTimelinePending,
       settingPath: "discussion.liveTimeline",
@@ -1490,7 +1486,7 @@ export function ChatView({
       icon: BEHAVIOUR_ICONS.confidential,
       title: "Confidential",
       accent: "var(--color-accent-gold)",
-      description: "Kept out of LIVE, the Heartbeat, other discussions and bulk exports; the share control is hidden",
+      description: "Kept out of the daily discussion, the Heartbeat, other discussions and bulk exports. Sharing is disabled.",
       checked: effective.confidential,
       pending: confidentialityPending,
       settingPath: "discussion.confidential",
@@ -1753,12 +1749,12 @@ export function ChatView({
     if (!known) return undefined
     const closed = known.status === "archived" || known.status === "archiving"
     return {
-      title: createDiscussionTitleResolver([...discussions, ...archivedDiscussions])(known),
+      title: titleOf(known),
       agentId: known.agentId ?? null,
       archived: !open || closed,
       summary: known,
     }
-  }, [archivedDiscussions, discussions])
+  }, [archivedDiscussions, discussions, titleOf])
   const summaryDiscussionTitle = useCallback((id: string) => resolveNoteDiscussion(id)?.title ?? null, [resolveNoteDiscussion])
   // The discussion's state is the chat's one activity row when it has something to say: [its square][its icon][its
   // words], the same triplet as its list square's colour and tooltip and as its Status dialog. The square and the

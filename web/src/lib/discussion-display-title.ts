@@ -1,7 +1,7 @@
 import type { DiscussionInfo } from "./types"
 
 /** What the display-title rule reads from a discussion or search result. */
-export type DisplayTitleSubject = Pick<DiscussionInfo, "id" | "title" | "type" | "createdAt" | "agentId">
+export type DisplayTitleSubject = Pick<DiscussionInfo, "id" | "title" | "type" | "createdAt" | "agentId" | "status">
 
 export interface DisplayTitleOptions {
   /** Viewer locale; omitted means the browser's. */
@@ -14,38 +14,36 @@ export interface DisplayTitleOptions {
 
 export type DiscussionTitleResolver = (discussion: DisplayTitleSubject) => string | null
 
-const LIVE_LABEL = "Live"
+export const DAILY_DISCUSSION_LABEL = "Daily discussion"
 
-/**
- * Title resolver for one listing. An explicit title always wins. An untitled
- * Live is named by its start date in the viewer's locale and time zone, with
- * the year only outside the current year; when the same Agent has several
- * untitled Lives that started on that local day, the start time is added so
- * the entries stay distinguishable. Collisions are judged within `peers`, the
- * discussions the surface has loaded. Any other untitled discussion resolves
- * to null so each surface keeps its own placeholder.
- *
- * Nothing is stored: archived Lives keep `type: "live"`, so every past Live is
- * named on read. The server's DiscussionDisplayTitle applies the same rule
- * with ISO dates in UTC for Agent-facing text.
- */
 /** A discussion's display title by id, among the loaded discussions; null when it isn't one of them. */
-export function discussionTitleLookup(discussions: readonly DisplayTitleSubject[]): (discussionId: string) => string | null {
-  const titleOf = createDiscussionTitleResolver(discussions)
+export function discussionTitleLookup(
+  discussions: readonly DisplayTitleSubject[],
+  options?: DisplayTitleOptions,
+): (discussionId: string) => string | null {
+  const titleOf = createDiscussionTitleResolver(discussions, options)
   return id => {
     const discussion = discussions.find(candidate => candidate.id === id)
     return discussion ? titleOf(discussion) : null
   }
 }
 
+/**
+ * An untitled open Live that started today is "Today". Other untitled Lives
+ * use their start date in the viewer's time zone, adding the year outside
+ * the current year and the start time to distinguish same-day entries.
+ */
 export function createDiscussionTitleResolver(
   peers: readonly DisplayTitleSubject[],
   options: DisplayTitleOptions = {},
 ): DiscussionTitleResolver {
-  const { locale, timeZone } = options
+  const { locale, timeZone, now = new Date() } = options
   const dayFormat = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" })
-  const dateFormat = new Intl.DateTimeFormat(locale, { timeZone, day: "numeric", month: "short" })
-  const dateWithYearFormat = new Intl.DateTimeFormat(locale, { timeZone, day: "numeric", month: "short", year: "numeric" })
+  const dateOptions = { timeZone, weekday: "long", day: "numeric", month: "short" } as const
+  const dateFormat = new Intl.DateTimeFormat(locale, dateOptions)
+  const dateWithYearFormat = new Intl.DateTimeFormat(locale, { ...dateOptions, year: "numeric" })
+  const today = new Intl.RelativeTimeFormat(locale, { numeric: "auto" }).format(0, "day")
+    .replace(/^\p{Ll}/u, letter => letter.toLocaleUpperCase(locale))
   const timeFormat = new Intl.DateTimeFormat(locale, { timeZone, timeStyle: "short" })
   const format = (date: Date, withYear: boolean, withTime: boolean) => {
     const label = (withYear ? dateWithYearFormat : dateFormat).format(date)
@@ -68,18 +66,20 @@ export function createDiscussionTitleResolver(
     if (!ids) sameDay.set(key, ids = new Set())
     ids.add(peer.id)
   }
-  const currentYear = dayFormat.format(options.now ?? new Date()).slice(0, 4)
+  const currentDay = dayFormat.format(now)
+  const currentYear = currentDay.slice(0, 4)
 
   return (discussion) => {
     const title = discussion.title?.trim()
     if (title) return title
     if (discussion.type !== "live") return null
     const start = liveStart(discussion)
-    if (!start) return LIVE_LABEL
+    if (!start) return DAILY_DISCUSSION_LABEL
     const day = dayFormat.format(start)
+    if (day === currentDay && discussion.status !== "archived" && discussion.status !== "archiving") return today
     const ids = sameDay.get(dayKey(discussion, start))
     const collides = !!ids && (ids.size > 1 || !ids.has(discussion.id))
-    return `${LIVE_LABEL} · ${format(start, day.slice(0, 4) !== currentYear, collides)}`
+    return format(start, day.slice(0, 4) !== currentYear, collides)
   }
 }
 

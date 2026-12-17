@@ -56,7 +56,12 @@ function quotaBorderBackground(remainingPercent: number, color: string): string 
   return filled > 0 ? `conic-gradient(${color} ${filled}%, ${BORDER_TRACK} ${filled}%)` : BORDER_TRACK
 }
 
-function QuotaSummaryList({ context, liveKey, version }: { context: LiveQuotaContextValue; liveKey: string | null; version: number }) {
+function QuotaSummaryList({ context, liveKey, discussionTitle, version }: {
+  context: LiveQuotaContextValue
+  liveKey: string | null
+  discussionTitle: string
+  version: number
+}) {
   const rows = useMemo(() => {
     const seen = new Set<string>()
     return context.providers.flatMap(provider => {
@@ -89,7 +94,7 @@ function QuotaSummaryList({ context, liveKey, version }: { context: LiveQuotaCon
           <div className="flex items-center justify-between gap-2 text-xs">
             <span className="truncate text-contrast">{row.name}</span>
             {row.key === liveKey && (
-              <span className="shrink-0 text-[10px] font-medium" style={{ color: "var(--color-status-live)" }}>Live</span>
+              <span className="shrink-0 text-[10px] font-medium" style={{ color: "var(--color-status-live)" }}>{discussionTitle}</span>
             )}
           </div>
           {row.windows.map(window => (
@@ -123,7 +128,11 @@ function QuotaSummaryList({ context, liveKey, version }: { context: LiveQuotaCon
  * shared client cache (fed by Session Info); the border itself only asks,
  * never forced, on mount and when the Live discussion's activity changes.
  */
-export function LiveQuotaBorder({ discussion, children }: { discussion: DiscussionInfo; children: ReactNode }) {
+export function LiveQuotaBorder({ discussion, discussionTitle, children }: {
+  discussion: DiscussionInfo
+  discussionTitle: string
+  children: ReactNode
+}) {
   const context = useContext(LiveQuotaContext)
   const version = useSyncExternalStore(providerUsageStore.subscribe, providerUsageStore.getVersion)
   const [open, setOpen] = useState(false)
@@ -180,7 +189,7 @@ export function LiveQuotaBorder({ discussion, children }: { discussion: Discussi
         {children}
       </PopoverTrigger>
       <PopoverContent side="bottom" align="start" className="w-60" onClick={stop}>
-        <QuotaSummaryList context={context} liveKey={key} version={version} />
+        <QuotaSummaryList context={context} liveKey={key} discussionTitle={discussionTitle} version={version} />
       </PopoverContent>
     </Popover>
   )

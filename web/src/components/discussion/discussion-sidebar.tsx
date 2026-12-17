@@ -16,7 +16,8 @@ import { LiveQuotaBorder } from "./live-quota-ring"
 import { DiscussionThumbnail } from "./discussion-thumbnail"
 import { discussionLabel, discussionSections, groupingIcon, sidebarDiscussionTitle, type DiscussionGroupingSort, type DiscussionGroupingView } from "../../lib/discussion-grouping"
 import { formatOwningApp } from "../../lib/discussion-owner"
-import { createDiscussionTitleResolver, discussionTitleLookup } from "../../lib/discussion-display-title"
+import { createDiscussionTitleResolver, DAILY_DISCUSSION_LABEL, discussionTitleLookup } from "../../lib/discussion-display-title"
+import { useDiscussionDisplayDay } from "./discussion-display-day"
 import type { DiscussionSummaryView } from "../../lib/discussion-summaries"
 import { STATE_COLOURS, discussionStateResolver, strongestState, type AwaitingAnswer, type DiscussionState } from "../../lib/discussion-state"
 
@@ -154,11 +155,12 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
     }
     return { live, chat }
   }, [discussions])
-  const titleOf = useMemo(() => createDiscussionTitleResolver(discussions), [discussions])
+  const now = useDiscussionDisplayDay()
+  const titleOf = useMemo(() => createDiscussionTitleResolver(discussions, { now }), [discussions, now])
   // Every row, chat or LIVE, and every collapsed group reads its state here and nowhere else.
   const stateOf = useMemo(() => discussionStateResolver({ delegationActivity, backgroundTasks, awaitingAnswer, summaryViews, heartbeatAgents,
-    titleOf: discussionTitleLookup(discussions), offlineSessionNodes }),
-  [delegationActivity, backgroundTasks, awaitingAnswer, summaryViews, heartbeatAgents, discussions, offlineSessionNodes])
+    titleOf: discussionTitleLookup(discussions, { now }), offlineSessionNodes }),
+  [delegationActivity, backgroundTasks, awaitingAnswer, summaryViews, heartbeatAgents, discussions, offlineSessionNodes, now])
   const sections = useMemo(() => groupingEnabled
     ? discussionSections(chat, grouping, groupSort)
     : discussionSections(chat, null, { ...groupSort, groupFor: undefined }),
@@ -176,6 +178,7 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
   const liveDividerAfter = chat.length > 0 ? live.at(-1)?.id : undefined
 
   const renderLiveItem = useCallback((discussion: DiscussionInfo) => {
+    const title = titleOf(discussion) ?? DAILY_DISCUSSION_LABEL
     const unread = isDiscussionUnread(discussion)
     const state = stateOf(discussion)
     const agent = getAgent?.(discussion.agentId)
@@ -202,7 +205,7 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
         selected={discussion.id === sidebarSelectionId}
         onClick={() => onSelect(discussion.id)}
         icon={
-          <LiveQuotaBorder discussion={discussion}>
+          <LiveQuotaBorder discussion={discussion} discussionTitle={title}>
             {/* Live always shows its Agent: the discussion icon setting covers ordinary discussions only. */}
             <DiscussionRowVisual state={state} mode="agent-avatar" icon="broadcast" agent={agent} />
           </LiveQuotaBorder>
@@ -212,12 +215,7 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
           discussion.id === liveDividerAfter ? "border-b-0" : "",
           unread ? "[&_[data-slot=item-list-title]]:font-semibold" : "",
         ].filter(Boolean).join(" ")}
-        title={
-          <span className="flex items-center gap-1.5">
-            <i className={`ph-bold ph-broadcast text-[10px] text-status-live ${discussion.status === "thinking" ? "animate-pulse" : ""}`} />
-            <span style={{ color: "var(--color-status-live)" }}>Live</span>
-          </span>
-        }
+        title={<span className="text-status-live">{title}</span>}
         subtitle={formatRelative(discussion.lastActivity)}
         trailing={
           <div className="flex items-center gap-1.5">
@@ -225,13 +223,13 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
               <DiscussionUnreadDot />
             )}
             <OfflineSessionNodeIcon node={discussion.sessionId ? offlineSessionNodes?.get(discussion.sessionId) : undefined} />
-            <RowActionsMenu label="Live actions" entries={entries} />
+            <RowActionsMenu label={`Actions for ${title}`} entries={entries} />
           </div>
         }
       />
       </DiscussionRowTarget>
     )
-  }, [sidebarSelectionId, activeDiscussionId, liveDividerAfter, onSelect, onRotate, onRowAction, onFloat, getAgent, stateOf])
+  }, [sidebarSelectionId, activeDiscussionId, liveDividerAfter, onSelect, onRotate, onRowAction, onFloat, getAgent, stateOf, titleOf])
 
   const renderChatItem = useCallback((discussion: DiscussionInfo) => {
     const label = discussionLabel(discussion, grouping)

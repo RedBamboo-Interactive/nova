@@ -6,6 +6,7 @@ import {
 } from "@redbamboo/utility"
 import { fetchRunOnNodes, parseRunOnNodes, useUiEnvironment } from "@redbamboo/ui"
 import { AppShell } from "./components/layout/app-shell"
+import { DiscussionDisplayDayProvider, useDiscussionDisplayDay } from "./components/discussion/discussion-display-day"
 import { useDiscussions } from "./hooks/use-discussions"
 import { useEventTypes } from "./hooks/use-event-types"
 import { useDiscussionGrouping } from "./hooks/use-discussion-grouping"
@@ -96,18 +97,19 @@ function WsDiscussionBridge({ discRef }: { discRef: React.RefObject<DiscussionsH
  */
 function NovaRoutes() {
   const { discussions, archivedDiscussions, activeDiscussion } = useDisc()
-  const routes = useMemo(() => createRoutes(id => {
-    // Selection can get ahead of the router. Resolve the title for this route's own ID.
-    const discussion = activeDiscussion?.id === id
-      ? activeDiscussion
-      : resolveKnownDiscussion(discussions, archivedDiscussions, id)
-    if (!discussion) return "Discussion"
-    if (discussion.type === "heartbeat") return "Heartbeat"
-    if (discussion.type === "live" && discussion.status !== "archived" && discussion.status !== "archiving") {
-      return "Live"
-    }
-    return createDiscussionTitleResolver([...discussions, ...archivedDiscussions])(discussion) || "New Discussion"
-  }), [discussions, archivedDiscussions, activeDiscussion])
+  const now = useDiscussionDisplayDay()
+  const routes = useMemo(() => {
+    const titleOf = createDiscussionTitleResolver([...discussions, ...archivedDiscussions], { now })
+    return createRoutes(id => {
+      // Selection can get ahead of the router. Resolve the title for this route's own ID.
+      const discussion = activeDiscussion?.id === id
+        ? activeDiscussion
+        : resolveKnownDiscussion(discussions, archivedDiscussions, id)
+      if (!discussion) return "Discussion"
+      if (discussion.type === "heartbeat") return "Heartbeat"
+      return titleOf(discussion) || "New Discussion"
+    })
+  }, [discussions, archivedDiscussions, activeDiscussion, now])
   const element = useRoutes(routes)
   const { pathname } = useLocation()
   usePluginBreadcrumbs(routes, "/apps/nova", pathname)
@@ -159,7 +161,7 @@ export function NovaRuntimeProvider({
     <>
       <WsDiscussionBridge discRef={discRef} />
       <AppContextValue.Provider value={appCtx}>
-        {children}
+        <DiscussionDisplayDayProvider>{children}</DiscussionDisplayDayProvider>
       </AppContextValue.Provider>
     </>
   )

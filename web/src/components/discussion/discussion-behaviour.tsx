@@ -26,7 +26,7 @@ export function DiscussionBehaviourMarks({ discussion }: { discussion: Discussio
   return (
     <span data-slot="discussion-behaviour-marks" className="inline-flex shrink-0 items-center gap-1">
       {liveTimeline && (
-        <i role="img" aria-label="LIVE timeline" title="LIVE timeline" className={cn(BEHAVIOUR_ICONS.liveTimeline, markClass, quietMark)} />
+        <i role="img" aria-label="Daily timeline" title="Daily timeline" className={cn(BEHAVIOUR_ICONS.liveTimeline, markClass, quietMark)} />
       )}
       {confidential && (
         <i role="img" aria-label="Confidential" title="Confidential" className={cn(BEHAVIOUR_ICONS.confidential, markClass, quietMark)} />

@@ -57,7 +57,7 @@ function HeaderCard({ header, summary }: { header?: JournalHeader; summary: Jour
         {live && (
           <Link to={discussionPath(live.discussionId)} className={cn(SUMMARY_CHIP, "transition-colors hover:bg-overlay-10 hover:text-contrast")}>
             <i aria-hidden="true" className="ph-bold ph-broadcast text-[12px]" />
-            Live · {live.messages} messages
+            Daily discussion · {live.messages} messages
           </Link>
         )}
         {discord != null && (

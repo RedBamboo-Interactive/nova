@@ -5,6 +5,7 @@ import {
 } from "@redbamboo/ui"
 import { api } from "../../lib/api"
 import { createDiscussionTitleResolver } from "../../lib/discussion-display-title"
+import { useDiscussionDisplayDay } from "./discussion-display-day"
 import type { AgentInfo, DiscussionInfo } from "../../lib/types"
 import { AgentAvatar } from "../agent-picker"
 
@@ -172,7 +173,8 @@ function SearchContent({ agents, onNavigate }: Pick<Props, "agents" | "onNavigat
 
   const current = completed?.key === requestKey ? completed : undefined
   const results = current?.data?.results ?? []
-  const titleOf = createDiscussionTitleResolver(results.flatMap(result => result.discussion ? [result.discussion] : []))
+  const now = useDiscussionDisplayDay()
+  const titleOf = createDiscussionTitleResolver(results.flatMap(result => result.discussion ? [result.discussion] : []), { now })
   const agentOptions = [ALL_AGENTS, ...agents.map(item => ({
     value: item.id, label: item.name, icon: "ph-user", agent: item,
   }))]

@@ -51,7 +51,7 @@ test("the list marks carry no Orchestrated heart, ongoing or settled: the square
   // What a discussion is stays marked, quietly: a chosen LIVE timeline and Confidential.
   const marked = await render(({ DiscussionBehaviourMarks }, h) =>
     h(DiscussionBehaviourMarks, { discussion: { ...ongoing, liveTimeline: true, liveTimelineSource: "explicit", confidential: true } }))
-  assert.match(marked, /aria-label="LIVE timeline"/)
+  assert.match(marked, /aria-label="Daily timeline"/)
   assert.match(marked, /aria-label="Confidential"/)
   assert.doesNotMatch(marked, /ph-heartbeat|data-orchestration|domain-presence/)
   assert.doesNotMatch(behaviourSource, /ORCHESTRATION_LABELS|ongoingMark/)

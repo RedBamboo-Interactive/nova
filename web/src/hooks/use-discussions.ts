@@ -2366,7 +2366,7 @@ export function useDiscussions(eventResolver?: EventResolver) {
   const archiveDiscussion = useCallback((id: string, options?: { onUndo?: () => void }) => {
     const disc = discussionsRef.current.find((d) => d.id === id)
     if (disc?.type === "live") {
-      toast({ variant: "error", title: "Can't archive", description: "Live discussions cannot be archived" })
+      toast({ variant: "error", title: "Can't archive", description: "The daily discussion archives when a fresh one starts" })
       return
     }
     const pending = pendingArchiveCommitsRef.current
@@ -2434,8 +2434,9 @@ export function useDiscussions(eventResolver?: EventResolver) {
         historyLifecycleRef.current.revive(replacementId)
         setActiveDiscussionId((current) => resolveRotatedDiscussionSelection(current, id, replacementId))
       }
-      const label = disc?.type === "heartbeat" ? "Heartbeat" : "LIVE"
-      toast({ variant: "success", title: `${label} rotated`, description: `Fresh ${label} discussion created` })
+      toast(disc?.type === "heartbeat"
+        ? { variant: "success", title: "Heartbeat rotated", description: "Fresh Heartbeat discussion created" }
+        : { variant: "success", title: "New daily discussion started" })
       return newDiscussionId
     } catch (err) {
       toast({ variant: "error", title: "Failed to rotate", description: err instanceof Error ? err.message : "Unknown error" })

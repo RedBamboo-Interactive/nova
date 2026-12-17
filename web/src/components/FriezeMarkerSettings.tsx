@@ -13,7 +13,7 @@ import {
 import { setSettings as setLocalSettings } from "../lib/settings-store"
 
 const SCOPES: readonly { scope: FriezeMarkerScope; label: string }[] = [
-  { scope: "live", label: "Live" },
+  { scope: "live", label: "Daily discussion" },
   { scope: "discussions", label: "Discussions" },
 ]
 
