@@ -97,9 +97,9 @@ export function VoiceDeviceSettings() {
     : t("speakerUnsupported")
 
   return (
-    <>
+    <div className="[&>[data-slot=setting-row]>div]:flex-wrap [&>[data-slot=setting-row]>div]:gap-y-2">
       <SettingRow label={t("microphone")} hint={microphoneHint}>
-        <div className="flex items-center gap-2">
+        <div className="ml-auto flex min-w-0 max-w-full items-center gap-2">
           {labelsHidden && (
             <Button
               type="button"
@@ -123,10 +123,10 @@ export function VoiceDeviceSettings() {
               })
             }}
           >
-            <SelectTrigger className="w-56 max-w-[min(14rem,45vw)]" aria-label={t("microphone")}>
-              <SelectValue>{inputDisplayName}</SelectValue>
+            <SelectTrigger className="w-56 min-w-0 [&_[data-slot=select-icon]]:shrink-0" aria-label={t("microphone")}>
+              <SelectValue className="min-w-0 truncate" title={inputDisplayName}>{inputDisplayName}</SelectValue>
             </SelectTrigger>
-            <SelectContent align="end">
+            <SelectContent align="end" className="max-w-[var(--available-width)] [overflow-wrap:anywhere]">
               <SelectItem value={SYSTEM_DEFAULT_DEVICE}>{t("systemDefault")}</SelectItem>
               {settings.voiceInputDeviceId && !selectedInput && (
                 <SelectItem value={settings.voiceInputDeviceId}>
@@ -155,10 +155,10 @@ export function VoiceDeviceSettings() {
             })
           }}
         >
-          <SelectTrigger className="w-56 max-w-[min(14rem,45vw)]" aria-label={t("speaker")}>
-            <SelectValue>{outputDisplayName}</SelectValue>
+          <SelectTrigger className="ml-auto w-56 min-w-0 max-w-full [&_[data-slot=select-icon]]:shrink-0" aria-label={t("speaker")}>
+            <SelectValue className="min-w-0 truncate" title={outputDisplayName}>{outputDisplayName}</SelectValue>
           </SelectTrigger>
-          <SelectContent align="end">
+          <SelectContent align="end" className="max-w-[var(--available-width)] [overflow-wrap:anywhere]">
             <SelectItem value={SYSTEM_DEFAULT_DEVICE}>{t("systemDefault")}</SelectItem>
             {settings.voiceOutputDeviceId && !selectedOutput && (
               <SelectItem value={settings.voiceOutputDeviceId}>
@@ -183,6 +183,6 @@ export function VoiceDeviceSettings() {
           aria-label={t("voiceProcessing")}
         />
       </SettingRow>
-    </>
+    </div>
   )
 }
