@@ -8,7 +8,8 @@ public sealed class NovaShareEnricher(
     AgentDirectory agents,
     RedComputeClient redCompute,
     IDiscussions discussions,
-    IAssets assets) : IShareEnricher
+    IAssets assets,
+    CardStates? cardStates = null) : IShareEnricher
 {
     private static readonly Regex ContextTag = new(
         @"<nova-context[^>]*>[\s\S]*?</nova-context>\s*", RegexOptions.Compiled);
@@ -60,13 +61,17 @@ public sealed class NovaShareEnricher(
         var snapshot = disc.SessionId is not null
             ? await redCompute.GetSessionAsync(disc.SessionId, ct)
             : null;
-        return await ProjectMessagesAsync(records, snapshot, agentName, ct);
+        // Read-only: the share opens each card where its person left it and never writes card state.
+        var cards = cardStates is null ? [] : await cardStates.ListAsync(disc.EntityId, ct);
+        return await ProjectMessagesAsync(records, snapshot, agentName, ct, cards);
     }
 
     internal async Task<List<ShareableMessage>> ProjectMessagesAsync(
-        IReadOnlyList<DiscussionMessage> records, SessionSnapshot? snapshot, string? agentName, CancellationToken ct)
+        IReadOnlyList<DiscussionMessage> records, SessionSnapshot? snapshot, string? agentName, CancellationToken ct,
+        IReadOnlyList<CardState>? cards = null)
     {
         var messages = new List<ShareableMessage>();
+        var cardIndex = new NovaShareCards.StateIndex(cards);
         var userPartsByUid = records
             .Where(m => m.Role == "user")
             .Where(m => !string.IsNullOrWhiteSpace(m.Metadata["uid"]?.GetValue<string>()))
@@ -84,19 +89,31 @@ public sealed class NovaShareEnricher(
         {
             string? pendingRole = null;
             var textBuffer = new System.Text.StringBuilder();
+            var textRuns = new List<NovaShareCards.TextRun>();
             var parts = new List<string>();
             var pendingImages = new List<ShareableImage>();
+            var pendingCards = new List<ShareableCard>();
             var imageUids = new HashSet<string>(StringComparer.Ordinal);
+            var segments = new SegmentTracker();
             DateTime pendingTimestamp = default;
             int toolCount = 0;
 
-            void FlushText()
+            // Assistant text is read for cards once it is whole: a fence can span text events, never a tool call.
+            async Task FlushTextAsync()
             {
                 if (textBuffer.Length > 0)
                 {
-                    parts.Add(textBuffer.ToString());
+                    var text = textBuffer.ToString();
+                    if (pendingRole != "user")
+                    {
+                        var projected = await NovaShareCards.ProjectAsync(text, textRuns, cardIndex, ReadCardImageAsync, ct);
+                        text = projected.Text;
+                        pendingCards.AddRange(projected.Cards);
+                    }
+                    parts.Add(text);
                     textBuffer.Clear();
                 }
+                textRuns.Clear();
             }
 
             void FlushTools()
@@ -108,9 +125,9 @@ public sealed class NovaShareEnricher(
                 }
             }
 
-            void FlushPending()
+            async Task FlushPendingAsync()
             {
-                FlushText();
+                await FlushTextAsync();
                 FlushTools();
                 if (pendingRole == null || (parts.Count == 0 && pendingImages.Count == 0)) return;
                 messages.Add(new ShareableMessage
@@ -120,20 +137,28 @@ public sealed class NovaShareEnricher(
                     Timestamp = pendingTimestamp.ToString("o"),
                     SenderName = pendingRole != "user" ? agentName : null,
                     Images = pendingImages.Count > 0 ? [.. pendingImages] : null,
+                    Cards = pendingCards.Count > 0 ? [.. pendingCards] : null,
                 });
                 parts.Clear();
                 pendingImages.Clear();
+                pendingCards.Clear();
                 pendingRole = null;
             }
 
             foreach (var msg in snapshot.Messages)
             {
+                segments.Observe(msg);
                 if (msg.EventType is "thinking" or "status") continue;
 
                 if (msg.EventType == "tool_result") continue;
                 if (msg.EventType == "tool_use")
                 {
-                    FlushText();
+                    // A tool call belongs to its own role's message, as text does: after a person steers mid-turn,
+                    // the turn's next tool calls open the assistant's next message instead of ending the
+                    // person's message with a tool marker.
+                    if (pendingRole != null && pendingRole != msg.Role)
+                        await FlushPendingAsync();
+                    await FlushTextAsync();
                     toolCount++;
                     pendingRole ??= msg.Role;
                     if (parts.Count == 0 && textBuffer.Length == 0) pendingTimestamp = msg.Timestamp;
@@ -159,16 +184,17 @@ public sealed class NovaShareEnricher(
                 if (string.IsNullOrWhiteSpace(content) && messageImages.Count == 0) continue;
 
                 if (pendingRole != null && pendingRole != msg.Role)
-                    FlushPending();
+                    await FlushPendingAsync();
 
                 FlushTools();
                 pendingRole ??= msg.Role;
                 if (parts.Count == 0 && textBuffer.Length == 0) pendingTimestamp = msg.Timestamp;
+                if (msg.Role != "user") textRuns.Add(new(textBuffer.Length, msg.MessageUid, segments.MessageKey));
                 textBuffer.Append(content);
                 pendingImages.AddRange(messageImages);
             }
 
-            FlushPending();
+            await FlushPendingAsync();
         }
         else
         {
@@ -181,6 +207,7 @@ public sealed class NovaShareEnricher(
 
                 var content = ExtractTextContent(m);
                 List<ShareableImage> images;
+                List<ShareableCard> messageCards = [];
                 if (m.Role == "user")
                 {
                     images = await ResolveShareImagesAsync(
@@ -190,7 +217,10 @@ public sealed class NovaShareEnricher(
                 else
                 {
                     var assistantContent = await ResolveAssistantShareContentAsync(content, ct);
-                    content = assistantContent.Content;
+                    var uid = m.Metadata["uid"] is System.Text.Json.Nodes.JsonValue uidValue
+                        && uidValue.TryGetValue<string>(out var text) && text.Length > 0 ? text : null;
+                    (content, messageCards) = await NovaShareCards.ProjectAsync(assistantContent.Content,
+                        [new NovaShareCards.TextRun(0, uid, uid)], cardIndex, ReadCardImageAsync, ct);
                     images = assistantContent.Images;
                 }
                 if (string.IsNullOrWhiteSpace(content) && images.Count == 0) continue;
@@ -202,6 +232,7 @@ public sealed class NovaShareEnricher(
                     Timestamp = m.CreatedAt.UtcDateTime.ToString("o"),
                     SenderName = m.Role != "user" ? agentName : null,
                     Images = images.Count > 0 ? images : null,
+                    Cards = messageCards.Count > 0 ? messageCards : null,
                 });
             }
         }
@@ -310,6 +341,58 @@ public sealed class NovaShareEnricher(
             });
         }
         return new AssistantShareContent(projection.Content, images);
+    }
+
+    /// <summary>A Leaf asset a card shows, as immutable bytes; null (the card shows a placeholder) when it is gone.</summary>
+    private async Task<ShareableImage?> ReadCardImageAsync(string assetId, CancellationToken ct)
+    {
+        var file = await assets.ReadAsync(assetId, ct);
+        if (file is null || !IsShareableImageType(file.ContentType) || file.Bytes.Length == 0) return null;
+        return new ShareableImage { Base64 = Convert.ToBase64String(file.Bytes), MediaType = file.ContentType.ToLowerInvariant() };
+    }
+
+    /// <summary>
+    /// The message key the chat UI gives the assistant record being read: the turn uid for its first segment and
+    /// <c>uid:segment:N</c> for later ones, as <c>rebuild-blocks.ts</c> opens a new block after any person record.
+    /// Only a hint (see <see cref="NovaShareCards"/>): ambient events the snapshot does not carry split segments too.
+    /// </summary>
+    internal sealed class SegmentTracker
+    {
+        private static readonly HashSet<string> BlockRecordTypes = new(StringComparer.Ordinal)
+        {
+            "text", "thinking", "tool_use", "tool_result", "error", "image", "audio", "task",
+        };
+
+        private readonly Dictionary<string, int> _segments = new(StringComparer.Ordinal);
+        private bool _open;
+        private string? _turn;
+
+        public string? MessageKey { get; private set; }
+
+        public void Observe(SessionMessage record)
+        {
+            if (record.Role == "user")
+            {
+                _open = false;
+                _turn = null;
+                MessageKey = null;
+                return;
+            }
+            if (record.EventType == "status" || record.ParentToolUseId is not null || !BlockRecordTypes.Contains(record.EventType))
+                return;
+            var uid = string.IsNullOrEmpty(record.MessageUid) ? null : record.MessageUid;
+            if (_open && (uid is null || uid == _turn)) return;
+            _open = true;
+            _turn = uid;
+            if (uid is null)
+            {
+                MessageKey = null;
+                return;
+            }
+            var segment = _segments.GetValueOrDefault(uid);
+            _segments[uid] = segment + 1;
+            MessageKey = segment == 0 ? uid : $"{uid}:segment:{segment}";
+        }
     }
 
     internal static List<ShareImageSource> ExtractShareImageSources(string? json)

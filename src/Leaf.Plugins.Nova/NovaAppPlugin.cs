@@ -217,7 +217,8 @@ public sealed class NovaAppPlugin : ILeafPlugin
                 sp.GetRequiredService<AgentDirectory>(),
                 sp.GetRequiredService<RedComputeClient>(),
                 sp.GetRequiredService<IDiscussions>(),
-                sp.GetRequiredService<IAssets>()));
+                sp.GetRequiredService<IAssets>(),
+                sp.GetRequiredService<CardStates>()));
         services.AddSingleton(sp => new LivePoller(
             sp.GetRequiredService<LiveEvents>(),
             sp.GetRequiredKeyedService<IEntityStore>(PluginId),
