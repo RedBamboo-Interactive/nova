@@ -5,6 +5,7 @@ import { api } from "../../src/lib/api"
 import { useDiscussions } from "../../src/hooks/use-discussions"
 import { useSessionStats } from "../../src/hooks/use-session-stats"
 import { useSessionHealth } from "../../src/hooks/use-session-health"
+import { useProviderAuthenticationRecovery } from "../../src/hooks/use-provider-authentication-recovery"
 import { ProviderUsageStore } from "../../src/lib/provider-usage-store"
 import { setDiscussionList } from "../../src/lib/discussion-list-store"
 import "./fixture.css"
@@ -12,6 +13,8 @@ import "./fixture.css"
 // Nova's real discussion runtime and useSessionStats (the RedCompute session read and its turn-end
 // refresh) feeding the shared ChatPanel through useSessionHealth, the hook ChatView uses. The page
 // supplies only RedCompute's answers and the open-details callback. ChatView's Info modal is not mounted.
+// A settled provider authentication failure reaches the badge through useProviderAuthenticationRecovery,
+// as in ChatView, with the fixture-reachable part of ChatView's gate (streaming, reconnecting).
 const discussion = { id: "live", entityId: "entity", title: "LIVE fixture", titleSource: "system", sessionId: "session-live", status: "idle", type: "live", createdAt: "2026-12-17T08:00:00Z", lastActivity: "2026-12-17T08:00:00Z", messageCount: 0, lastReadAt: null, conversationRevision: 0, readConversationRevision: 0, agentId: "agent" } as const
 const page = { direction: "newest", epoch: null, oldestCursor: null, newestCursor: null, hasEarlier: false, hasLater: false, fromSequence: null, throughSequence: null, boundaryComplete: true }
 
@@ -39,6 +42,7 @@ Object.assign(api, {
     if (path === "/api/apps/nova/discussions") return [{ ...discussion }]
     if (path.includes("/ai-session/sessions?")) return [{ id: "session-live", status: test.status }]
     if (path.includes("history-page")) return { discussion, session: { id: "session-live", status: test.status }, messages: [], overlays: [], page }
+    if (path === "/compute/nodes") return { nodes: [{ id: "node-1", isLocal: true }] }
     if (path.startsWith("/ai-session/sessions/session-live")) {
       return { session: { id: "session-live", ...test.session, status: test.status }, messages: [], pendingQuestions: [] }
     }
@@ -56,9 +60,13 @@ function App() {
   const [opened, setOpened] = useState(0)
   const active = runtime.activeDiscussion
   const { stats } = useSessionStats(active?.sessionId, runtime.isStreaming, active)
-  // As ChatView: a stable opener, so an unchanged session hands the pill the same object.
+  // As ChatView: a stable opener, so an unchanged session hands the badge the same object.
   const openDetails = useCallback(() => { test.detailsOpened++; setOpened(test.detailsOpened) }, [])
   const sessionHealth = useSessionHealth(stats, store, test.providers, openDetails)
+  const providerAuthenticationRecovery = useProviderAuthenticationRecovery(
+    runtime.isStreaming || !runtime.upstreamConnected ? null : runtime.activeProviderRecovery ?? null,
+    active?.id ?? null,
+  )
   ;(window as unknown as { healthProps: unknown }).healthProps = sessionHealth
   if (!active) return <button onClick={() => runtime.selectDiscussion("live")}>Open LIVE</button>
   return (
@@ -72,6 +80,7 @@ function App() {
         hasServerSession
         isReconnecting={!runtime.upstreamConnected}
         sessionHealth={sessionHealth}
+        providerAuthenticationRecovery={providerAuthenticationRecovery}
       />
     </div>
   )

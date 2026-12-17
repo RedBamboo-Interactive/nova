@@ -46,7 +46,7 @@ import { useReactions } from "../hooks/use-reactions"
 import { useDisc, useNovaAgents, useNovaPendingContext, useSidebarGrouping } from "../App"
 import { useSessionStats } from "../hooks/use-session-stats"
 import { useSessionHealth } from "../hooks/use-session-health"
-import { ProviderRecoveryNotice } from "../components/discussion/provider-recovery-notice"
+import { useProviderAuthenticationRecovery } from "../hooks/use-provider-authentication-recovery"
 import { StateActionButton } from "../components/discussion/state-action-button"
 import { WRAP_UP_START_TIMEOUT_MS, focusPendingPrompt, wrapUpStep, type WrapUpPhase } from "../lib/discussion-state-action"
 import type { StateAction } from "../lib/discussion-state"
@@ -2072,6 +2072,10 @@ export function ChatView({
   const showProviderRecovery = showDiscussionNotices && !discussionClosed
     && activeDiscussion?.type !== "heartbeat" && activeDiscussion?.status !== "thinking"
     && upstreamConnected && !historyPending && !isStreaming && !isInterrupting && !isResumePending && !pendingQuestion
+  const providerAuthenticationRecovery = useProviderAuthenticationRecovery(
+    showProviderRecovery ? activeProviderRecovery ?? null : null,
+    activeDiscussion?.id ?? null,
+  )
   const voiceOrigin = voiceSession?.origin
   const mountVoicePanel = voiceSurface?.mountPanel
   const showVoicePanel = Boolean(!floating && voiceSurface?.showPanel && voiceOrigin
@@ -2129,12 +2133,6 @@ export function ChatView({
           context={{ discussionId: activeDiscussion.id, isStreaming }}
         />
       )}
-      {showProviderRecovery && activeProviderRecovery && (
-        <ProviderRecoveryNotice
-          key={JSON.stringify([activeDiscussion.id, activeProviderRecovery.key])}
-          recovery={activeProviderRecovery}
-        />
-      )}
       <LiveReportHostProvider host={liveReportHost}>
         <CardHostProvider host={cardHost}>
         <ChatBlockRenderersProvider renderers={NOVA_BLOCKS}>
@@ -2160,6 +2158,7 @@ export function ChatView({
             maintenanceStatusUnavailable={maintenance.unavailable}
             hasServerSession={Boolean(payloadSessionId)}
             sessionHealth={sessionHealth}
+            providerAuthenticationRecovery={providerAuthenticationRecovery}
             prepareOutgoingMessage={prepareOutgoingMessage}
             attachmentTransport={attachmentTransport}
             enableFileAttachments

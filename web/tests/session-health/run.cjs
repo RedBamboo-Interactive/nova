@@ -3,7 +3,7 @@ const { pathToFileURL } = require('node:url')
 const shared = process.env.NOVA_REDBAMBOO_PACKAGES || path.resolve(__dirname, '../../../../redbamboo-packages')
 const { chromium } = require(require.resolve('playwright', { paths: [path.join(shared, 'packages/testing')] }))
 
-// The composer's session health pill, fed the way ChatView feeds it: RedCompute's session read
+// The composer's top-right status badge, fed the way ChatView feeds it: RedCompute's session read
 // (compactionCount, promptCache.lastRequestAt/ttlSeconds/invalidatedBy) through useSessionStats and
 // useSessionHealth into ChatPanel. Mocked API; no live service.
 const iso = ms => new Date(Date.now() + ms).toISOString()
@@ -39,11 +39,11 @@ async function main() {
       healthTest.usage(80)
     }, [iso(-2 * 3600_000)])
     await page.getByRole('button', { name: 'Open LIVE' }).click()
-    const pill = page.locator('[data-slot="session-health-pill"]')
-    await pill.waitFor()
+    const badge = page.locator('[data-slot="session-status-badge"]')
+    await badge.waitFor()
 
-    // Pill shows; the popover lists the signals the session read produced.
-    await pill.click()
+    // Badge shows; the popover lists the signals the session read produced.
+    await badge.click()
     const popover = page.locator('[data-slot="session-health-popover"]')
     await popover.waitFor()
     const kinds = await popover.locator('[data-slot="session-health-row"]').evaluateAll(rows => rows.map(r => r.getAttribute('data-signal')))
@@ -51,7 +51,7 @@ async function main() {
     // No backend route for either action yet: no callback, no button.
     assert.equal(await page.locator('[data-slot="session-health-action"]').count(), 0)
     assert.deepEqual(await page.evaluate(() => Object.keys(healthTest.runtime ? window.healthProps : {}).sort()), ['onOpenDetails', 'providerUsage', 'stats'])
-    await page.screenshot({ path: path.join(shots, 'pill-popover.png') })
+    await page.screenshot({ path: path.join(shots, 'badge-popover.png') })
 
     // Session details opens the host's details (ChatView: Info on its overview).
     await popover.locator('[data-slot="session-health-details"]').click()
@@ -69,12 +69,12 @@ async function main() {
     assert.equal(await page.evaluate(() => window.healthProps.stats.compactionCount), 4, 'stats do not refresh while streaming')
     await page.evaluate(() => healthTest.updated({ status: 'Idle' }))
     await page.waitForFunction(() => window.healthProps.stats?.compactionCount === 5)
-    await pill.click()
+    await badge.click()
     const after = await popover.locator('[data-slot="session-health-row"]').evaluateAll(rows => rows.map(r => r.getAttribute('data-signal')))
     assert.deepEqual([...after].sort(), ['compacted', 'context-full', 'usage-limit'], 'cold cache cleared by the refreshed lastRequestAt')
     await page.keyboard.press('Escape')
 
-    // Same inputs, same object: an unrelated render must not hand the pill a new one.
+    // Same inputs, same object: an unrelated render must not hand the badge a new one.
     const kept = await page.evaluate(async () => {
       const before = window.healthProps
       healthTest.updated({ status: 'Idle' })
@@ -82,9 +82,39 @@ async function main() {
       return before === window.healthProps
     })
     assert.equal(kept, true, 'sessionHealth identity stable when nothing changed')
+
+    // A settled, attributed authentication failure on local Codex: the badge leads with a red
+    // provider row whose link opens Setup, once /compute/nodes and the session reread confirm it.
+    await page.evaluate(([endedAt]) => {
+      const binding = { nodeId: 'node-1', provider: 'codex', providerEntity: 'codex-default', providerSessionId: 'native-1' }
+      healthTest.session = { ...healthTest.session, ...binding, workState: 'idle', lastTurn: {
+        turnId: 'turn-auth', endedAt, outcome: 'failed', authenticationAction: 'reconnect',
+        authenticationTarget: { provider: 'codex', providerEntity: 'codex-default', nodeId: 'node-1', providerSessionId: 'native-1' },
+      } }
+      healthTest.updated(healthTest.session)
+    }, [iso(-60_000)])
+    await page.locator('[data-slot="session-status-badge"][data-signal="provider-authentication"][data-tone="red"]').waitFor()
+    await badge.click()
+    const providerRow = popover.locator('[data-slot="session-health-row"][data-signal="provider-authentication"]')
+    await providerRow.waitFor()
+    const link = providerRow.locator('[data-slot="session-health-link"]')
+    await link.waitFor()
+    assert.equal(await link.getAttribute('href'), '/setup?provider=codex-default&intent=reconnect')
+    assert.match(await link.textContent(), /Reconnect/)
+    const order = await popover.locator('[data-slot="session-health-row"]').evaluateAll(rows => rows.map(r => r.getAttribute('data-signal')))
+    assert.equal(order[0], 'provider-authentication', 'red provider row first')
+    assert.equal(await page.locator('[data-slot="provider-authentication-recovery"]').count(), 0, 'no separate recovery strip')
+    await page.screenshot({ path: path.join(shots, 'badge-provider-recovery.png') })
+    await page.keyboard.press('Escape')
+
+    // A newer turn hides the row: streaming passes null, and the turn's end without a failure keeps it gone.
+    await page.evaluate(() => healthTest.updated({ status: 'Active', workState: 'running', lastTurn: null }))
+    await page.waitForFunction(() => healthTest.runtime.isStreaming)
+    await page.locator('[data-slot="session-status-badge"][data-signal="provider-authentication"]').waitFor({ state: 'detached' })
     assert.deepEqual(errors, [])
-    console.log('session health: pill, popover, no start-fresh/compact, details, turn-end refresh, stable identity - passed')
-    console.log(path.join(shots, 'pill-popover.png'))
+    console.log('session health: badge, popover, no start-fresh/compact, details, turn-end refresh, stable identity, provider recovery row - passed')
+    console.log(path.join(shots, 'badge-popover.png'))
+    console.log(path.join(shots, 'badge-provider-recovery.png'))
   } finally { await browser?.close(); await server.close() }
 }
 main().catch(e => { console.error(e); process.exitCode = 1 })
