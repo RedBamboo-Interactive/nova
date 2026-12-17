@@ -2,13 +2,12 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import {
   Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle, DialogTrigger,
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger,
-  EntityIdentity, Icon, Input, SettingRow,
+  EntityIdentity, Icon, Input, LanguageFlag, SettingRow,
   UiEnvironmentProvider, useUiEnvironment,
   useEntityPickerResolution,
 } from "@redbamboo/ui"
 import { api, ApiError } from "../lib/api"
 import { isVisualMode, selectableVisualModes, visualModeLabels, type VoiceVisualMode, type VoiceVisualOptions } from "../lib/voice-visuals"
-import { VoiceLanguageMark } from "./voice-language-mark"
 import {
   CUSTOM_VOICE, editableVoiceSettings, liveVoiceSettings, rememberedVoice, resolveVoiceCall, validVoiceId, voiceSettingsChanges,
   type LiveVoiceSettings, type VoiceCallCatalog, type VoiceCallDraft, type VoiceCallSelection, type VoiceOption,
@@ -233,7 +232,12 @@ function LanguageField({ label, value, onChange, disabled }: {
   onChange: (value?: string) => void
   disabled?: boolean
 }) {
-  const labelFor = (code: string | undefined, text: string) => <span className="nova-voice-settings__option"><VoiceLanguageMark language={code} />{text}</span>
+  const labelFor = (code: string | undefined, text: string) => (
+    <span className="nova-voice-settings__option">
+      {code ? <LanguageFlag tag={code} /> : <i className="ph ph-translate text-muted-foreground" aria-hidden="true" />}
+      {text}
+    </span>
+  )
   return <VoiceChoice label={label} checked={value ?? inheritOption} disabled={disabled}
     selected={labelFor(value, (value && languages[value]) || "Use default")}
     items={[

@@ -536,7 +536,6 @@
   .nova-voice-settings__row-label { flex-direction: column; }
   [data-slot="dialog-footer"].nova-voice-settings__footer { margin: 0 -16px -14px; padding: 10px 16px; flex-direction: row; justify-content: flex-end; }
 }
-.nova-voice-settings__flag { width: 18px; height: 12px; flex: none; border-radius: 2px; }
 
 /* Compact Voice controls use the header on desktop and a safe-area shell row elsewhere. */
 :scope.nova-voice-call-bar-scope {

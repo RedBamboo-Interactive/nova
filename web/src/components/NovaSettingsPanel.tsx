@@ -95,8 +95,8 @@ export function NovaSettingsPanel() {
           value={composerFocus.autoFocusMode}
           onValueChange={(value: unknown) => composerFocusSettingsStore.set({ autoFocusMode: value as ComposerAutoFocusMode })}
         >
-          <SelectTrigger className="ml-auto w-40 min-w-0 max-w-full">
-            <SelectValue className="min-w-0 truncate">
+          <SelectTrigger aria-label={uiText("composerAutofocus")} className="ml-auto min-h-8 w-max min-w-[min(10rem,100%)] max-w-full shrink-0 whitespace-normal py-1 text-start data-[size=default]:h-auto">
+            <SelectValue className="min-w-0 wrap-anywhere">
               {composerFocus.autoFocusMode === "desktop-only" ? uiText("desktopOnly") : composerFocus.autoFocusMode === "always" ? uiText("always") : uiText("never")}
             </SelectValue>
           </SelectTrigger>

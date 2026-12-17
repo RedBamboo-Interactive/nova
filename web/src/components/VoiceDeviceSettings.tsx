@@ -1,7 +1,7 @@
 import { useUiText } from "../localization"
 import type { MessageKey } from "../locales/catalogue"
 import { useCallback, useEffect, useState } from "react"
-import { Button, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, SettingRow, Switch } from "@redbamboo/ui"
+import { Button, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, SettingRow, Switch, cn } from "@redbamboo/ui"
 import { useLocalSettings } from "../hooks/use-local-settings"
 import { setSettings as setLocalSettings } from "../lib/settings-store"
 import { supportsVoiceOutputSelection } from "../lib/voice-audio-devices"
@@ -93,6 +93,8 @@ export function VoiceDeviceSettings() {
       ? deviceLabel(selectedOutput, outputDevices.indexOf(selectedOutput), t("speaker"))
       : settings.voiceOutputDeviceLabel || t("unavailableSpeaker")
     : t("systemDefault")
+  const hasInputDeviceName = settings.voiceInputDeviceId && (selectedInput ? selectedInput.label : settings.voiceInputDeviceLabel)
+  const hasOutputDeviceName = settings.voiceOutputDeviceId && (selectedOutput ? selectedOutput.label : settings.voiceOutputDeviceLabel)
   const microphoneHint = deviceError ? `${t("microphoneHint")} ${t(deviceError)}` : t("microphoneHint")
   const speakerHint = outputSelectionSupported
     ? t("speakerHint")
@@ -125,8 +127,10 @@ export function VoiceDeviceSettings() {
               })
             }}
           >
-            <SelectTrigger className="w-56 min-w-0 [&_[data-slot=select-icon]]:shrink-0" aria-label={t("microphone")}>
-              <SelectValue className="min-w-0 truncate" title={inputDisplayName}>{inputDisplayName}</SelectValue>
+            <SelectTrigger className="min-h-8 w-56 min-w-0 whitespace-normal py-1 text-start data-[size=default]:h-auto [&_[data-slot=select-icon]]:shrink-0" aria-label={t("microphone")}>
+              <SelectValue className={cn("min-w-0", hasInputDeviceName ? "truncate" : "wrap-anywhere")} title={inputDisplayName}>
+                {inputDisplayName}
+              </SelectValue>
             </SelectTrigger>
             <SelectContent align="end" className="max-w-[var(--available-width)] [overflow-wrap:anywhere]">
               <SelectItem value={SYSTEM_DEFAULT_DEVICE}>{t("systemDefault")}</SelectItem>
@@ -157,8 +161,10 @@ export function VoiceDeviceSettings() {
             })
           }}
         >
-          <SelectTrigger className="ml-auto w-56 min-w-0 max-w-full [&_[data-slot=select-icon]]:shrink-0" aria-label={t("speaker")}>
-            <SelectValue className="min-w-0 truncate" title={outputDisplayName}>{outputDisplayName}</SelectValue>
+          <SelectTrigger className="ml-auto max-w-full min-h-8 w-56 min-w-0 whitespace-normal py-1 text-start data-[size=default]:h-auto [&_[data-slot=select-icon]]:shrink-0" aria-label={t("speaker")}>
+            <SelectValue className={cn("min-w-0", hasOutputDeviceName ? "truncate" : "wrap-anywhere")} title={outputDisplayName}>
+              {outputDisplayName}
+            </SelectValue>
           </SelectTrigger>
           <SelectContent align="end" className="max-w-[var(--available-width)] [overflow-wrap:anywhere]">
             <SelectItem value={SYSTEM_DEFAULT_DEVICE}>{t("systemDefault")}</SelectItem>

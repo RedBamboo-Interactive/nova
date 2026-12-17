@@ -2,6 +2,8 @@
   "owner": "nova",
   "coverage": {
     "en": 100,
-    "fr": 100
+    "de": 100,
+    "fr": 100,
+    "it": 100
   }
 }

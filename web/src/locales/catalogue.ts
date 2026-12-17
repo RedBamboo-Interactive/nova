@@ -4,6 +4,8 @@ import english from "./en.json" with { type: "json" }
 export type MessageKey = keyof typeof english
 export const catalogue = { "en": english }
 export const translations = {
+  "de": { coverage: 100, load: () => import("./de.json", { with: { type: "json" } }) },
   "fr": { coverage: 100, load: () => import("./fr.json", { with: { type: "json" } }) },
+  "it": { coverage: 100, load: () => import("./it.json", { with: { type: "json" } }) },
 }
-export const revision = "57141b3a2b5d4120ca310b790ac93e9d5574e0a0b1a57c94ac721d7c1de9dcbe"
+export const revision = "9e37cd2bf72892afa23c03fb8df268e659a624b1391b078e77e4ba41ab3f472f"

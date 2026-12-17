@@ -29,8 +29,8 @@ export function DiscussionSettingSelect<Value extends OptionValue>({ label, opti
         if (option) onChange(option.value)
       }}
     >
-      <SelectTrigger className="ml-auto w-40 min-w-0 max-w-[57%] shrink-0" aria-label={label}>
-        <SelectValue className="min-w-0 truncate">{t(`option.${value}`)}</SelectValue>
+      <SelectTrigger className="ml-auto min-h-8 w-max min-w-[min(10rem,100%)] max-w-full shrink-0 whitespace-normal py-1 text-start data-[size=default]:h-auto" aria-label={label}>
+        <SelectValue className="min-w-0 wrap-anywhere">{t(`option.${value}`)}</SelectValue>
       </SelectTrigger>
       <SelectContent alignItemWithTrigger={false} className="min-w-(--anchor-width)">
         {options.map(option => <SelectItem key={option.value} value={option.value}>{t(`option.${option.value}`)}</SelectItem>)}
@@ -62,7 +62,7 @@ export function DiscussionListMenu({ archiveMode, onToggleArchive }: {
       <PopoverContent
         align="end"
         aria-labelledby={titleId}
-        className="max-h-(--available-height) w-[min(18.5rem,calc(100vw-1.5rem))] overflow-y-auto [&_[data-slot=setting-row]]:py-1"
+        className="max-h-(--available-height) w-[min(18.5rem,calc(100vw-1.5rem))] overflow-y-auto [&_[data-slot=setting-row]]:py-1 [&_[data-slot=setting-row]>div]:flex-wrap [&_[data-slot=setting-row]>div]:gap-y-1"
       >
         <PopoverHeader className="px-1">
           <PopoverTitle id={titleId} className="text-base font-semibold">{archiveMode ? uiText("archives") : uiText("discussionList")}</PopoverTitle>
