@@ -1246,7 +1246,7 @@ export function ChatView({
     applyAccessSettings(activeSessionId, { maxAccessLevel: cap })
   }, [activeSessionId, applyAccessSettings])
   const activeDelegations = activeDiscussion ? delegationActivity[activeDiscussion.id] : undefined
-  // Skills, workspace, memory and node: read each time Info opens.
+  // Skills, workspace, memory and node: read ahead with the discussion, and again each time Info opens.
   const infoSources = useSessionInfoSources({
     open: sessionInfoOpen,
     discussionId: activeDiscussion?.id,

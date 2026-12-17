@@ -90,3 +90,17 @@ export function agentMemory(mood: SessionInfoMood | null, workspaceHref: string 
     workspaceLabel: "Open memory in the workspace",
   }
 }
+
+/**
+ * One source's fresh answer laid over what the Info modal already shows. An answer replaces what it
+ * names, except that an empty one never takes away a value an earlier read found: a refresh that fails
+ * keeps the card in place rather than making it vanish while the modal is open.
+ */
+export function mergeShown<T extends object>(before: T, answer: Partial<T>): T {
+  const next = { ...before }
+  for (const field of Object.keys(answer) as (keyof T)[]) {
+    const value = answer[field]
+    if (value !== null && value !== undefined) next[field] = value as T[keyof T]
+  }
+  return next
+}
