@@ -1,4 +1,5 @@
 import { Navigate, type RouteObject } from "react-router-dom"
+import { translateUi } from "./localization"
 import { ChatView } from "./panels/ChatView"
 import { MemoryPanel } from "./panels/MemoryPanel"
 import { NewDiscussionRoute } from "./panels/NewDiscussionRoute"
@@ -8,20 +9,20 @@ export function createRoutes(discussionCrumb: (id: string) => string): RouteObje
     { index: true, element: <Navigate to="chat" replace /> },
     {
       path: "chat",
-      handle: { crumb: "Chat", icon: "ph-bold ph-chat-circle" },
+      handle: { crumb: translateUi("nav.chat"), icon: "ph-bold ph-chat-circle" },
       children: [
         { index: true, element: <ChatView /> },
         // Before :discussionId: "new" opens a fresh discussion with an optional unsent draft.
         {
           path: "new",
-          handle: { crumb: "New discussion" },
+          handle: { crumb: translateUi("newDiscussion2") },
           element: <NewDiscussionRoute />,
         },
         // Before :discussionId, for the same reason. It is the same view as a discussion, so going
         // between them keeps the chat's state, exactly as going between Live and Heartbeat does.
         {
           path: "journal/:date?",
-          handle: { crumb: "Journal" },
+          handle: { crumb: translateUi("journal") },
           element: <ChatView />,
         },
         {
@@ -33,7 +34,7 @@ export function createRoutes(discussionCrumb: (id: string) => string): RouteObje
     },
     {
       path: "journal/*",
-      handle: { crumb: "Memory", icon: "ph-bold ph-book-open-text" },
+      handle: { crumb: translateUi("memory"), icon: "ph-bold ph-book-open-text" },
       element: <MemoryPanel />,
     },
     { path: "*", element: <Navigate to="/apps/nova/chat" replace /> },

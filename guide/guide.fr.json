@@ -1,63 +1,63 @@
 {
   "schema": "leaf.extension-guide-locale/1",
   "lang": "fr",
-  "tagline": "Discute avec tes Agents, parle-leur à la voix et garde toutes tes conversations au même endroit.",
-  "summary": "Nova, c'est l'endroit où tu parles avec tes Agents. Tu peux discuter avec n'importe lequel d'entre eux, parler au lieu d'écrire, chercher dans tes anciennes conversations et lire les notes que tes Agents gardent. Nova n'est pas une IA en soi : la réflexion est faite par le service d'IA que chaque Agent utilise. Il fait partie du cœur de Leaf.",
+  "tagline": "Échangez avec vos agents à l’écrit ou à la voix et retrouvez vos discussions au même endroit.",
+  "summary": "Avec Nova, vous pouvez échanger avec vos agents, dicter un message, rechercher une ancienne discussion et lire leurs notes. Chaque agent utilise son propre service d’IA pour vous répondre. Nova fait partie de Leaf.",
   "whatYouGet": [
-    "Un écran Nova avec le Chat, où tu discutes avec tes Agents.",
-    "Un onglet Journal pour lire les notes et fichiers de mémoire de tes Agents.",
-    "La dictée et les appels vocaux te suivent dans Leaf. Sur les ordinateurs compatibles, Float garde les commandes visibles."
+    "Un espace de discussion pour échanger avec vos agents.",
+    "Un onglet Journal pour lire les notes et les fichiers de mémoire de vos agents.",
+    "La dictée et les appels vocaux restent accessibles dans Leaf. Sur les ordinateurs compatibles, la fenêtre flottante garde les commandes visibles."
   ],
   "cost": {
-    "note": "Nova est gratuit. Le service d'IA utilisé par tes Agents peut avoir son propre coût."
+    "note": "Nova est gratuit. Le service d’IA de vos agents peut être payant."
   },
-  "privacy": "Tes discussions sont stockées sur ce PC. Quand un Agent répond, ton message part vers le service d'IA que cet Agent utilise : ce qui quitte ton PC dépend donc de ce choix.",
+  "privacy": "Vos discussions sont enregistrées sur cet ordinateur. Quand un agent vous répond, votre message est envoyé au service d’IA qu’il utilise.",
   "requirements": {
     "agent": {
       "label": "Au moins un Agent",
-      "detail": "Nova sert à parler à tes Agents : il te faut donc un Agent configuré dans Leaf."
+      "detail": "Configurez au moins un agent dans Leaf pour pouvoir discuter dans Nova."
     }
   },
   "setup": {
     "open-nova": {
-      "title": "Ouvre Nova",
-      "body": "Ouvre Nova depuis le menu de Leaf. Il s'ouvre sur le Chat, où tes discussions sont listées."
+      "title": "Ouvrez Nova",
+      "body": "Ouvrez Nova depuis le menu de Leaf. L’onglet Discussion affiche vos discussions."
     },
     "start-discussion": {
-      "title": "Lance une discussion",
-      "body": "Appuie sur le bouton de nouvelle discussion, choisis l'Agent à qui tu veux parler, puis écris dans le champ de message."
+      "title": "Lancez une discussion",
+      "body": "Créez une discussion, choisissez votre agent, puis écrivez votre message."
     },
     "try-voice": {
-      "title": "Lance un appel vocal",
-      "body": "Ouvre le menu de la discussion, choisis la voix, puis lance l’appel. Tu peux continuer à naviguer dans Leaf pendant que tu parles. Sur ordinateur, détache l’appel dans Float. Sur mobile, réduis-le dans la barre d’appel. Pour dicter un message, maintiens la touche de dictée, parle, puis relâche-la."
+      "title": "Lancez un appel vocal",
+      "body": "Ouvrez le menu de la discussion, sélectionnez la voix et lancez l’appel. Vous pouvez continuer à naviguer dans Leaf. Sur ordinateur, détachez l’appel dans une fenêtre flottante. Sur mobile, réduisez-le dans la barre d’appel. Pour dicter un message, maintenez la touche de dictée pendant que vous parlez, puis relâchez-la."
     }
   },
   "useCases": {
     "daily-chat": {
-      "title": "Fais le point sur ta journée",
-      "story": "Le matin, tu racontes à ton Agent ce qui t'attend et tu lui demandes par quoi commencer. Le lendemain, la conversation est toujours là.",
-      "try": "Bonjour ! Voilà ma journée : dentiste à 15 h, un rapport à finir, des courses. Aide-moi à l'organiser."
+      "title": "Faites le point sur votre journée",
+      "story": "Le matin, dites à votre agent ce qui vous attend et demandez-lui par quoi commencer. Le lendemain, la conversation est toujours là.",
+      "try": "Bonjour ! Voilà ma journée : dentiste à 15 h, un rapport à finir, des courses. Aidez-moi à l’organiser."
     },
     "find-old": {
-      "title": "Retrouve ce que tu as dit",
-      "story": "Tu te souviens d'une idée de cadeau évoquée il y a des semaines. Cherche dans toutes tes discussions plutôt que de faire défiler.",
+      "title": "Retrouvez un ancien échange",
+      "story": "Vous vous souvenez d’une idée de cadeau évoquée il y a quelques semaines. Recherchez-la dans vos discussions.",
       "try": "Quelles idées de cadeau avait-on évoquées pour l'anniversaire de ma sœur ?"
     },
     "hands-busy": {
-      "title": "Parle quand tu as les mains prises",
-      "story": "Tu cuisines et tu as une question. Maintiens la touche pour parler, dis-la, puis relâche.",
+      "title": "Parlez quand vous avez les mains prises",
+      "story": "Vous cuisinez et vous avez une question. Maintenez la touche enfoncée pendant que vous parlez, puis relâchez-la.",
       "try": "Je peux remplacer le beurre par de l'huile d'olive dans cette recette de gâteau ?"
     },
     "read-journal": {
-      "title": "Vois ce dont ton Agent se souvient",
-      "story": "Tu es curieux de savoir ce que ton Agent garde dans ses notes. Ouvre l'onglet Journal et lis les fichiers.",
-      "try": "Résume ce que tu as écrit dans ton journal cette semaine."
+      "title": "Retrouvez les notes de votre agent",
+      "story": "Ouvrez l’onglet Journal pour consulter les notes de votre agent.",
+      "try": "Résumez ce que vous avez écrit dans votre journal cette semaine."
     }
   },
   "limitations": [
     "Nova sert à discuter, ce n'est pas l'IA elle-même : les réponses dépendent du service d'IA derrière chaque Agent.",
     "Float Nova demande un ordinateur de bureau et ne marche pas sur téléphone ni tablette.",
-    "La page Leaf doit rester ouverte pour Float. Sur mobile, quitter Leaf ou verrouiller le téléphone suspend le micro. Reprends l’appel à ton retour si la page est toujours ouverte."
+    "La page Leaf doit rester ouverte pour Float. Sur mobile, quitter Leaf ou verrouiller le téléphone suspend le micro. Reprenez l’appel à votre retour si la page est toujours ouverte."
   ],
   "troubleshooting": {
     "no-float": {
@@ -66,11 +66,11 @@
     },
     "no-journal": {
       "symptom": "Le Journal dit qu'il n'y a pas d'espace de travail",
-      "fix": "L'Agent choisi n'a pas encore d'espace de travail, donc pas de notes à montrer. Choisis un autre Agent dans l'onglet Journal."
+      "fix": "L'Agent choisi n'a pas encore d'espace de travail, donc pas de notes à montrer. Choisissez un autre agent dans l’onglet Journal."
     },
     "float-closed": {
       "symptom": "Float Nova s'est fermé tout seul",
-      "fix": "Si tu étais en appel et que la page principale est toujours ouverte, retrouve la barre d’appel dans Leaf. Tu peux détacher l’appel à nouveau. Pour rouvrir le chat flottant, utilise Ctrl+Alt+N."
+      "fix": "Si la page principale est encore ouverte, retrouvez la barre d’appel dans Leaf pour détacher à nouveau l’appel. Pour rouvrir la fenêtre flottante, utilisez Ctrl+Alt+N."
     }
   }
 }

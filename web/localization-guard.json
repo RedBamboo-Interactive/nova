@@ -1,0 +1,35 @@
+{
+  "note": "Existing copy debt. New user-facing strings belong in a catalogue. Remove entries as their call sites are migrated.",
+  "scopes": [
+    "src/App.tsx",
+    "src/components/FriezeMarkerSettings.tsx",
+    "src/components/VoiceDeviceSettings.tsx",
+    "src/components/NovaSettingsPanel.tsx",
+    "src/components/discussion/discussion-list-menu.tsx",
+    "src/components/discussion/discussion-sidebar.tsx",
+    "src/components/discussion/search-overlay.tsx",
+    "src/components/layout/app-shell.tsx",
+    "src/components/new-discussion-picker.tsx",
+    "src/panels/ChatView.tsx",
+    "src/panels/NewDiscussionRoute.tsx"
+  ],
+  "existing": {
+    "src/components/VoiceDeviceSettings.tsx": {
+      "call: cannotListAudio": 1,
+      "call: audioListError": 1,
+      "call: microphoneAccessDenied": 1
+    },
+    "src/components/discussion/search-overlay.tsx": {
+      "expr: {v0} {v1}": 1
+    },
+    "src/components/new-discussion-picker.tsx": {
+      "expr: {v0} {v1} available": 1
+    },
+    "src/panels/ChatView.tsx": {
+      "jsx: ×": 1,
+      "expr:  · {v0}": 1,
+      "jsx: This discussion belongs to": 1,
+      "jsx: . Continue it there.": 1
+    }
+  }
+}

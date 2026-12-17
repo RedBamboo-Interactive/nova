@@ -62,7 +62,7 @@ import { discussionGroupPreferences, discussionIconMode, getSettings, saveDiscus
 import { api, novaExecution } from "../lib/api"
 import { findCurrentLive, findLiveHeartbeatPair } from "../lib/live-heartbeat"
 import { getAdjacentSidebarDiscussion, getSidebarDiscussionOrder } from "../lib/discussion-navigation"
-import { createDiscussionTitleResolver, DAILY_DISCUSSION_LABEL, discussionTitleLookup } from "../lib/discussion-display-title"
+import { createDiscussionTitleResolver, discussionTitleLookup } from "../lib/discussion-display-title"
 import { useDiscussionDisplayDay } from "../components/discussion/discussion-display-day"
 import {
   FLOATING_NOVA_NAVIGATION_EVENT,
@@ -470,9 +470,11 @@ export function ChatView({
     discussionPaneRef.current?.querySelector<HTMLTextAreaElement>(COMPOSER_INPUT)?.focus({ preventScroll: true })
   }, [activeDiscussion, discussionSelectionPending])
 
+  const { language } = useUiTranslation("nova")
   const now = useDiscussionDisplayDay()
-  const titleOf = useMemo(() => createDiscussionTitleResolver([...discussions, ...archivedDiscussions], { now }),
-    [discussions, archivedDiscussions, now])
+  const dailyLabel = uiText("dailyDiscussion")
+  const titleOf = useMemo(() => createDiscussionTitleResolver([...discussions, ...archivedDiscussions], { now, locale: language, dailyLabel }),
+    [discussions, archivedDiscussions, now, language, dailyLabel])
   const activeDisplayTitle = activeDiscussion ? titleOf(activeDiscussion) : null
   const discussionClosed = activeDiscussion?.status === "archived" || activeDiscussion?.status === "archiving"
 
@@ -837,9 +839,9 @@ export function ChatView({
     reply: (text) => { void handleSend(text) },
     stateOf: discussionStateResolver({
       delegationActivity, backgroundTasks: backgroundTasksByDiscussion, awaitingAnswer: awaitingAnswerByDiscussion,
-      summaryViews: disc.summaryViews, heartbeatAgents, titleOf: discussionTitleLookup(discussions, { now }), offlineSessionNodes,
+      summaryViews: disc.summaryViews, heartbeatAgents, titleOf: discussionTitleLookup(discussions, { now, locale: language, dailyLabel }), offlineSessionNodes,
     }),
-  }), [discussions, grouping.view, handleSend, projectGrouping, delegationActivity, backgroundTasksByDiscussion, awaitingAnswerByDiscussion, disc.summaryViews, heartbeatAgents, offlineSessionNodes, now])
+  }), [discussions, grouping.view, handleSend, projectGrouping, delegationActivity, backgroundTasksByDiscussion, awaitingAnswerByDiscussion, disc.summaryViews, heartbeatAgents, offlineSessionNodes, now, language, dailyLabel])
 
   // Cards in the Agent's replies remember what the person chose, and Send is the person's own message.
   const cardHost = useCardHost(activeDiscussionId, activeAgent?.name, useCallback((text: string) => { void handleSend(text) }, [handleSend]))
@@ -1410,7 +1412,7 @@ export function ChatView({
           className={LIVE_TAB_CLASS}
           style={{ height: "100%" }}
         >
-          {titleOf(liveHeartbeatPair.live) ?? DAILY_DISCUSSION_LABEL}
+          {titleOf(liveHeartbeatPair.live) ?? dailyLabel}
         </TabsTrigger>
         {liveHeartbeatPair.heartbeat && (
           <TabsTrigger
@@ -1452,7 +1454,7 @@ export function ChatView({
   const activeSummary = isStreaming ? null : currentDiscussionSummary(activeDiscussion, summaryView)
   // The activity row's state square says what the list row's square says, through the same function.
   // An Orchestrated discussion waiting on another names it, from the Heartbeat's decision (the current summary).
-  const discussionTitle = useMemo(() => discussionTitleLookup(discussions, { now }), [discussions, now])
+  const discussionTitle = useMemo(() => discussionTitleLookup(discussions, { now, locale: language, dailyLabel }), [discussions, now, language, dailyLabel])
   const activeState = activeDiscussion ? discussionStateResolver({
     delegationActivity, backgroundTasks: backgroundTasksByDiscussion, summaryViews: disc.summaryViews, heartbeatAgents, titleOf: discussionTitle, offlineSessionNodes,
     awaitingAnswer: { [activeDiscussion.id]: pendingQuestion ? (pendingQuestion.kind === "permission" ? "permission" : "question")
@@ -2180,7 +2182,10 @@ export function ChatView({
             isLoadingEarlier={isLoadingEarlier}
             focusMessageRequest={focusRequest}
             onFocusMessageResult={handleFocusMessageResult}
-            placeholder={composerPlaceholder(activeAgent?.name, activeDiscussion.status, activeStopReason)}
+            placeholder={composerPlaceholder(activeAgent?.name, activeDiscussion.status, activeStopReason, {
+              memory: uiText("memoryStopPlaceholder"),
+              talk: name => uiText("chatWithAgent", { name }),
+            })}
             header={chatHeader}
             speechBackend={voiceSurface?.microphoneReserved ? undefined : speechBackend}
             pushToTalkKey={pushToTalk.key}

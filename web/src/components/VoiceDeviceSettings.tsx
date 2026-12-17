@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react"
-import { Button, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, SettingRow, Switch } from "@redbamboo/ui"
+import { Button, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, SettingRow, Switch, useUiTranslation } from "@redbamboo/ui"
 import { useLocalSettings } from "../hooks/use-local-settings"
 import { setSettings as setLocalSettings } from "../lib/settings-store"
 import { supportsVoiceOutputSelection } from "../lib/voice-audio-devices"
@@ -15,11 +15,8 @@ function listedDevices(devices: MediaDeviceInfo[], kind: MediaDeviceKind): Media
   })
 }
 
-function deviceLabel(device: MediaDeviceInfo, index: number, fallback: string): string {
-  return device.label || `${fallback} ${index + 1}`
-}
-
 export function VoiceDeviceSettings() {
+  const { t, locale } = useUiTranslation("nova")
   const settings = useLocalSettings()
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([])
   const [deviceError, setDeviceError] = useState<string | null>(null)
@@ -29,14 +26,14 @@ export function VoiceDeviceSettings() {
 
   const refreshDevices = useCallback(async () => {
     if (!mediaDevices?.enumerateDevices) {
-      setDeviceError("This browser cannot list audio devices.")
+      setDeviceError("cannotListAudio")
       return
     }
     try {
       setDevices(await mediaDevices.enumerateDevices())
       setDeviceError(null)
     } catch {
-      setDeviceError("Audio devices could not be listed.")
+      setDeviceError("audioListError")
     }
   }, [mediaDevices])
 
@@ -56,7 +53,7 @@ export function VoiceDeviceSettings() {
       stream.getTracks().forEach(track => track.stop())
       await refreshDevices()
     } catch {
-      setDeviceError("Microphone access was not granted, so device names remain hidden.")
+      setDeviceError("microphoneAccessDenied")
     } finally {
       setRequestingAccess(false)
     }
@@ -80,28 +77,28 @@ export function VoiceDeviceSettings() {
     if (Object.keys(labels).length > 0) setLocalSettings(labels)
   }, [selectedInput?.label, selectedOutput?.label, settings.voiceInputDeviceLabel, settings.voiceOutputDeviceLabel])
 
+  const deviceLabel = (device: MediaDeviceInfo, index: number, fallback: string) =>
+    device.label || `${fallback} ${locale.number(index + 1)}`
   const inputValue = settings.voiceInputDeviceId || SYSTEM_DEFAULT_DEVICE
   const outputValue = settings.voiceOutputDeviceId || SYSTEM_DEFAULT_DEVICE
   const inputDisplayName = settings.voiceInputDeviceId
     ? selectedInput
-      ? deviceLabel(selectedInput, inputDevices.indexOf(selectedInput), "Microphone")
-      : settings.voiceInputDeviceLabel || "Unavailable microphone"
-    : "System default"
+      ? deviceLabel(selectedInput, inputDevices.indexOf(selectedInput), t("microphone"))
+      : settings.voiceInputDeviceLabel || t("unavailableMicrophone")
+    : t("systemDefault")
   const outputDisplayName = settings.voiceOutputDeviceId
     ? selectedOutput
-      ? deviceLabel(selectedOutput, outputDevices.indexOf(selectedOutput), "Speaker")
-      : settings.voiceOutputDeviceLabel || "Unavailable speaker"
-    : "System default"
-  const microphoneHint = deviceError
-    ? `Choose the input for the next Natural Voice session. ${deviceError}`
-    : "Choose the input for the next Natural Voice session."
+      ? deviceLabel(selectedOutput, outputDevices.indexOf(selectedOutput), t("speaker"))
+      : settings.voiceOutputDeviceLabel || t("unavailableSpeaker")
+    : t("systemDefault")
+  const microphoneHint = deviceError ? `${t("microphoneHint")} ${t(deviceError)}` : t("microphoneHint")
   const speakerHint = outputSelectionSupported
-    ? "Choose where Nova plays the next Natural Voice session."
-    : "This browser does not support choosing a speaker; audio uses the system default."
+    ? t("speakerHint")
+    : t("speakerUnsupported")
 
   return (
     <>
-      <SettingRow label="Microphone" hint={microphoneHint}>
+      <SettingRow label={t("microphone")} hint={microphoneHint}>
         <div className="flex items-center gap-2">
           {labelsHidden && (
             <Button
@@ -111,7 +108,7 @@ export function VoiceDeviceSettings() {
               disabled={requestingAccess}
               onClick={() => { void grantMicrophoneAccess() }}
             >
-              {requestingAccess ? "Requesting…" : "Allow access"}
+              {requestingAccess ? t("requestingAudio") : t("allowAudio")}
             </Button>
           )}
           <Select
@@ -126,26 +123,26 @@ export function VoiceDeviceSettings() {
               })
             }}
           >
-            <SelectTrigger className="w-56 max-w-[min(14rem,45vw)]" aria-label="Microphone">
+            <SelectTrigger className="w-56 max-w-[min(14rem,45vw)]" aria-label={t("microphone")}>
               <SelectValue>{inputDisplayName}</SelectValue>
             </SelectTrigger>
             <SelectContent align="end">
-              <SelectItem value={SYSTEM_DEFAULT_DEVICE}>System default</SelectItem>
+              <SelectItem value={SYSTEM_DEFAULT_DEVICE}>{t("systemDefault")}</SelectItem>
               {settings.voiceInputDeviceId && !selectedInput && (
                 <SelectItem value={settings.voiceInputDeviceId}>
-                  {settings.voiceInputDeviceLabel || "Saved microphone"} (unavailable)
+                  {t("deviceUnavailable", { name: settings.voiceInputDeviceLabel || t("savedMicrophone") })}
                 </SelectItem>
               )}
               {inputDevices.map((device, index) => (
                 <SelectItem key={device.deviceId} value={device.deviceId}>
-                  {deviceLabel(device, index, "Microphone")}
+                  {deviceLabel(device, index, t("microphone"))}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
         </div>
       </SettingRow>
-      <SettingRow label="Speaker" hint={speakerHint}>
+      <SettingRow label={t("speaker")} hint={speakerHint}>
         <Select
           value={outputValue}
           disabled={!outputSelectionSupported || !mediaDevices?.enumerateDevices}
@@ -158,32 +155,32 @@ export function VoiceDeviceSettings() {
             })
           }}
         >
-          <SelectTrigger className="w-56 max-w-[min(14rem,45vw)]" aria-label="Speaker">
+          <SelectTrigger className="w-56 max-w-[min(14rem,45vw)]" aria-label={t("speaker")}>
             <SelectValue>{outputDisplayName}</SelectValue>
           </SelectTrigger>
           <SelectContent align="end">
-            <SelectItem value={SYSTEM_DEFAULT_DEVICE}>System default</SelectItem>
+            <SelectItem value={SYSTEM_DEFAULT_DEVICE}>{t("systemDefault")}</SelectItem>
             {settings.voiceOutputDeviceId && !selectedOutput && (
               <SelectItem value={settings.voiceOutputDeviceId}>
-                {settings.voiceOutputDeviceLabel || "Saved speaker"} (unavailable)
+                {t("deviceUnavailable", { name: settings.voiceOutputDeviceLabel || t("savedSpeaker") })}
               </SelectItem>
             )}
             {outputDevices.map((device, index) => (
               <SelectItem key={device.deviceId} value={device.deviceId}>
-                {deviceLabel(device, index, "Speaker")}
+                {deviceLabel(device, index, t("speaker"))}
               </SelectItem>
             ))}
           </SelectContent>
         </Select>
       </SettingRow>
       <SettingRow
-        label="Voice processing"
-        hint="Echo cancellation, noise suppression, and auto gain apply on the next session. Turn this off for virtual cables or line inputs."
+        label={t("voiceProcessing")}
+        hint={t("voiceProcessingHelp")}
       >
         <Switch
           checked={settings.voiceProcessing}
           onCheckedChange={voiceProcessing => setLocalSettings({ voiceProcessing })}
-          aria-label="Voice processing"
+          aria-label={t("voiceProcessing")}
         />
       </SettingRow>
     </>

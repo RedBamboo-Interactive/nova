@@ -73,10 +73,13 @@ export const MEMORY_STOP_REASON = "memory_limit"
  * one. State, not a record: it follows the session's status and stop reason, so it is right on load, reopen,
  * selection and reconnect, and gone the moment the discussion is no longer stopped for memory.
  */
-export function composerPlaceholder(agentName: string | undefined, status: DiscussionInfo["status"] | undefined, stopReason?: string | null): string {
+export function composerPlaceholder(agentName: string | undefined, status: DiscussionInfo["status"] | undefined, stopReason?: string | null, copy = {
+  memory: "Stopped for memory. Send a message here to continue.",
+  talk: (name: string) => `Talk to ${name}...`,
+}): string {
   return status === "stopped" && stopReason === MEMORY_STOP_REASON
-    ? "Stopped for memory. Send a message here to continue."
-    : `Talk to ${agentName ?? "Nova"}...`
+    ? copy.memory
+    : copy.talk(agentName ?? "Nova")
 }
 
 /** The stop reason worth remembering from one session read: only a Stopped session has one. */

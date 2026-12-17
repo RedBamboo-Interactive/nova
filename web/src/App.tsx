@@ -1,4 +1,5 @@
 import { useEffect, useRef, useMemo, useState, createContext, useContext } from "react"
+import { useUiTranslation } from "@redbamboo/ui"
 import { useRoutes, useLocation } from "react-router-dom"
 import {
   useWsSubscribe,
@@ -96,20 +97,21 @@ function WsDiscussionBridge({ discRef }: { discRef: React.RefObject<DiscussionsH
  * the discussion state shared across them.
  */
 function NovaRoutes() {
+  const { language, t } = useUiTranslation("nova")
   const { discussions, archivedDiscussions, activeDiscussion } = useDisc()
   const now = useDiscussionDisplayDay()
   const routes = useMemo(() => {
-    const titleOf = createDiscussionTitleResolver([...discussions, ...archivedDiscussions], { now })
+    const titleOf = createDiscussionTitleResolver([...discussions, ...archivedDiscussions], { now, locale: language, dailyLabel: t("dailyDiscussion") })
     return createRoutes(id => {
       // Selection can get ahead of the router. Resolve the title for this route's own ID.
       const discussion = activeDiscussion?.id === id
         ? activeDiscussion
         : resolveKnownDiscussion(discussions, archivedDiscussions, id)
-      if (!discussion) return "Discussion"
+      if (!discussion) return t("discussion")
       if (discussion.type === "heartbeat") return "Heartbeat"
-      return titleOf(discussion) || "New Discussion"
+      return titleOf(discussion) || t("newDiscussion")
     })
-  }, [discussions, archivedDiscussions, activeDiscussion, now])
+  }, [discussions, archivedDiscussions, activeDiscussion, now, language, t])
   const element = useRoutes(routes)
   const { pathname } = useLocation()
   usePluginBreadcrumbs(routes, "/apps/nova", pathname)

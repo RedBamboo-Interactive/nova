@@ -21,7 +21,7 @@
     "build:pkg": "vite build",
     "lint": "echo ok",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-strip-types --test \"src/**/*.test.ts\""
+    "test": "node -e \"require('@redbamboo/ui/check-ui-copy').checkUiCopy()\" && node --experimental-strip-types --test \"src/**/*.test.ts\""
   },
   "dependencies": {
     "@redbamboo/chat": "link:../../redbamboo-packages/packages/chat",

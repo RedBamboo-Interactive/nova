@@ -8,6 +8,8 @@ export interface DisplayTitleOptions {
   locale?: string | string[]
   /** Viewer time zone; omitted means the browser's. */
   timeZone?: string
+  /** Localized fallback when an existing daily discussion has an invalid creation date. */
+  dailyLabel?: string
   /** Decides whether the year is shown; omitted means the current time. */
   now?: Date
 }
@@ -37,7 +39,7 @@ export function createDiscussionTitleResolver(
   peers: readonly DisplayTitleSubject[],
   options: DisplayTitleOptions = {},
 ): DiscussionTitleResolver {
-  const { locale, timeZone, now = new Date() } = options
+  const { locale, timeZone, now = new Date(), dailyLabel = DAILY_DISCUSSION_LABEL } = options
   const dayFormat = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" })
   const dateOptions = { timeZone, weekday: "long", day: "numeric", month: "short" } as const
   const dateFormat = new Intl.DateTimeFormat(locale, dateOptions)
@@ -74,7 +76,7 @@ export function createDiscussionTitleResolver(
     if (title) return title
     if (discussion.type !== "live") return null
     const start = liveStart(discussion)
-    if (!start) return DAILY_DISCUSSION_LABEL
+    if (!start) return dailyLabel
     const day = dayFormat.format(start)
     if (day === currentDay && discussion.status !== "archived" && discussion.status !== "archiving") return today
     const ids = sameDay.get(dayKey(discussion, start))

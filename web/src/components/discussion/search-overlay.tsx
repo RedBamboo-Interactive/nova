@@ -1,4 +1,4 @@
-import { useUiTranslation } from "@redbamboo/ui"
+import { getLocaleFormatter, useUiTranslation } from "@redbamboo/ui"
 import { translateUi } from "../../localization"
 import { createContext, Fragment, useEffect, useId, useRef, useState } from "react"
 import {
@@ -120,10 +120,10 @@ function formatActivity(iso: string) {
   const date = new Date(iso)
   if (Number.isNaN(date.getTime())) return ""
   const now = new Date()
-  if (date.toDateString() === now.toDateString()) return "Today"
-  return new Intl.DateTimeFormat(undefined, {
+  if (date.toDateString() === now.toDateString()) return translateUi("today")
+  return getLocaleFormatter().date(date, {
     day: "numeric", month: "short", year: date.getFullYear() === now.getFullYear() ? undefined : "numeric",
-  }).format(date)
+  })
 }
 
 interface Props {
@@ -141,7 +141,7 @@ export function SearchOverlay({ agents, onClose, onNavigate }: Props) {
 }
 
 function SearchContent({ agents, onNavigate }: Pick<Props, "agents" | "onNavigate">) {
-  const { t: uiText } = useUiTranslation("nova")
+  const { t: uiText, language } = useUiTranslation("nova")
   const [query, setQuery] = useState("")
   const [scope, setScope] = useState("all")
   const [agent, setAgent] = useState("")
@@ -177,13 +177,13 @@ function SearchContent({ agents, onNavigate }: Pick<Props, "agents" | "onNavigat
   const current = completed?.key === requestKey ? completed : undefined
   const results = current?.data?.results ?? []
   const now = useDiscussionDisplayDay()
-  const titleOf = createDiscussionTitleResolver(results.flatMap(result => result.discussion ? [result.discussion] : []), { now })
+  const titleOf = createDiscussionTitleResolver(results.flatMap(result => result.discussion ? [result.discussion] : []), { now, locale: language, dailyLabel: uiText("dailyDiscussion") })
   const agentOptions = [ALL_AGENTS, ...agents.map(item => ({
     value: item.id, label: item.name, icon: "ph-user", agent: item,
   }))]
   const filtered = scope !== "all" || activeAgent !== "" || status !== ""
-  const placeholder = scope === "titles" ? "Search discussion titles…"
-    : scope === "messages" ? "Search discussion messages…" : "Search titles and messages…"
+  const placeholder = uiText(scope === "titles" ? "searchTitlesPlaceholder"
+    : scope === "messages" ? "searchMessagesPlaceholder" : "searchAllPlaceholder")
 
   function resetFilters() {
     setScope("all")

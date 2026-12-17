@@ -15,7 +15,7 @@ import { SUMMARY_SETTINGS_CHANGED } from "../lib/discussion-summaries"
 const summarySettingsExecution = createExecutionTokenClient("redleaf")
 const summarySettingsPath = "/api/apps/nova/discussion-summaries/settings"
 
-const WORK_STEP_OPTIONS = [["detailed", "Detailed"], ["quiet", "Quiet"], ["minimal", "Minimal"], ["pulse", "Pulse"]] as const
+const WORK_STEP_OPTIONS = ["detailed", "quiet", "minimal", "pulse"] as const
 
 export function NovaSettingsPanel() {
   const { t: uiText } = useUiTranslation("nova")
@@ -109,14 +109,14 @@ export function NovaSettingsPanel() {
       </SettingRow>
       <SettingRow label={uiText("workSteps")} hint={uiText("howMuchOfNovasWorkShowsUnder")}>
         <div role="radiogroup" aria-label={uiText("workSteps")} data-setting-path="friezeDensity"
-          className="flex shrink-0 gap-0.5 rounded-lg bg-overlay-6 p-0.5">
-          {WORK_STEP_OPTIONS.map(([value, label]) => (
+          className="flex flex-wrap justify-end gap-0.5 rounded-lg bg-overlay-6 p-0.5">
+          {WORK_STEP_OPTIONS.map(value => (
             <label key={value} className="cursor-pointer">
               <input type="radio" name={workStepsName} value={value} className="peer sr-only"
                 checked={normalizeFriezeDensity(localSettings.friezeDensity) === value}
                 onChange={() => setLocalSettings({ friezeDensity: value })} />
               <span className="block rounded-md px-2 py-1 text-xs text-text-muted hover:text-text-primary peer-checked:bg-overlay-10 peer-checked:text-text-primary peer-focus-visible:outline-2 peer-focus-visible:outline-ring">
-                {label}
+                {uiText(`work.${value}`)}
               </span>
             </label>
           ))}

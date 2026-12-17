@@ -167,8 +167,8 @@ test("Nova wires both retry states into the mounted chat surface", () => {
 
   assert.match(hook, /recordHistoryLoadFailure\([\s\S]*"initial"/)
   assert.match(hook, /recordHistoryLoadFailure\([\s\S]*"earlier"/)
-  assert.match(chatView, /Couldn&apos;t load this discussion/)
-  assert.match(chatView, /Couldn&apos;t load earlier messages/)
+  assert.match(chatView, /uiText\("couldntLoadThisDiscussion"\)/)
+  assert.match(chatView, /uiText\("couldntLoadEarlierMessages"\)/)
   assert.match(chatView, /onClick=\{handleRetryHistory\}/)
   assert.match(chatView, /onClick=\{handleLoadEarlier\}/)
 })

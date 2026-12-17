@@ -18,7 +18,7 @@ import { LiveQuotaBorder } from "./live-quota-ring"
 import { DiscussionThumbnail } from "./discussion-thumbnail"
 import { discussionLabel, discussionSections, groupingIcon, sidebarDiscussionTitle, type DiscussionGroupingSort, type DiscussionGroupingView } from "../../lib/discussion-grouping"
 import { formatOwningApp } from "../../lib/discussion-owner"
-import { createDiscussionTitleResolver, DAILY_DISCUSSION_LABEL, discussionTitleLookup } from "../../lib/discussion-display-title"
+import { createDiscussionTitleResolver, discussionTitleLookup } from "../../lib/discussion-display-title"
 import { useDiscussionDisplayDay } from "./discussion-display-day"
 import type { DiscussionSummaryView } from "../../lib/discussion-summaries"
 import { STATE_COLOURS, discussionStateResolver, strongestState, type AwaitingAnswer, type DiscussionState } from "../../lib/discussion-state"
@@ -148,7 +148,7 @@ interface Props {
 const NO_HEARTBEATS: ReadonlySet<string | null> = new Set()
 
 export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, offlineSessionNodes, loadState, onRetryLoad, delegationActivity, backgroundTasks, awaitingAnswer = {}, summaryViews, activeDiscussionId, onSelect, onArchive, onRotate, onDismiss, onRowAction, onUpdateTitle, onFloat, onStop, getAgent, heartbeatAgents = NO_HEARTBEATS, iconMode = "agent-avatar", grouping = null, groupingEnabled = false, refineTitles, groupingLoading = false, groupingUnavailable = false, groupingRetryPending = false, onRetryGrouping, collapsedGroups, onToggleGroup, groupSort, onReorderGroups, archiveMode = false, archiveQuery = "", archiveHasMore = false, onArchiveQueryChange, onExitArchiveMode, onLoadMoreArchived }: Props) {
-  const { t: uiText } = useUiTranslation("nova")
+  const { t: uiText, language, locale } = useUiTranslation("nova")
   const sidebarSelectionId = resolveLiveSidebarSelection(discussions, activeDiscussionId)
   const { live, chat } = useMemo(() => {
     const live: DiscussionInfo[] = []
@@ -160,11 +160,13 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
     return { live, chat }
   }, [discussions])
   const now = useDiscussionDisplayDay()
-  const titleOf = useMemo(() => createDiscussionTitleResolver(discussions, { now }), [discussions, now])
+  const dailyLabel = uiText("dailyDiscussion")
+  const titleOf = useMemo(() => createDiscussionTitleResolver(discussions, { now, locale: language, dailyLabel }),
+    [discussions, now, language, dailyLabel])
   // Every row, chat or LIVE, and every collapsed group reads its state here and nowhere else.
   const stateOf = useMemo(() => discussionStateResolver({ delegationActivity, backgroundTasks, awaitingAnswer, summaryViews, heartbeatAgents,
-    titleOf: discussionTitleLookup(discussions, { now }), offlineSessionNodes }),
-  [delegationActivity, backgroundTasks, awaitingAnswer, summaryViews, heartbeatAgents, discussions, offlineSessionNodes, now])
+    titleOf: discussionTitleLookup(discussions, { now, locale: language, dailyLabel }), offlineSessionNodes }),
+  [delegationActivity, backgroundTasks, awaitingAnswer, summaryViews, heartbeatAgents, discussions, offlineSessionNodes, now, language, dailyLabel])
   const sections = useMemo(() => groupingEnabled
     ? discussionSections(chat, grouping, groupSort)
     : discussionSections(chat, null, { ...groupSort, groupFor: undefined }),
@@ -182,7 +184,7 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
   const liveDividerAfter = chat.length > 0 ? live.at(-1)?.id : undefined
 
   const renderLiveItem = useCallback((discussion: DiscussionInfo) => {
-    const title = titleOf(discussion) ?? DAILY_DISCUSSION_LABEL
+    const title = titleOf(discussion) ?? dailyLabel
     const unread = isDiscussionUnread(discussion)
     const state = stateOf(discussion)
     const agent = getAgent?.(discussion.agentId)
@@ -220,7 +222,7 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
           unread ? "[&_[data-slot=item-list-title]]:font-semibold" : "",
         ].filter(Boolean).join(" ")}
         title={<span className="text-status-live">{title}</span>}
-        subtitle={formatRelative(discussion.lastActivity)}
+        subtitle={locale.relativeFrom(new Date(discussion.lastActivity))}
         trailing={
           <div className="flex items-center gap-1.5">
             {unread && (
@@ -291,7 +293,7 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
         ].filter(Boolean).join(" ")}
         title={sidebarDiscussionTitle(discussion, refineTitles ? label?.label : undefined)}
         badge={<DiscussionBehaviourMarks discussion={discussion} />}
-        subtitle={<span className="flex min-w-0 items-baseline gap-1.5"><span className="shrink-0">{formatRelative(discussion.lastActivity)}</span>{label && iconMode !== "agent-avatar" && agent && <span>· {agent.name}</span>}{discussion.ownedBy && <span>· {formatOwningApp(discussion.ownedBy.app)}</span>}</span>}
+        subtitle={<span className="flex min-w-0 items-baseline gap-1.5"><span className="shrink-0">{locale.relativeFrom(new Date(discussion.lastActivity))}</span>{label && iconMode !== "agent-avatar" && agent && <span>· {agent.name}</span>}{discussion.ownedBy && <span>· {formatOwningApp(discussion.ownedBy.app)}</span>}</span>}
         trailing={
           discussion.status !== "archived" ? (
             <div className="flex items-center gap-1.5">
@@ -336,7 +338,7 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
           }
           subtitle={item.searchSnippet
             ? <span className="block truncate">{item.searchSnippet}</span>
-            : formatRelative(discussion.lastActivity)}
+            : locale.relativeFrom(new Date(discussion.lastActivity))}
         />
       </div>
     )
@@ -498,8 +500,8 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
                             {collapsed && (
                               <span className="inline-flex shrink-0 items-center gap-2">
                                 <span data-slot="discussion-group-count" className="text-right tabular-nums">
-                                  {section.items.length}
-                                  <span className="sr-only"> {section.items.length === 1 ? "discussion" : "discussions"}</span>
+                                  <span aria-hidden="true">{locale.number(section.items.length)}</span>
+                                  <span className="sr-only">{uiText("discussionCount", { count: section.items.length })}</span>
                                 </span>
                                 <span data-slot="discussion-group-status" className="inline-flex h-4 min-w-4 shrink-0 items-center justify-center">
                                   <CollapsedGroupStatus discussions={section.items} stateOf={stateOf} />
@@ -530,9 +532,9 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
                               return <button
                                 key={direction}
                                 type="button"
-                                aria-label={uiText("move", { v0: name, v1: move })}
+                                aria-label={uiText("move", { v0: name ?? "", v1: uiText("moveDirection", { direction: move }) })}
                                 aria-disabled={!target}
-                                title={uiText("move2", { v0: move })}
+                                title={uiText("move2", { v0: uiText("moveDirection", { direction: move }) })}
                                 className="flex size-8 items-center justify-center rounded-md aria-disabled:opacity-40 aria-[disabled=false]:hover:bg-overlay-6 aria-[disabled=false]:hover:text-contrast focus-visible:outline focus-visible:outline-accent-teal"
                                 onClick={() => { if (target) onReorderGroups(key, target, groupNames) }}
                               >
@@ -558,7 +560,7 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
           ) : <ItemList
             items={sections[0]?.items ?? chat}
             keyFn={(d) => d.id}
-            emptyMessage="No discussions yet"
+            emptyMessage={uiText("noDiscussionsYet")}
             renderItem={renderChatItem}
           />
         )}
@@ -566,14 +568,3 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
     </div>
   )
 })
-
-function formatRelative(iso: string): string {
-  const diff = Date.now() - new Date(iso).getTime()
-  const mins = Math.floor(diff / 60000)
-  if (mins < 1) return "Just now"
-  if (mins < 60) return `${mins}m ago`
-  const hours = Math.floor(mins / 60)
-  if (hours < 24) return `${hours}h ago`
-  const days = Math.floor(hours / 24)
-  return `${days}d ago`
-}

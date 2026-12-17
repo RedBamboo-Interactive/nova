@@ -10,11 +10,12 @@ import { discussionIconMode, discussionIconOptions, setDiscussionIconMode, setSe
 
 export function DiscussionSettingSelect<Value extends string>({ label, options, value, onChange, disabled }: {
   label: string
-  options: readonly { value: Value; label: string }[]
+  options: readonly { value: Value }[]
   value: Value
   onChange: (value: Value) => void
   disabled?: boolean
 }) {
+  const { t } = useUiTranslation("nova")
   return (
     <Select
       value={value}
@@ -25,10 +26,10 @@ export function DiscussionSettingSelect<Value extends string>({ label, options, 
       }}
     >
       <SelectTrigger className="w-40 max-w-[57%] shrink-0" aria-label={label}>
-        <SelectValue className="min-w-0 truncate">{options.find(option => option.value === value)?.label}</SelectValue>
+        <SelectValue className="min-w-0 truncate">{t(`option.${value}`)}</SelectValue>
       </SelectTrigger>
       <SelectContent alignItemWithTrigger={false} className="min-w-(--anchor-width)">
-        {options.map(option => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}
+        {options.map(option => <SelectItem key={option.value} value={option.value}>{t(`option.${option.value}`)}</SelectItem>)}
       </SelectContent>
     </Select>
   )
