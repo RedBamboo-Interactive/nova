@@ -1,4 +1,4 @@
-import { useUiTranslation } from "@redbamboo/ui"
+import { useUiText } from "../localization"
 import { useState, useEffect, useRef } from "react"
 import { api } from "../lib/api"
 import type { AgentInfo } from "../lib/types"
@@ -48,7 +48,7 @@ interface Props {
 }
 
 export function NewDiscussionPicker({ open, onClose, onSelect }: Props) {
-  const { t: uiText } = useUiTranslation("nova")
+  const { t: uiText } = useUiText()
   const environment = useUiEnvironment()
   const [agents, setAgents] = useState<AgentInfo[]>([])
   const [loading, setLoading] = useState(false)

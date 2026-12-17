@@ -1,5 +1,5 @@
+import { useUiText } from "./localization"
 import { useEffect, useRef, useMemo, useState, createContext, useContext } from "react"
-import { useUiTranslation } from "@redbamboo/ui"
 import { useRoutes, useLocation } from "react-router-dom"
 import {
   useWsSubscribe,
@@ -97,7 +97,7 @@ function WsDiscussionBridge({ discRef }: { discRef: React.RefObject<DiscussionsH
  * the discussion state shared across them.
  */
 function NovaRoutes() {
-  const { language, t } = useUiTranslation("nova")
+  const { language, t } = useUiText()
   const { discussions, archivedDiscussions, activeDiscussion } = useDisc()
   const now = useDiscussionDisplayDay()
   const routes = useMemo(() => {

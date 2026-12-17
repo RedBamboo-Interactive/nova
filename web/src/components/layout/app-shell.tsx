@@ -1,4 +1,4 @@
-import { useUiTranslation } from "@redbamboo/ui"
+import { useUiText } from "../../localization"
 import { useState, useEffect, useCallback } from "react"
 import { useNavigate } from "react-router-dom"
 import { useCommand } from "@redbamboo/utility"
@@ -15,7 +15,7 @@ import { novaExecution } from "../../lib/api"
  * throughout Nova's chat routes.
  */
 function DiscussionCommands({ navigate, onNewDiscussion }: { navigate: (path: string) => void; onNewDiscussion: () => void }) {
-  const { t: uiText } = useUiTranslation("nova")
+  const { t: uiText } = useUiText()
   const {
     discussions,
     activeDiscussion,
@@ -110,7 +110,7 @@ function DiscussionCommands({ navigate, onNewDiscussion }: { navigate: (path: st
 }
 
 function SearchCommand({ onOpen }: { onOpen: () => void }) {
-  const { t: uiText } = useUiTranslation("nova")
+  const { t: uiText } = useUiText()
   useCommand("nova-search-conversations", {
     label: uiText("searchDiscussions2"),
     description: uiText("searchDiscussionTitlesAndMessagesWithAgent"),

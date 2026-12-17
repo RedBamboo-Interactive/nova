@@ -1,4 +1,4 @@
-import { useUiTranslation } from "@redbamboo/ui"
+import { useUiText } from "../localization"
 import { useEffect, useId, useState } from "react"
 import { KeyCaptureInput, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, SettingRow, SectionHeader, Switch, useToast, useUiEnvironment } from "@redbamboo/ui"
 import { composerFocusSettingsStore, normalizePushToTalkKey, pushToTalkSettingsStore, useComposerFocusSettings, usePushToTalkSettings, type ComposerAutoFocusMode } from "@redbamboo/chat"
@@ -18,7 +18,7 @@ const summarySettingsPath = "/api/apps/nova/discussion-summaries/settings"
 const WORK_STEP_OPTIONS = ["detailed", "quiet", "minimal", "pulse"] as const
 
 export function NovaSettingsPanel() {
-  const { t: uiText } = useUiTranslation("nova")
+  const { t: uiText } = useUiText()
   const localSettings = useLocalSettings()
   const groupingMode = discussionGroupingMode(localSettings)
   const groupingEnabled = groupingMode !== "none"
@@ -52,7 +52,7 @@ export function NovaSettingsPanel() {
   }
 
   return (
-    <div>
+    <div className="[&_[data-slot=setting-row]>div]:flex-wrap [&_[data-slot=setting-row]>div]:gap-y-2">
       <SectionHeader>{uiText("appearance")}</SectionHeader>
       <SettingRow label={uiText("showAvatar")}>
         <Switch
@@ -95,8 +95,8 @@ export function NovaSettingsPanel() {
           value={composerFocus.autoFocusMode}
           onValueChange={(value: unknown) => composerFocusSettingsStore.set({ autoFocusMode: value as ComposerAutoFocusMode })}
         >
-          <SelectTrigger className="w-40">
-            <SelectValue>
+          <SelectTrigger className="ml-auto w-40 min-w-0 max-w-full">
+            <SelectValue className="min-w-0 truncate">
               {composerFocus.autoFocusMode === "desktop-only" ? uiText("desktopOnly") : composerFocus.autoFocusMode === "always" ? uiText("always") : uiText("never")}
             </SelectValue>
           </SelectTrigger>
@@ -110,13 +110,13 @@ export function NovaSettingsPanel() {
       <div className="[&>[data-slot=setting-row]>div]:flex-wrap [&>[data-slot=setting-row]>div]:gap-y-2">
         <SettingRow label={uiText("workSteps")} hint={uiText("howMuchOfNovasWorkShowsUnder")}>
           <div role="radiogroup" aria-label={uiText("workSteps")} data-setting-path="friezeDensity"
-            className="ml-auto flex shrink-0 gap-0.5 whitespace-nowrap rounded-lg bg-overlay-6 p-0.5">
+            className="ml-auto flex max-w-full flex-wrap justify-end gap-0.5 rounded-lg bg-overlay-6 p-0.5">
             {WORK_STEP_OPTIONS.map(value => (
               <label key={value} className="cursor-pointer">
                 <input type="radio" name={workStepsName} value={value} className="peer sr-only"
                   checked={normalizeFriezeDensity(localSettings.friezeDensity) === value}
                   onChange={() => setLocalSettings({ friezeDensity: value })} />
-                <span className="block rounded-md px-2 py-1 text-xs text-text-muted hover:text-text-primary peer-checked:bg-overlay-10 peer-checked:text-text-primary peer-focus-visible:outline-2 peer-focus-visible:outline-ring">
+                <span className="block rounded-md px-2 py-1 text-center text-xs text-text-muted hover:text-text-primary peer-checked:bg-overlay-10 peer-checked:text-text-primary peer-focus-visible:outline-2 peer-focus-visible:outline-ring">
                   {uiText(`work.${value}`)}
                 </span>
               </label>

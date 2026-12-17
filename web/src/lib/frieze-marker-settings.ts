@@ -59,8 +59,8 @@ export function setFriezeMarkerShown(
   return { ...current, [scope]: shown ? without : [...without, key] }
 }
 
-export interface FriezeMarkerSettingRow {
-  key: string
+export interface FriezeMarkerSettingRow<Key extends string = string> {
+  key: Key
   name: string
   color: string | null
   /** Event dots are round; everything else is a square. */
@@ -93,9 +93,11 @@ export function eventMarkerRows(types: readonly EventType[]): FriezeMarkerSettin
     }))
 }
 
-export function activityMarkerRows(): FriezeMarkerSettingRow[] {
+type ActivityMarkerKey = `tool:${FriezeToolCategory}` | "thinking" | typeof JOB_MARKER_KEY
+
+export function activityMarkerRows(): FriezeMarkerSettingRow<ActivityMarkerKey>[] {
   return [
-    ...FRIEZE_TOOL_CATEGORIES.map(category => ({ key: `tool:${category}`, ...TOOL_ROWS[category], shape: "square" as const })),
+    ...FRIEZE_TOOL_CATEGORIES.map(category => ({ key: `tool:${category}` as const, ...TOOL_ROWS[category], shape: "square" as const })),
     { key: "thinking", name: "Thinking", color: "var(--color-domain-imagination, #7C4DFF)", shape: "square" },
     { key: JOB_MARKER_KEY, name: "Jobs", color: TOOL_ROWS.agent.color, shape: "square" },
   ]

@@ -21,7 +21,10 @@
     "build:pkg": "vite build",
     "lint": "echo ok",
     "typecheck": "tsc --noEmit",
-    "test": "node -e \"require('@redbamboo/ui/check-ui-copy').checkUiCopy()\" && node --experimental-strip-types --test \"src/**/*.test.ts\""
+    "test": "pnpm locales:check && node -e \"require('@redbamboo/ui/check-ui-copy').checkUiCopy()\" && node --experimental-strip-types --test \"src/**/*.test.ts\"",
+    "locales:check": "node -e \"require('@redbamboo/ui/check-locales').checkLocales()\"",
+    "locales:sync": "node -e \"require('@redbamboo/ui/check-locales').checkLocales({ write: true, args: process.argv.slice(1) })\" --",
+    "locales:draft": "node -e \"require('@redbamboo/ui/check-locales').draftLocale(process.argv[1])\" --"
   },
   "dependencies": {
     "@redbamboo/chat": "link:../../redbamboo-packages/packages/chat",
@@ -45,5 +48,9 @@
     "tailwindcss": "^4.2.4",
     "typescript": "~6.0.2",
     "vite": "^8.3.6"
+  },
+  "leafLocalization": {
+    "core": true,
+    "owner": "nova"
   }
 }

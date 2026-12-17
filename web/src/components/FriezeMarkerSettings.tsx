@@ -1,4 +1,5 @@
-import { Collapsible, CollapsibleContent, CollapsibleTrigger, Switch, useUiTranslation } from "@redbamboo/ui"
+import { useUiText } from "../localization"
+import { Collapsible, CollapsibleContent, CollapsibleTrigger, Switch } from "@redbamboo/ui"
 import { useEventTypes } from "../hooks/use-event-types"
 import { useLocalSettings } from "../hooks/use-local-settings"
 import {
@@ -24,7 +25,7 @@ const COLUMNS = "grid grid-cols-[minmax(0,1fr)_4.5rem_5.5rem] items-center gap-x
  * appears here by itself. Hiding is display only.
  */
 export function FriezeMarkerSettings() {
-  const { t, locale } = useUiTranslation("nova")
+  const { t, locale } = useUiText()
   const { hiddenFriezeMarkers } = useLocalSettings()
   const hidden = normalizeHiddenFriezeMarkers(hiddenFriezeMarkers)
   const { types } = useEventTypes()
@@ -37,8 +38,7 @@ export function FriezeMarkerSettings() {
     hidden.discussions.length && t("hiddenDiscussions", { count: hidden.discussions.length }),
   ].filter((segment): segment is string => Boolean(segment))
 
-  const markerRow = (row: FriezeMarkerSettingRow) => {
-    const name = row.key.startsWith("event:") ? row.name : t(`marker.${row.key}`)
+  const markerRow = (row: FriezeMarkerSettingRow, name: string) => {
     return (
       <div key={row.key} data-slot="frieze-marker-setting" data-marker-key={row.key} className={`${COLUMNS} py-1.5`}>
       <span className="flex min-w-0 items-center gap-2 text-sm text-text-muted">
@@ -64,13 +64,13 @@ export function FriezeMarkerSettings() {
     )
   }
 
-  const group = (title: string, rows: FriezeMarkerSettingRow[]) => (
+  const group = <Row extends FriezeMarkerSettingRow>(title: string, rows: Row[], name: (row: Row) => string) => (
     <div className="pt-2">
       <div className={`${COLUMNS} pb-1 text-[11px] font-medium text-text-disabled`}>
         <span>{title}</span>
         {SCOPES.map(({ scope, labelKey }) => <span key={scope} className="text-center">{t(labelKey)}</span>)}
       </div>
-      {rows.map(markerRow)}
+      {rows.map(row => markerRow(row, name(row)))}
     </div>
   )
 
@@ -90,8 +90,8 @@ export function FriezeMarkerSettings() {
         <p className="text-xs text-muted-a60 mt-1 leading-relaxed">
           {t("markerVisibilityHelp")}
         </p>
-        {group(t("events"), eventMarkerRows(types))}
-        {group(t("activity"), activityMarkerRows())}
+        {group(t("events"), eventMarkerRows(types), row => row.name)}
+        {group(t("activity"), activityMarkerRows(), row => t(`marker.${row.key}`))}
       </CollapsibleContent>
     </Collapsible>
   )

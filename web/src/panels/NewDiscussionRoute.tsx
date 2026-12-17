@@ -1,4 +1,4 @@
-import { useUiTranslation } from "@redbamboo/ui"
+import { useUiText } from "../localization"
 import { useEffect, useMemo, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { useUiEnvironment } from "@redbamboo/ui"
@@ -18,7 +18,7 @@ import type { AgentInfo } from "../lib/types"
  * and replaces this URL with the discussion's own so Back and reload never start another one.
  */
 export function NewDiscussionRoute() {
-  const { t: uiText } = useUiTranslation("nova")
+  const { t: uiText } = useUiText()
   const location = useLocation()
   const navigate = useNavigate()
   const environment = useUiEnvironment()

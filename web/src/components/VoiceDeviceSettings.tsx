@@ -1,5 +1,7 @@
+import { useUiText } from "../localization"
+import type { MessageKey } from "../locales/catalogue"
 import { useCallback, useEffect, useState } from "react"
-import { Button, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, SettingRow, Switch, useUiTranslation } from "@redbamboo/ui"
+import { Button, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, SettingRow, Switch } from "@redbamboo/ui"
 import { useLocalSettings } from "../hooks/use-local-settings"
 import { setSettings as setLocalSettings } from "../lib/settings-store"
 import { supportsVoiceOutputSelection } from "../lib/voice-audio-devices"
@@ -16,10 +18,10 @@ function listedDevices(devices: MediaDeviceInfo[], kind: MediaDeviceKind): Media
 }
 
 export function VoiceDeviceSettings() {
-  const { t, locale } = useUiTranslation("nova")
+  const { t, locale } = useUiText()
   const settings = useLocalSettings()
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([])
-  const [deviceError, setDeviceError] = useState<string | null>(null)
+  const [deviceError, setDeviceError] = useState<MessageKey | null>(null)
   const [requestingAccess, setRequestingAccess] = useState(false)
   const mediaDevices = typeof navigator === "undefined" ? undefined : navigator.mediaDevices
   const outputSelectionSupported = supportsVoiceOutputSelection()

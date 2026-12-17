@@ -1,0 +1,5 @@
+{
+  "workSteps": "Preference label for how Nova shows progress while it works.",
+  "today": "Discussion title for the pinned daily conversation on its local calendar day.",
+  "status": "Label for the state of a discussion."
+}

@@ -1,5 +1,5 @@
-import { getLocaleFormatter, useUiTranslation } from "@redbamboo/ui"
-import { translateUi } from "../../localization"
+import { getLocaleFormatter } from "@redbamboo/ui"
+import { translateUi, useUiText } from "../../localization"
 import { createContext, Fragment, useEffect, useId, useRef, useState } from "react"
 import {
   Button, Dialog, DialogContent, DialogHeader, DialogSearchField, DialogTitle, Select,
@@ -141,7 +141,7 @@ export function SearchOverlay({ agents, onClose, onNavigate }: Props) {
 }
 
 function SearchContent({ agents, onNavigate }: Pick<Props, "agents" | "onNavigate">) {
-  const { t: uiText, language } = useUiTranslation("nova")
+  const { t: uiText, language } = useUiText()
   const [query, setQuery] = useState("")
   const [scope, setScope] = useState("all")
   const [agent, setAgent] = useState("")

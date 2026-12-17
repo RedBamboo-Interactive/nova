@@ -1,4 +1,5 @@
-import { useUiTranslation } from "@redbamboo/ui"
+import { useUiText } from "../../localization"
+import type { MessageKey } from "../../locales/catalogue"
 import { useId, useState } from "react"
 import {
   Button, Popover, PopoverContent, PopoverHeader, PopoverTitle, PopoverTrigger, Select,
@@ -8,14 +9,17 @@ import { useLocalSettings } from "../../hooks/use-local-settings"
 import { discussionGroupingMode, discussionGroupingOptions, discussionGroupSortOptions, groupedDiscussionSortOptions } from "../../lib/discussion-grouping"
 import { discussionIconMode, discussionIconOptions, setDiscussionIconMode, setSettings } from "../../lib/settings-store"
 
-export function DiscussionSettingSelect<Value extends string>({ label, options, value, onChange, disabled }: {
+type OptionKey = Extract<MessageKey, `option.${string}`>
+type OptionValue = OptionKey extends `option.${infer Value}` ? Value : never
+
+export function DiscussionSettingSelect<Value extends OptionValue>({ label, options, value, onChange, disabled }: {
   label: string
   options: readonly { value: Value }[]
   value: Value
   onChange: (value: Value) => void
   disabled?: boolean
 }) {
-  const { t } = useUiTranslation("nova")
+  const { t } = useUiText()
   return (
     <Select
       value={value}
@@ -25,7 +29,7 @@ export function DiscussionSettingSelect<Value extends string>({ label, options, 
         if (option) onChange(option.value)
       }}
     >
-      <SelectTrigger className="w-40 max-w-[57%] shrink-0" aria-label={label}>
+      <SelectTrigger className="ml-auto w-40 min-w-0 max-w-[57%] shrink-0" aria-label={label}>
         <SelectValue className="min-w-0 truncate">{t(`option.${value}`)}</SelectValue>
       </SelectTrigger>
       <SelectContent alignItemWithTrigger={false} className="min-w-(--anchor-width)">
@@ -39,7 +43,7 @@ export function DiscussionListMenu({ archiveMode, onToggleArchive }: {
   archiveMode: boolean
   onToggleArchive: () => void
 }) {
-  const { t: uiText } = useUiTranslation("nova")
+  const { t: uiText } = useUiText()
   const [open, setOpen] = useState(false)
   const titleId = useId()
   const settings = useLocalSettings()

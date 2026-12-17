@@ -1,5 +1,4 @@
-import { useUiTranslation } from "@redbamboo/ui"
-import { translateUi } from "../localization"
+import { translateUi, useUiText } from "../localization"
 import { useState, useCallback, useContext, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, type ButtonHTMLAttributes, type MouseEvent as ReactMouseEvent, type Ref } from "react"
 import { useParams, useNavigate, useLocation } from "react-router-dom"
 import { JournalView } from "../components/journal/journal-view"
@@ -157,7 +156,7 @@ function DiscussionShortcuts({
   share,
   rotate,
 }: DiscussionShortcutsProps) {
-  const { t: uiText } = useUiTranslation("nova")
+  const { t: uiText } = useUiText()
   useCommand("nova-discussion-voice", {
     label: uiText("openVoice"),
     description: uiText("openVoiceCallControlsForTheCurrent"),
@@ -270,7 +269,7 @@ export function ChatView({
   onNewDiscussion,
   onDock,
 }: ChatViewProps = {}) {
-  const { t: uiText } = useUiTranslation("nova")
+  const { t: uiText } = useUiText()
   const { discussionId: urlDiscussionId, date: journalDate } = useParams()
   const navigate = useNavigate()
   const disc = useDisc()
@@ -470,7 +469,7 @@ export function ChatView({
     discussionPaneRef.current?.querySelector<HTMLTextAreaElement>(COMPOSER_INPUT)?.focus({ preventScroll: true })
   }, [activeDiscussion, discussionSelectionPending])
 
-  const { language } = useUiTranslation("nova")
+  const { language } = useUiText()
   const now = useDiscussionDisplayDay()
   const dailyLabel = uiText("dailyDiscussion")
   const titleOf = useMemo(() => createDiscussionTitleResolver([...discussions, ...archivedDiscussions], { now, locale: language, dailyLabel }),

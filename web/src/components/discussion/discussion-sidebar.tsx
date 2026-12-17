@@ -1,5 +1,4 @@
-import { useUiTranslation } from "@redbamboo/ui"
-import { translateUi } from "../../localization"
+import { translateUi, useUiText } from "../../localization"
 import { memo, useCallback, useId, useMemo, useRef, useState } from "react"
 import type { ComponentProps } from "react"
 import { ItemList, ItemListRow, RowActionsMenu, ScrollArea, useContextTarget, type ContextMenuEntry } from "@redbamboo/ui"
@@ -45,7 +44,7 @@ function DiscussionStateSquare({ state }: { state: DiscussionState }) {
 }
 
 function DiscussionUnreadDot() {
-  const { t: uiText } = useUiTranslation("nova")
+  const { t: uiText } = useUiText()
   return <span aria-label={uiText("unread")} className="w-2 h-2 rounded-full bg-accent-teal shrink-0" />
 }
 
@@ -148,7 +147,7 @@ interface Props {
 const NO_HEARTBEATS: ReadonlySet<string | null> = new Set()
 
 export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, offlineSessionNodes, loadState, onRetryLoad, delegationActivity, backgroundTasks, awaitingAnswer = {}, summaryViews, activeDiscussionId, onSelect, onArchive, onRotate, onDismiss, onRowAction, onUpdateTitle, onFloat, onStop, getAgent, heartbeatAgents = NO_HEARTBEATS, iconMode = "agent-avatar", grouping = null, groupingEnabled = false, refineTitles, groupingLoading = false, groupingUnavailable = false, groupingRetryPending = false, onRetryGrouping, collapsedGroups, onToggleGroup, groupSort, onReorderGroups, archiveMode = false, archiveQuery = "", archiveHasMore = false, onArchiveQueryChange, onExitArchiveMode, onLoadMoreArchived }: Props) {
-  const { t: uiText, language, locale } = useUiTranslation("nova")
+  const { t: uiText, language, locale } = useUiText()
   const sidebarSelectionId = resolveLiveSidebarSelection(discussions, activeDiscussionId)
   const { live, chat } = useMemo(() => {
     const live: DiscussionInfo[] = []
