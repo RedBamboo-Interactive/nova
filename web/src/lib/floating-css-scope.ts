@@ -31,13 +31,18 @@ export interface FloatingNovaRoots<E extends ScopeElement = ScopeElement> {
   portalContainer: E
 }
 
-/** Mirror the shell theme the way PluginCssBoundary does: `.dark`-keyed plugin tokens apply at the scope root. */
+/**
+ * Mirror the shell appearance the way PluginCssBoundary does, so `.dark`, `data-contrast` and
+ * `data-theme` keyed plugin rules apply at the scope root. `data-cozy` is the deprecated alias
+ * of `data-theme="cozy"`, kept while older plugin bundles still read it.
+ */
 export function mirrorNovaCssTheme(element: ScopeElement, source: ThemeSource): void {
   element.classList.toggle("dark", source.classList.contains("dark"))
-  if (source.dataset.contrast) element.dataset.contrast = source.dataset.contrast
-  else delete element.dataset.contrast
-  if (source.dataset.cozy !== undefined) element.dataset.cozy = ""
-  else delete element.dataset.cozy
+  for (const key of ["contrast", "theme", "cozy"] as const) {
+    const value = source.dataset[key]
+    if (value !== undefined) element.dataset[key] = value
+    else delete element.dataset[key]
+  }
 }
 
 /** Replace the floating document's body with a Nova-scoped render root and portal root. */

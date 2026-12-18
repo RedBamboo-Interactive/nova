@@ -30,10 +30,10 @@ class FakeDocument implements ScopeDocument<FakeElement> {
   body = { replaceChildren: (...nodes: FakeElement[]) => { this.children = nodes } }
 }
 
-function theme(dark: boolean, contrast?: string, cozy = false): ThemeSource {
+function theme(dark: boolean, contrast?: string, appearance?: string): ThemeSource {
   return {
     classList: { contains: (token: string) => dark && token === "dark" },
-    dataset: { contrast, cozy: cozy ? "" : undefined },
+    dataset: { contrast, theme: appearance, cozy: appearance === "cozy" ? "" : undefined },
   }
 }
 
@@ -57,15 +57,20 @@ test("the Float Nova root and its portal root carry Nova's CSS scope", () => {
 })
 
 test("the Float Nova scope roots mirror the shell theme and follow its changes", () => {
-  const { root, portalContainer } = createFloatingNovaRoots(new FakeDocument(), theme(true, "high", true))
+  const { root, portalContainer } = createFloatingNovaRoots(new FakeDocument(), theme(true, "high", "cozy"))
   for (const element of [root, portalContainer]) {
     assert.ok(element.classes.has("dark"))
     assert.equal(element.dataset.contrast, "high")
+    assert.equal(element.dataset.theme, "cozy")
     assert.equal(element.dataset.cozy, "")
 
-    mirrorNovaCssTheme(element, theme(false))
+    mirrorNovaCssTheme(element, theme(false, undefined, "terminal"))
     assert.ok(!element.classes.has("dark"))
     assert.equal(element.dataset.contrast, undefined)
+    assert.equal(element.dataset.theme, "terminal")
     assert.equal(element.dataset.cozy, undefined)
+
+    mirrorNovaCssTheme(element, theme(false))
+    assert.equal(element.dataset.theme, undefined)
   }
 })

@@ -545,7 +545,7 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
                       </div>}
                       <div
                         id={listId}
-                        className={collapsed ? "hidden" : heading ? "flex flex-col gap-1" : "flex flex-col in-data-[cozy]:gap-0.5"}
+                        className={collapsed ? "hidden" : heading ? "flex flex-col gap-1" : "flex flex-col in-data-[theme=cozy]:gap-0.5"}
                         hidden={collapsed}
                       >
                         {!collapsed && section.items.map(discussion => <div key={discussion.id}>{renderChatItem(discussion)}</div>)}
