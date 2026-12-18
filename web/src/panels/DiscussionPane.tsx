@@ -177,7 +177,8 @@ export interface DiscussionPaneProps {
   // What the host owns for this pane.
   /** The session read Session Info shares with the composer's health pill. */
   sessionStats: SessionStatsState["stats"]
-  openSessionDetails: () => void
+  /** Opens Session Info for this discussion; absent where the pane has none (anchored panes), so the pill shows no details button. */
+  openSessionDetails?: () => void
   onOpenDiscussion: (id: string) => void
   resolveEventLink: (event: ParsedEvent) => (() => void) | undefined
   resolveFileLink: (filePath: string, opts?: { line?: number }) => () => void

@@ -15,7 +15,8 @@ export function useSessionHealth(
   stats: SessionStats | null,
   store: ProviderUsageStore,
   providers: readonly UsageProviderRef[],
-  onOpenDetails: () => void,
+  /** Opens Session Info. Without it the pill keeps its signals and leaves out its details button. */
+  onOpenDetails: (() => void) | undefined,
 ): SessionHealthProps {
   const version = useSyncExternalStore(store.subscribe, store.getVersion)
   const provider = stats?.provider

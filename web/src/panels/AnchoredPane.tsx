@@ -64,9 +64,12 @@ export function AnchoredPane({ slot, discussionId, title, onClose, ...body }: An
   )
 }
 
-/** What I see, go-to-message and the Session Info dialog stay with the centre. */
+/**
+ * What I see, go-to-message and the Session Info dialog stay with the centre. Session Info is built from the
+ * centre's state (cost, sharing, Skills, access), so an anchored pane passes no opener: its health pill keeps
+ * its signals and shows no details button, rather than one that does nothing.
+ */
 const noAttachmentActions = () => null
-const noSessionDetails = () => {}
 
 function AnchoredPaneBody({
   discussionId, view, shared, focused, showFocusRing, pushToTalkKey, placeholder, stateActionBusy,
@@ -116,7 +119,6 @@ function AnchoredPaneBody({
         coveredByJournal={false}
         {...shared}
         sessionStats={sessionStats}
-        openSessionDetails={noSessionDetails}
         resolveFileLink={resolveFileLink}
         focusMessageRequest={null}
         onFocusMessageResult={undefined}

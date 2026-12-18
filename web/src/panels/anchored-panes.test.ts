@@ -69,3 +69,11 @@ test("the focus ring is drawn over the focused pane, only while more than one ch
   assert.match(chatView, /data-pane-focused=\{\(showFocusRing && centreFocused\) \|\| undefined\}/)
   assert.match(anchored, /data-pane-focused=\{\(showFocusRing && focused\) \|\| undefined\}/)
 })
+
+test("an anchored pane's health pill has no Session Info button rather than a dead one", () => {
+  // Session Info is the centre's: the pane passes no opener, and the badge renders its details button only with one.
+  assert.doesNotMatch(anchored, /openSessionDetails=/)
+  assert.match(read("./DiscussionPane.tsx"), /openSessionDetails\?: \(\) => void/)
+  assert.match(read("../hooks/use-session-health.ts"), /onOpenDetails: \(\(\) => void\) \| undefined,/)
+  assert.match(chatView, /openSessionDetails=\{openSessionDetails\}/)
+})
