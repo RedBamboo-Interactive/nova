@@ -161,9 +161,10 @@ go = Buttons([Button("Dig into it", @ToAssistant("Dig into this quarter"), "defa
 
 - **`Checklist`** is a titled group of tickable rows: a shopping list, a packing list, a to-do group. Use one
   per group (aisle, store, trip) and keep `Steps` for a timeline. Its `name` is the heading and shows "ticked/total".
-- Each item is an object. Give every item a **stable `id`** (`"cloths"`, not the label): the bound value is the
-  list of ticked ids, so renaming a label or changing a price keeps the person's ticks. Without an `id` the label
-  is the id, and a repeated id is skipped. Never reuse an id for a different item.
+- Each item is an object. Give every item a short **`id`** (`"cloths"`, not the label) and keep it unique in the
+  card. The ticked ids are what is saved, and they identify a row within this stored card only. A card's identity
+  comes from its source, so a rewritten message is a new card with no state: don't expect ticks to carry over.
+  Without an `id` the label is the id, and a repeated id is skipped.
 - Keep rows compact: a short `detail` (size, quantity) and `price`, and an `image` only as a small thumbnail
   (a product photo, not a banner). Leave out what you don't know.
 - A `link` is an `http(s)` product page the person opens in a new tab, separately from ticking. Only link pages
@@ -174,7 +175,7 @@ go = Buttons([Button("Dig into it", @ToAssistant("Dig into this quarter"), "defa
 ```openui-lang
 root = Card("Coop shopping list", [clean], "Tick what's in the basket")
 $clean = []
-clean = Checklist("Cleaning supplies", [{id: "cloths", label: "Microfibre cloths", detail: "3 cloths", price: "CHF 1.70", image: "/api/assets/cloths.jpg", link: "https://www.coop.ch/de/p/6818979"}, {id: "sponges", label: "Sponges", detail: "2 non-scratch", price: "CHF 4.85"}], $clean)
+clean = Checklist("Cleaning supplies", [{id: "cloths", label: "Microfibre cloths", detail: "3 cloths", price: "CHF 1.70", image: "https://www.coop.ch/img/produkte/155_155/RGB/6818979_001.jpg", link: "https://www.coop.ch/de/haushalt-tier/reinigung-putzen/schwaemme-lappen-buersten/lappen/prix-garantie-mikrofasertuch-fluffy-3-stueck/p/6818979"}, {id: "sponges", label: "Sponges", detail: "2 non-scratch", price: "CHF 4.85"}], $clean)
 ```
 
 ## Media
@@ -249,7 +250,7 @@ ImageChoice(name: string, images: string[], labels: string[], value?: $binding<s
 Rank(name: string, options: string[], value?: $binding<string[]>) — Put options in order, most preferred first: drag a row, or use its arrows or the arrow keys on its handle. The bound value is the full ordered list.
 DateField(name: string, label: string, time?: boolean, min?: string, max?: string, value?: $binding<string>) — Pick a date, or a date and time when time is true. The bound value is "YYYY-MM-DD" or "YYYY-MM-DDTHH:mm", as written, with no time zone. min and max use the same form.
 Calendar(name: string, dates: string[], titles?: string[], month?: string, value?: $binding<string>) — A month calendar showing events, where the person can pick a day. dates are "YYYY-MM-DD" or "YYYY-MM-DDTHH:mm" with titles parallel to them; month ("YYYY-MM") is the month it opens on, else the picked day's, else the first event's. The bound value is the picked "YYYY-MM-DD". It only shows what you give it: it reads no account and books nothing.
-Checklist(name: string, items: {id?: string, label: string, detail?: string, price?: string, image?: string, link?: string}[], value?: $binding<string[]>) — A titled group of tickable rows, for a shopping list, packing list or to-do group (not a Steps timeline). name is the group heading and shows "ticked/total". Each item is an object {id, label, detail, price, image, link}: label is required and visible; id is optional and stable (the bound value stores ids, so editing a label or price keeps the ticks; without one the label is the id; a repeated id is skipped); detail and price are short secondary texts; image is a small photo; link is an http(s) page opened in a new tab, separately from ticking. The bound value is the list of ticked ids; ids no row has are ignored.
+Checklist(name: string, items: {id?: string, label: string, detail?: string, price?: string, image?: string, link?: string}[], value?: $binding<string[]>) — A titled group of tickable rows, for a shopping list, packing list or to-do group (not a Steps timeline). name is the group heading and shows "ticked/total". Each item is an object {id, label, detail, price, image, link}: label is required and visible; id is optional and is the stored row identity (the bound value stores ids; without an id the label is the id; a repeated id is skipped); detail and price are short secondary texts; image is a small photo; link is an http(s) page opened in a new tab, separately from ticking. The bound value is the list of ticked ids; ids no row has are ignored.
 Image(src: string, alt?: string, caption?: string) — One image with optional alt text and caption.
 Gallery(images: string[], captions?: string[]) — Several images in a grid, with optional parallel captions.
 ImageCompare(before: string, after: string, beforeLabel?: string, afterLabel?: string) — Two versions of one image, one over the other, with a divider the person drags (or moves with arrow keys) to wipe between them: before on the left, after on the right. Labels name each side.
