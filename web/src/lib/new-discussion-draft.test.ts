@@ -98,9 +98,11 @@ test("stores the draft exactly where and how the shared composer restores it", (
     new URL("../../node_modules/@redbamboo/chat/src/components/composer.tsx", import.meta.url), "utf8")
   assert.match(composer, /localStorage\.getItem\(`\$\{key\}:\$\{id\}`\)/)
   assert.match(composer, /typeof parsed\.text === "string" && Array\.isArray\(parsed\.attachments\)/)
-  const chatView = readFileSync(new URL("../panels/ChatView.tsx", import.meta.url), "utf8")
-  assert.match(chatView, /draftStorageKey=\{NOVA_DRAFT_STORAGE_KEY\}/)
-  assert.match(chatView, /sessionId=\{activeDiscussionId\}/)
+  // The centre's composer is DiscussionPane's, keyed by the pane's own discussion.
+  const pane = readFileSync(new URL("../panels/DiscussionPane.tsx", import.meta.url), "utf8")
+  assert.match(pane, /draftStorageKey=\{NOVA_DRAFT_STORAGE_KEY\}/)
+  assert.match(pane, /sessionId=\{activeDiscussionId\}/)
+  assert.match(pane, /const activeDiscussionId = discussionId\n/)
   assert.equal(NOVA_DRAFT_STORAGE_KEY, "nova-drafts")
 })
 

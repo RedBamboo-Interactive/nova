@@ -111,7 +111,8 @@ test("working: the session's own row; the state adds nothing, and the host's wor
 })
 
 test("ChatView feeds the row through it and draws no status pill or Dialog of its own", () => {
-  const chatView = readFileSync(new URL("../panels/ChatView.tsx", import.meta.url), "utf8")
+  const chatView = ["ChatView.tsx", "DiscussionPane.tsx"]
+    .map(file => readFileSync(new URL(`../panels/${file}`, import.meta.url), "utf8")).join("\n")
   assert.match(chatView, /withDiscussionStateActivity\(withWaitingActivity\(delegationRowActivity, pendingQuestion\), \{/)
   assert.match(chatView, /<DiscussionStateDetails discussion=\{activeDiscussion\} state=\{activeState\} orchestration=\{activeOrchestration\}/)
   // The delegations the one square stands for are listed in its details.

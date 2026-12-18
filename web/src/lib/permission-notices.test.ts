@@ -15,7 +15,7 @@ test("a permission_denied event reads as a tool name and the reason", () => {
 test("the visible notice gives a next step and puts command output in collapsed details", () => {
   assert.match(PERMISSION_NOTICE_SUMMARY, /no one was available to approve it/)
   assert.match(PERMISSION_NOTICE_SUMMARY, /Send a message here while signed in/)
-  const source = readFileSync(new URL("../panels/ChatView.tsx", import.meta.url), "utf8")
+  const source = readFileSync(new URL("../panels/DiscussionPane.tsx", import.meta.url), "utf8")
   const render = source.slice(source.indexOf("const renderPermissionNotices"), source.indexOf("const renderStatusLine"))
   assert.match(render, /<details [^>]*>\s*<summary[^>]*>[\s\S]*?\{PERMISSION_NOTICE_SUMMARY\}[\s\S]*?<\/summary>[\s\S]*?\{notice.reason\}/)
   assert.doesNotMatch(render, /<details[^>]* open[=> ]/)

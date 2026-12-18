@@ -3,18 +3,13 @@ import { useState, useCallback, useContext, useDeferredValue, useEffect, useLayo
 import { useParams, useNavigate, useLocation } from "react-router-dom"
 import { JournalView } from "../components/journal/journal-view"
 import { JOURNAL_ROUTE, isJournalPath, journalPath } from "../lib/journal"
-import { MasterDetailLayout, PanelHeader, Popover, PopoverContent, PopoverHeader, PopoverTitle, PopoverTrigger, Tabs, TabsList, TabsTrigger, normalizeIcon, useToast, useUiEnvironment } from "@redbamboo/ui"
+import { MasterDetailLayout, PanelHeader, Popover, PopoverContent, PopoverHeader, PopoverTitle, PopoverTrigger, Tabs, TabsList, TabsTrigger, useToast, useUiEnvironment } from "@redbamboo/ui"
 import { useOfflineSessionNodes } from "@redbamboo/chat"
 import { useDiscussionToolFields } from "../hooks/use-discussion-tool-fields"
-import { ChatPanel, ConversationActionsMenu, EditableTitle, MESSAGE_PARAM, PendingContextAttachment, SessionInfoButton, createProviderUsageReset, createSessionNodeSettingsClient, type SessionInferenceSettingsClient, ShareDialog, discussionShareSource, fetchTranscriptPayload, messageDeepLinkStep, useConversationShortcuts, useGoToMessage, useMaintenanceStatus, useShare, useTitleUpdate, withoutMessageParam, useComposerFocusSettings, usePushToTalkSettings, useChatJobs, type AttachmentTransport, type ChatJob, type ChatInputPart, type ChatQueueSnapshot, type ChatQueueTransport, type ChatQueuedItem, type ImageAttachment, type OutgoingMessageDraft, type SendOptions, type MessageBlock, type ParsedEvent, type RenderEventDetails, type PermissionDecisionPayload, type ProviderUsageSnapshot, type AccessLevel, type QuestionAnswerPayload, type TranscriptPayloadLoader, type TranscriptPayloadRef, type UploadedAttachment, ChatBlockRenderersProvider, CardHostProvider, eventInputMessageUid, parseEventPart, type EventQueueStatus, type ResolveEventQueueStatus, type SessionInfoSkills } from "@redbamboo/chat"
-import { LiveReportBlock, LiveReportHostProvider, type LiveReportHost } from "../components/live-report/live-report"
-import { LIVE_REPORT_LANGUAGE } from "../lib/live-report"
-import { captureVisibleAppContext, useBreadcrumbLabel, formatContextMessage, getEntityHref, PluginExtensionSlot, runUiSurfaceAction, useCommand, useUiSurface, VisibleAppContextCaptureError, type UiSurfaceActionResult, type VisibleAppContext } from "@redbamboo/utility"
+import { ConversationActionsMenu, EditableTitle, MESSAGE_PARAM, SessionInfoButton, createProviderUsageReset, createSessionNodeSettingsClient, type SessionInferenceSettingsClient, ShareDialog, discussionShareSource, messageDeepLinkStep, useConversationShortcuts, useGoToMessage, useMaintenanceStatus, useShare, useTitleUpdate, withoutMessageParam, usePushToTalkSettings, type ParsedEvent, type ProviderUsageSnapshot, type AccessLevel, type UploadedAttachment, type SessionInfoSkills } from "@redbamboo/chat"
+import { captureVisibleAppContext, useBreadcrumbLabel, getEntityHref, runUiSurfaceAction, useCommand, useUiSurface, VisibleAppContextCaptureError, type UiSurfaceActionResult, type VisibleAppContext } from "@redbamboo/utility"
 import { DiscussionSidebar, type DiscussionRowAction } from "../components/discussion/discussion-sidebar"
 import { DiscussionSearchOpenContext, SearchOverlay } from "../components/discussion/search-overlay"
-import { DiscussionStateDetails } from "../components/discussion/discussion-summary"
-import { currentDiscussionSummary } from "../lib/discussion-summaries"
-import { composerPlaceholder } from "../lib/discussion-runtime"
 import { DiscussionThumbnail, DiscussionThumbnailCacheContext, useDiscussionThumbnailCache } from "../components/discussion/discussion-thumbnail"
 import { discussionGroupingMode, discussionLabel, discussionSections, groupingIcon, moveDiscussionGroup } from "../lib/discussion-grouping"
 import { isMobileClient } from "../components/floating-nova-support"
@@ -22,35 +17,22 @@ import { DISCUSSION_SHORTCUTS, discussionActionEntries } from "../components/dis
 import { ArtifactsSurface } from "../components/discussion/artifacts-surface"
 import { AgentPicker } from "../components/agent-picker"
 import { TransitioningAgentAvatar } from "../components/transitioning-agent-avatar"
-import { NovaStatusLine } from "../components/nova-status-line"
-import { DelegationsInfo, delegationActivityGroup } from "../components/delegation-activity"
-import { withWaitingActivity } from "../lib/waiting-activity"
-import { withDiscussionStateActivity } from "../lib/discussion-state-activity"
-import { STATE_COLOURS, discussionStateResolver } from "../lib/discussion-state"
-import { PERMISSION_NOTICE_SUMMARY } from "../lib/permission-notices"
+import { DelegationsInfo } from "../components/delegation-activity"
 import { WorktreeChips } from "../components/discussion/worktree-chips"
 import { DiscussionBehaviourList, OrchestrationStatus, orchestrationAccent, type BehaviourItem } from "../components/discussion/discussion-behaviour"
-import { BEHAVIOUR_ICONS, agentsWithHeartbeat, behaviourMarks, effectiveBehaviours, hasIntrinsicBehaviours } from "../lib/discussion-behaviours"
+import { BEHAVIOUR_ICONS, agentsWithHeartbeat, effectiveBehaviours, hasIntrinsicBehaviours } from "../lib/discussion-behaviours"
 import { AttachSkillDialog, SkillChips } from "../components/discussion/skill-chips"
 import { capabilityPath, infoAttachments, infoRequests, skillRequestPath } from "../lib/discussion-skills"
-import { ReactionPills, AddReactionButton, useReactionEmoji } from "../components/discussion/reactions"
-import { reactionMenuEntries } from "../components/discussion/reaction-actions"
 import { createNovaSpeechBackend } from "../lib/speech"
 import { useLocalSettings } from "../hooks/use-local-settings"
-import { JOB_MARKER_KEY, friezeMarkerScope, friezeMarkerVisibility, normalizeFriezeDensity, normalizeHiddenFriezeMarkers } from "../lib/frieze-marker-settings"
-import { computeJobHref, createDiscussionJobsTransport, jobFrameConcernsDiscussion, stopDiscussionJob } from "../lib/discussion-jobs"
 import { versionedAvatarSrc } from "../lib/agent-directory-sync"
 import { recordingUsageLoader, resolveLiveProvider, usageKey } from "../lib/provider-usage-store"
 import { LiveQuotaContext, providerUsageStore, type LiveQuotaContextValue } from "../components/discussion/live-quota-ring"
-import { useReactions } from "../hooks/use-reactions"
 import { useDisc, useNovaAgents, useNovaPendingContext, useSidebarGrouping } from "../App"
 import { useSessionStats } from "../hooks/use-session-stats"
-import { useSessionHealth } from "../hooks/use-session-health"
-import { useProviderAuthenticationRecovery } from "../hooks/use-provider-authentication-recovery"
-import { StateActionButton } from "../components/discussion/state-action-button"
 import { WRAP_UP_START_TIMEOUT_MS, focusPendingPrompt, wrapUpStep, type WrapUpPhase } from "../lib/discussion-state-action"
 import type { StateAction } from "../lib/discussion-state"
-import { lastPersonRequest, retryLabel } from "../lib/last-person-request"
+import { lastPersonRequest } from "../lib/last-person-request"
 import { useDiscussionUsage } from "../hooks/use-discussion-usage"
 import { useSessionInfoSources } from "../hooks/use-session-info-sources"
 import { DiscussionRunOnSetting, runOnAvailable } from "../components/run-on"
@@ -61,7 +43,7 @@ import { discussionGroupPreferences, discussionIconMode, getSettings, saveDiscus
 import { api, novaExecution } from "../lib/api"
 import { findCurrentLive, findLiveHeartbeatPair } from "../lib/live-heartbeat"
 import { getAdjacentSidebarDiscussion, getSidebarDiscussionOrder } from "../lib/discussion-navigation"
-import { createDiscussionTitleResolver, discussionTitleLookup } from "../lib/discussion-display-title"
+import { createDiscussionTitleResolver } from "../lib/discussion-display-title"
 import { useDiscussionDisplayDay } from "../components/discussion/discussion-display-day"
 import {
   FLOATING_NOVA_NAVIGATION_EVENT,
@@ -73,23 +55,17 @@ import {
   FLOATING_NOVA_CAPTURE_CONTEXT_EVENT,
   type FloatingNovaCaptureContextRequest,
 } from "../lib/floating-context"
-import { applyPendingVisibleContext } from "../lib/pending-visible-context-store"
 import { fadeOutgoingTranscript } from "../lib/discussion-transcript-fade"
 import { isDiscussionSelectionCurrent, resolveRequestedDiscussionId } from "../lib/discussion-view-selection"
-import { NOVA_DRAFT_STORAGE_KEY, opensChat } from "../lib/new-discussion-draft"
+import { opensChat } from "../lib/new-discussion-draft"
 import { captureMonitorVisualSource, listMonitorVisualSources, monitorCaptureToContext, type MonitorVisualSource } from "../lib/visual-capture"
 import { delegationEventPath, delegationSessionPath } from "../lib/delegation-session-link"
 import { AGENT_NOTE_KEY } from "../lib/agent-note"
-import { AgentNoteExchange } from "../components/discussion/agent-note-exchange"
-import type { DiscussionInfo } from "../lib/types"
-import { DelegationExchange } from "../components/discussion/delegation-exchange"
-import { describeAgentNote, type NoteOriginDiscussion } from "../lib/agent-note-presentation"
-import { HELD_EVENT_LABEL } from "../lib/held-events"
 import { formatOwningApp } from "../lib/discussion-owner"
 import { useVoiceCallSurface } from "../lib/voice-call-surface"
 import { VoiceSessionPanel, voiceSessionPanelProps } from "../components/voice-session-panel"
-import { useCardHost } from "../hooks/use-card-host"
 import { modelDigestClient } from "../lib/model-digest"
+import { DiscussionPane, attachmentTransport, discussionQueueTransport, resolveImageSrc, useTranscriptPayloadLinks } from "./DiscussionPane"
 
 const nodeSettingsClient = createSessionNodeSettingsClient(api)
 const resetProviderUsage = createProviderUsageReset(api)
@@ -98,8 +74,6 @@ const inferenceSettingsClient: SessionInferenceSettingsClient = {
   set: (sessionId, change) => api.put(`/ai-session/sessions/${encodeURIComponent(sessionId)}/inference-settings`, change),
 }
 
-
-const NO_MESSAGES: MessageBlock[] = []
 const COMPOSER_INPUT = '[data-slot="composer"] textarea'
 
 function keepComposerFocus(event: ReactMouseEvent<HTMLDivElement>) {
@@ -233,12 +207,6 @@ function useAvatarStyle() {
   return { opacity }
 }
 
-function resolveImageSrc(src: string): string | undefined {
-  if (/^[A-Za-z]:[\\\/]/.test(src))
-    return `/api/apps/nova/file?path=${encodeURIComponent(src)}`
-  return src
-}
-
 function navigateCodeRed(path: string) {
   // CodeRed is a plugin on this origin now: the kernel bridges codered.navigate
   // onto /ws and the shell routes to /apps/codered client-side.
@@ -258,10 +226,6 @@ export interface ChatViewProps {
   onNewDiscussion?: () => void
   onDock?: () => void
 }
-
-/** Fenced blocks Nova renders itself in its messages: one stable map, so the chat never re-creates its components. */
-const HELD_EVENT_STATUS: EventQueueStatus = { label: HELD_EVENT_LABEL, failed: false, pending: true, actions: null }
-const NOVA_BLOCKS = { [LIVE_REPORT_LANGUAGE]: LiveReportBlock }
 
 export function ChatView({
   presentation = "standard",
@@ -323,23 +287,11 @@ export function ChatView({
     activeMessages,
     activeToolDetailView,
     isStreaming,
-    supportsSteering,
-    supportsRollback,
     rollbackDiscussion,
-    backgroundTasks,
     backgroundTasksByDiscussion,
-    providerRetry,
     awaitingAnswerByDiscussion,
     stopBackgroundTask,
-    isInterrupting,
-    isResumePending,
-    activeStopReason,
-    activeProviderRecovery,
     isSpawning,
-    pendingQuestion,
-    questionOutcome,
-    permissionApprovals,
-    permissionNotices,
     selectDiscussion,
     clearDiscussionSelection,
     setReadAcknowledgementPaused,
@@ -364,7 +316,6 @@ export function ChatView({
     isLoadingMessages,
     isResolvingDiscussion,
     hasEarlierMessages,
-    heldEventUids,
     isLoadingEarlier,
     historyLoadFailure,
     earlierHistoryLoadFailure,
@@ -372,7 +323,10 @@ export function ChatView({
     delegationActivity,
     refreshDelegationActivity,
     syncAndRefresh,
+    viewOf,
   } = disc
+  // The centre's discussion, as DiscussionPane renders it.
+  const activeView = viewOf(activeDiscussionId)
 
   const { agents, getAgent, defaultAgentId, refreshAgents, avatarRevision } = useNovaAgents()
 
@@ -402,12 +356,6 @@ export function ChatView({
   })
   const voiceSurface = useVoiceCallSurface()
   const voiceSession = voiceSurface?.call
-  const conversationRollback = useMemo(() => activeDiscussionId
-    ? {
-        supported: supportsRollback,
-        request: (messageUid: string) => rollbackDiscussion(activeDiscussionId, messageUid),
-      }
-    : undefined, [activeDiscussionId, supportsRollback, rollbackDiscussion])
   const voiceSessionTriggerRef = useRef<HTMLButtonElement>(null)
   const payloadSessionId = activeDiscussion?.sessionId ?? null
   const toolDetails = useDiscussionToolFields(
@@ -415,21 +363,8 @@ export function ChatView({
     payloadSessionId,
     activeToolDetailView?.sessionId === payloadSessionId ? activeToolDetailView.epoch : undefined,
   )
-  const loadTranscriptPayload = useCallback<TranscriptPayloadLoader>((ref, range, signal) => {
-    if (!activeDiscussionId) return Promise.reject(new Error("This discussion is not active"))
-    const url = `/api/apps/nova/discussions/${encodeURIComponent(activeDiscussionId)}/messages/${ref.recordId}/output`
-    return fetchTranscriptPayload(url, ref, range, signal)
-  }, [activeDiscussionId])
-  const getTranscriptPayloadDownloadUrl = useCallback((ref: TranscriptPayloadRef) =>
-    activeDiscussionId
-      ? `/api/apps/nova/discussions/${encodeURIComponent(activeDiscussionId)}/messages/${ref.recordId}/output?download=true`
-      : "#",
-  [activeDiscussionId])
-  const getTranscriptPayloadMediaUrl = useCallback((ref: TranscriptPayloadRef) =>
-    activeDiscussionId
-      ? `/api/apps/nova/discussions/${encodeURIComponent(activeDiscussionId)}/messages/${ref.recordId}/output`
-      : "#",
-  [activeDiscussionId])
+  // The voice panel shows the same tool outputs as the chat.
+  const { loadTranscriptPayload, getTranscriptPayloadDownloadUrl } = useTranscriptPayloadLinks(activeDiscussionId)
 
   // Search can reselect the already open discussion while its sidebar is visible on a phone.
   useLayoutEffect(() => {
@@ -596,7 +531,6 @@ export function ChatView({
   const offlineSessionNodes = useOfflineSessionNodes(
     [...discussions.map(discussion => discussion.sessionId), activeDiscussion?.sessionId], api.get, upstreamConnected,
   )
-  const offlineSessionNode = activeDiscussion?.sessionId ? offlineSessionNodes.get(activeDiscussion.sessionId) : undefined
   const { stats: sessionStats, applyAccessSettings, nodeId: sessionNodeId, projectPath: sessionProjectPath } = useSessionStats(activeDiscussion?.sessionId, isStreaming, sessionStatsDiscussion)
   const loadProviderUsage = useCallback((provider: string, forceRefresh = false) =>
     api.get<ProviderUsageSnapshot>(
@@ -612,7 +546,6 @@ export function ChatView({
   const [titleEditing, setTitleEditing] = useState(false)
   const [attachSkillOpen, setAttachSkillOpen] = useState(false)
   const [attachMcpOpen, setAttachMcpOpen] = useState(false)
-  const [reopenPending, setReopenPending] = useState(false)
   const [confidentialityPending, setConfidentialityPending] = useState(false)
   const [liveTimelinePending, setLiveTimelinePending] = useState(false)
   const [orchestratedPending, setOrchestratedPending] = useState(false)
@@ -656,24 +589,6 @@ export function ChatView({
       .then(data => setProviders(Array.isArray(data) ? data : []))
       .catch(() => {})
   }, [])
-
-  const attachmentTransport = useMemo<AttachmentTransport>(() => ({
-    async upload(file) {
-      const form = new FormData()
-      form.append("file", file, file.name)
-      const response = await novaExecution.fetch("/ai-session/input-attachments", { method: "POST", credentials: "include", body: form })
-      if (!response.ok) {
-        const error = await response.json().catch(() => ({ message: response.statusText }))
-        throw new Error(error.message ?? error.error ?? response.statusText)
-      }
-      return response.json() as Promise<UploadedAttachment>
-    },
-    async delete(attachmentId) {
-      const response = await novaExecution.fetch(`/ai-session/input-attachments/${encodeURIComponent(attachmentId)}`, { method: "DELETE", credentials: "include" })
-      if (!response.ok && response.status !== 404) throw new Error("The attachment could not be removed")
-    },
-    getDownloadUrl(attachment) { return attachment.downloadUrl },
-  }), [])
 
   const attachVisibleContext = useCallback(async (
     discussionId: string,
@@ -808,86 +723,10 @@ export function ChatView({
     return () => environment.document.removeEventListener(FLOATING_NOVA_CAPTURE_CONTEXT_EVENT, handleCaptureRequest)
   }, [captureWhatISee, environment.document, floating])
 
-  const prepareOutgoingMessage = useCallback((message: OutgoingMessageDraft): OutgoingMessageDraft => {
-    if (!activeDiscussionId) return message
-    const pending = pendingContext.consume(activeDiscussionId)
-    if (!pending) return message
-    return applyPendingVisibleContext({
-      ...message,
-      content: formatContextMessage(pending.context, message.content),
-    }, pending)
-  }, [activeDiscussionId, pendingContext])
-
-  const activePendingContext = pendingContext.get(activeDiscussionId)
-
-  const handleSend = useCallback((content: string, images?: ImageAttachment[], options?: SendOptions) => {
-    if (!activeDiscussionId) return
-    return sendMessage(activeDiscussionId, content, images, options)
-  }, [activeDiscussionId, sendMessage])
-
-  // What a LIVE report needs around it: titles, workstreams (the sidebar groups) and a way to answer.
-  const liveReportHost = useMemo<LiveReportHost>(() => ({
-    discussions,
-    groupOf: (discussionId) => {
-      const discussion = discussions.find(d => d.id === discussionId)
-      const label = discussion && projectGrouping ? discussionLabel(discussion, grouping.view) : undefined
-      if (!label?.group) return null
-      const visual = grouping.view?.groups?.find(group => group.name === label.group)
-      return { name: label.group, icon: `ph-bold ph-${groupingIcon(visual?.icon)}` }
-    },
-    agent: null,
-    reply: (text) => { void handleSend(text) },
-    stateOf: discussionStateResolver({
-      delegationActivity, backgroundTasks: backgroundTasksByDiscussion, awaitingAnswer: awaitingAnswerByDiscussion,
-      summaryViews: disc.summaryViews, heartbeatAgents, titleOf: discussionTitleLookup(discussions, { now, locale: language, dailyLabel }), offlineSessionNodes,
-    }),
-  }), [discussions, grouping.view, handleSend, projectGrouping, delegationActivity, backgroundTasksByDiscussion, awaitingAnswerByDiscussion, disc.summaryViews, heartbeatAgents, offlineSessionNodes, now, language, dailyLabel])
-
-  // Cards in the Agent's replies remember what the person chose, and Send is the person's own message.
-  const cardHost = useCardHost(activeDiscussionId, activeAgent?.name, useCallback((text: string) => { void handleSend(text) }, [handleSend]))
-
-  const handleSendInput = useCallback((input: ChatInputPart[], attachments: UploadedAttachment[], options?: SendOptions) => {
-    if (!activeDiscussionId) return
-    return sendInput(activeDiscussionId, input, attachments, options)
-  }, [activeDiscussionId, sendInput])
-
-  const queueTransport = useMemo<ChatQueueTransport | undefined>(() => activeDiscussionId ? ({
-    list: () => api.get<ChatQueueSnapshot>(`/api/apps/nova/discussions/${activeDiscussionId}/input-queue?includeTerminal=true`),
-    cancel: (itemId) => api.delete<ChatQueuedItem>(`/api/apps/nova/discussions/${activeDiscussionId}/input-queue/${itemId}`),
-    retry: (itemId) => api.post<ChatQueuedItem>(`/api/apps/nova/discussions/${activeDiscussionId}/input-queue/${itemId}/retry`),
-    steer: (itemId) => api.post(`/api/apps/nova/discussions/${activeDiscussionId}/input-queue/${itemId}/steer`),
-    sendNow: async () => { await api.post(`/api/apps/nova/discussions/${activeDiscussionId}/input-queue/send-now`) },
-    subscribe(listener) {
-      const onUpdate = (event: Event) => {
-        const detail = (event as CustomEvent<{ discussionId?: string }>).detail
-        if (detail?.discussionId === activeDiscussionId) listener()
-      }
-      environment.window.addEventListener("nova:input-queue-updated", onUpdate)
-      environment.window.addEventListener("nova:maintenance-refresh", listener)
-      return () => {
-        environment.window.removeEventListener("nova:input-queue-updated", onUpdate)
-        environment.window.removeEventListener("nova:maintenance-refresh", listener)
-      }
-    },
-  }) : undefined, [activeDiscussionId, environment.window])
-
-  const handleInterrupt = useCallback(() => {
-    if (!activeDiscussionId) return
-    interruptDiscussion(activeDiscussionId)
-  }, [activeDiscussionId, interruptDiscussion])
-
-  // `answer` is the readable form; `payload` is what actually goes on the wire
-  // (the picked labels, or freeform text typed instead of picking).
-  const handleAnswerQuestion = useCallback((answer: string, payload?: QuestionAnswerPayload) => {
-    if (!activeDiscussionId) return
-    answerQuestion(activeDiscussionId, answer, payload)
-  }, [activeDiscussionId, answerQuestion])
-
-  // Rejects with the server's words (approval_requires_person...), which the card shows.
-  const handlePermissionDecision = useCallback((payload: PermissionDecisionPayload) => {
-    if (!activeDiscussionId) return Promise.reject(new Error("No discussion is open."))
-    return decidePermission(activeDiscussionId, payload)
-  }, [activeDiscussionId, decidePermission])
+  // Session Info follows the same queue updates as the chat.
+  const queueTransport = useMemo(() => activeDiscussionId
+    ? discussionQueueTransport(activeDiscussionId, environment.window)
+    : undefined, [activeDiscussionId, environment.window])
 
   const handleLoadEarlier = useCallback(() => {
     if (!activeDiscussionId) return
@@ -1124,16 +963,6 @@ export function ChatView({
     void refreshArchivedDiscussions(archiveQuery, agentFilter, true).catch(() => {})
   }, [agentFilter, archiveQuery, refreshArchivedDiscussions])
 
-  const handleReopen = useCallback(async () => {
-    if (!activeDiscussionId || reopenPending) return
-    setReopenPending(true)
-    try {
-      await reopenDiscussion(activeDiscussionId)
-    } finally {
-      setReopenPending(false)
-    }
-  }, [activeDiscussionId, reopenDiscussion, reopenPending])
-
   const titleUpdate = useTitleUpdate(updateDiscussionTitle, "New discussion", activeDiscussionId)
   const handleUpdateTitle = titleUpdate.run
   const titleUpdatePending = titleUpdate.pending
@@ -1228,7 +1057,6 @@ export function ChatView({
   // The composer's health pill: its "Session details" opens Info on the overview, as the Info button does.
   // No onStartFresh / onCompact: RedCompute has no route for either, so those buttons stay hidden.
   const openSessionDetails = useCallback(() => openSessionInfo("overview"), [openSessionInfo])
-  const sessionHealth = useSessionHealth(sessionStats, providerUsageStore, providers, openSessionDetails)
 
   // Read RedLeaf's policy each time Info opens, so Full turned on in Settings shows next time.
   const fullAccessEnabled = useFullAccessEnabled(sessionInfoOpen)
@@ -1452,16 +1280,6 @@ export function ChatView({
   // The Agent's Heartbeat is what picks an Orchestrated discussion up: without an open one, nothing would.
   const agentHasHeartbeat = !!activeDiscussion && heartbeatAgents.has(activeDiscussion.agentId)
   const effective = activeDiscussion ? effectiveBehaviours(activeDiscussion, agentHasHeartbeat) : null
-  const summaryView = activeDiscussion && !activeDiscussion.confidential ? disc.summaryViews[activeDiscussion.id] : undefined
-  const activeSummary = isStreaming ? null : currentDiscussionSummary(activeDiscussion, summaryView)
-  // The activity row's state square says what the list row's square says, through the same function.
-  // An Orchestrated discussion waiting on another names it, from the Heartbeat's decision (the current summary).
-  const discussionTitle = useMemo(() => discussionTitleLookup(discussions, { now, locale: language, dailyLabel }), [discussions, now, language, dailyLabel])
-  const activeState = activeDiscussion ? discussionStateResolver({
-    delegationActivity, backgroundTasks: backgroundTasksByDiscussion, summaryViews: disc.summaryViews, heartbeatAgents, titleOf: discussionTitle, offlineSessionNodes,
-    awaitingAnswer: { [activeDiscussion.id]: pendingQuestion ? (pendingQuestion.kind === "permission" ? "permission" : "question")
-      : awaitingAnswerByDiscussion[activeDiscussion.id] },
-  })(activeDiscussion) : null
   const behaviours: BehaviourItem[] = !activeDiscussion || !effective ? [] : [
     ...(hasIntrinsicBehaviours(activeDiscussion) ? [] : [{
       key: "orchestrated",
@@ -1708,212 +1526,7 @@ export function ChatView({
     </PanelHeader>
   )
 
-  // Delegations are host work in the chat's one activity row, after the
-  // session, its agents and its background tasks.
-  const delegationRowActivity = useMemo(() => delegationActivityGroup(activeDelegations), [activeDelegations])
-  const handleStopBackgroundTask = useCallback((taskId: string) =>
-    activeDiscussionId ? stopBackgroundTask(activeDiscussionId, taskId) : undefined,
-  [activeDiscussionId, stopBackgroundTask])
-  // Asks an unattended session denied: small notes under the newest assistant message, not cards and
-  // not answerable. Live only; the denial also reaches the transcript as that tool call's result.
-  const renderPermissionNotices = useCallback((_block: MessageBlock, index: number) => {
-    if (!permissionNotices?.length) return null
-    if (index !== activeMessages.findLastIndex(message => message.role === "assistant")) return null
-    return (
-      <div data-testid="permission-denied-notices" className="mt-1 space-y-0.5">
-        {permissionNotices.map((notice, i) => (
-          <details key={i} className="text-xs text-text-muted">
-            <summary className="cursor-pointer">
-              <span>{PERMISSION_NOTICE_SUMMARY}</span>
-            </summary>
-            <div className="ml-4 mt-1 space-y-1 break-words whitespace-pre-wrap">
-              {notice.action && <div>{notice.action}</div>}
-              <div>{notice.toolName}: {notice.reason}</div>
-            </div>
-          </details>
-        ))}
-      </div>
-    )
-  }, [permissionNotices, activeMessages])
-  const renderStatusLine = useCallback(({ isStreaming, isReconnecting, messages, providerRetry }: { isStreaming: boolean; isReconnecting: boolean; messages: import("@redbamboo/chat").MessageBlock[]; providerRetry: import("@redbamboo/chat").ProviderRetryStatus | null }) => (
-    <NovaStatusLine isStreaming={isStreaming} isReconnecting={isReconnecting} messages={messages} providerRetry={providerRetry} />
-  ), [])
-
-  // Message senders carry the Agent id; Agent notes know their sender only by
-  // the slug in their source, and slugs never take the shape of an id.
-  const resolveAgentInfo = useCallback((agentRef: string) => {
-    const agent = getAgent(agentRef) ?? agents.find(candidate => candidate.slug === agentRef)
-    if (!agent) return undefined
-    return { name: agent.name, avatarUrl: agent.avatarUrl }
-  }, [agents, getAgent])
-
-  // Read from what this client already lists, so a confidential origin it may
-  // not read has no title to show, and a retitle shows without reloading history.
-  const resolveNoteDiscussion = useCallback((id: string): (NoteOriginDiscussion & { summary: DiscussionInfo }) | undefined => {
-    const open = discussions.find(candidate => candidate.id === id)
-    const known = open ?? archivedDiscussions.find(candidate => candidate.id === id)
-    if (!known) return undefined
-    const closed = known.status === "archived" || known.status === "archiving"
-    return {
-      title: titleOf(known),
-      agentId: known.agentId ?? null,
-      archived: !open || closed,
-      summary: known,
-    }
-  }, [archivedDiscussions, discussions, titleOf])
-  const summaryDiscussionTitle = useCallback((id: string) => resolveNoteDiscussion(id)?.title ?? null, [resolveNoteDiscussion])
-  // The discussion's state is the chat's one activity row when it has something to say: [its square][its icon][its
-  // words], the same triplet as its list square's colour and tooltip and as its Status dialog. The square and the
-  // words open those details. Otherwise the row is the session's, or its pending question and delegations.
-  const activeOrchestration = activeDiscussion ? behaviourMarks(activeDiscussion, agentHasHeartbeat).orchestration : null
-  // The state's one button lives in the activity row; a Retry names the request it resends.
-  const retryActionLabel = retryLabel(lastPersonRequest(activeMessages))
-  const baseStateAction = activeState?.action ?? null
-  const stateAction = useMemo(() => baseStateAction?.kind === "retry" ? { ...baseStateAction, label: retryActionLabel } : baseStateAction,
-    [baseStateAction, retryActionLabel])
   const stateActionBusy = !!activeDiscussion && (actionBusyFor === activeDiscussion.id || wrapUp?.id === activeDiscussion.id)
-  const hostRowActivity = useMemo(() => withDiscussionStateActivity(withWaitingActivity(delegationRowActivity, pendingQuestion), {
-    discussion: activeDiscussion, state: activeState, summary: activeSummary, sessionWorking: isStreaming,
-    action: stateAction && <StateActionButton action={stateAction} color={activeState ? STATE_COLOURS[activeState.colour] : undefined} busy={stateActionBusy} onRun={handleStateAction} />,
-    renderDetails: close => activeDiscussion && activeState && (
-      <DiscussionStateDetails discussion={activeDiscussion} state={activeState} orchestration={activeOrchestration}
-        summary={activeSummary} view={summaryView} titleOf={summaryDiscussionTitle} onOpenDiscussion={id => { close(); handleSelectDiscussion(id) }}>
-        {activeDelegations && (activeDelegations.ongoingCount > 0 || activeDelegations.unknownCount > 0) && <DelegationsInfo activity={activeDelegations} />}
-      </DiscussionStateDetails>
-    ),
-  }), [delegationRowActivity, pendingQuestion, activeDiscussion, activeState, activeOrchestration, activeDelegations, activeSummary, isStreaming, summaryView, summaryDiscussionTitle, handleSelectDiscussion, stateAction, stateActionBusy, handleStateAction])
-
-  // A note held for the session's next turn is in the discussion but not in the conversation yet.
-  const resolveHeldEvent = useCallback<ResolveEventQueueStatus>(part => {
-    const uid = eventInputMessageUid(part)
-    return uid && heldEventUids?.has(uid) ? HELD_EVENT_STATUS : undefined
-  }, [heldEventUids])
-
-  const resolveAgentNote = useCallback((event: ParsedEvent) => {
-    const presentation = describeAgentNote(event, {
-      currentDiscussionId: activeDiscussionId,
-      resolveAgent: resolveAgentInfo,
-      resolveDiscussion: resolveNoteDiscussion,
-      onOpenDiscussion: handleSelectDiscussion,
-    })
-    if (!presentation || !activeDiscussion || activeDiscussion.id !== activeDiscussionId) return presentation
-    const sent = event.key === "agent-note-sent"
-    const counterpart = sent ? event.data?.targetDiscussionId : event.data?.discussionId
-    if (typeof counterpart !== "string" || !counterpart || counterpart === activeDiscussion.id) return presentation
-    const other = resolveNoteDiscussion(counterpart)
-    return {
-      ...presentation,
-      renderExchange: ({ part, ...slot }) => (
-        <DiscussionThumbnailCacheContext.Provider value={thumbnails}>
-          <AgentNoteExchange
-            key={activeDiscussion.id + ":" + counterpart}
-            {...slot}
-            current={{
-              id: activeDiscussion.id,
-              title: activeDisplayTitle ?? "Untitled discussion",
-              agentId: activeDiscussion.agentId,
-              summary: activeDiscussion,
-              canOpen: true,
-            }}
-            other={{
-              id: counterpart,
-              title: presentation.discussion,
-              agentId: other?.agentId ?? null,
-              summary: other?.summary.confidential && !activeDiscussion.confidential ? undefined : other?.summary,
-              canOpen: !!presentation.discussionHref,
-            }}
-            clicked={{
-              uid: part.messageUid ?? part.messageId ?? "opened-note",
-              direction: sent ? "sent" : "received",
-              content: event.text,
-              timestamp: event.postedAt ?? event.timestamp,
-              agentId: sent ? activeDiscussion.agentId : typeof event.data?.agent === "string" ? event.data.agent : other?.agentId ?? null,
-              failed: sent && event.data?.failed === true,
-            }}
-            onOpenDiscussion={handleSelectDiscussion}
-            resolveAgent={resolveAgentInfo}
-            resolveImageSrc={resolveImageSrc}
-            resolveFileLink={resolveFileLink}
-            visualSettings={{
-              grouping: grouping.view,
-              showAvatars: settings.showDiscussionAvatars,
-              useThumbnails: settings.useDiscussionThumbnails,
-            }}
-          />
-        </DiscussionThumbnailCacheContext.Provider>
-      ),
-    } satisfies import("@redbamboo/chat").AgentNotePresentation
-  }, [activeDiscussion, activeDiscussionId, activeDisplayTitle, grouping.view, handleSelectDiscussion, resolveAgentInfo, resolveFileLink, resolveImageSrc, resolveNoteDiscussion, settings.showDiscussionAvatars, settings.useDiscussionThumbnails, thumbnails])
-
-  const renderEventDetails = useCallback<RenderEventDetails>((event, { part, ...slot }) => {
-    if (!activeDiscussion || activeDiscussion.id !== activeDiscussionId || !delegationEventPath(event.key, event.data)) return null
-    const sessionId = event.data!.sessionId as string
-    const uid = part.messageUid ?? part.messageId
-    if (!uid) return null
-    let revision: string | null = null
-    for (let index = activeMessages.length - 1; index >= 0; index--) {
-      const latest = activeMessages[index].parts.findLast(item => {
-        if (item.toolName !== "event:delegation" && item.toolName !== "event:delegate") return false
-        return parseEventPart(item)?.data?.sessionId === sessionId
-      })
-      if (!latest) continue
-      revision = latest.messageUid ?? latest.messageId ?? activeMessages[index].id
-      break
-    }
-    return (
-      <DelegationExchange
-        key={activeDiscussion.id + ":" + sessionId}
-        {...slot}
-        discussion={{
-          id: activeDiscussion.id,
-          title: activeDisplayTitle ?? "Untitled discussion",
-          agent: activeDiscussion.agentId ? resolveAgentInfo(activeDiscussion.agentId)?.name : undefined,
-        }}
-        sessionId={sessionId}
-        opened={{
-          uid,
-          kind: event.key === "delegate" ? "update" : event.data?.continued === true ? "follow-up" : "brief",
-          content: event.text,
-          timestamp: event.postedAt ?? event.timestamp,
-        }}
-        revision={revision}
-        navigate={navigate}
-      />
-    )
-  }, [activeDiscussion, activeDiscussionId, activeDisplayTitle, activeMessages, navigate, resolveAgentInfo])
-
-  const { reactions, react, unreact } = useReactions(activeDiscussionId)
-
-  const renderSideActions = useCallback((block: MessageBlock) => {
-    const msgKey = block.id
-    const msgReactions = reactions[msgKey] ?? []
-
-    const handleToggle = (emoji: string, hasReacted: boolean) => {
-      if (hasReacted) unreact(msgKey, emoji)
-      else react(msgKey, emoji)
-    }
-    const handleAdd = (emoji: string) => react(msgKey, emoji)
-
-    return (
-      <>
-        <ReactionPills reactions={msgReactions} onToggle={handleToggle} />
-        <div className="opacity-0 [@media(hover:hover)]:group-hover/msg:opacity-100 group-data-[actions]/msg:opacity-100 transition-opacity duration-150">
-          <AddReactionButton onAdd={handleAdd} align={block.role === "user" ? "right" : "left"} />
-        </div>
-      </>
-    )
-  }, [reactions, react, unreact])
-
-  // The same picker, as the message menu's React submenu (context menu, ⋮ and touch sheet).
-  const reactionEmoji = useReactionEmoji()
-  const reactionChoices = useMemo(
-    () => reactionEmoji.map(item => ({ emoji: item.emoji, icon: normalizeIcon(item.icon), name: item.name })),
-    [reactionEmoji],
-  )
-  const getMessageActions = useCallback(
-    (block: MessageBlock) => reactionMenuEntries(reactionChoices, emoji => react(block.id, emoji)),
-    [reactionChoices, react],
-  )
 
   const renderWhatISeeAction = useCallback(({ disabled }: { disabled: boolean }) => {
     if (mobileClient) {
@@ -2029,56 +1642,10 @@ export function ChatView({
     )
   }, [captureMonitor, captureWhatISee, capturingContext, contextPickerOpen, floating, mobileClient, monitorSources, monitorSourcesError, monitorSourcesLoading, redLeafPreview])
 
-  const renderWhatISeeAttachment = useCallback(() => activePendingContext ? (
-    <PendingContextAttachment
-      context={activePendingContext.context}
-      onDismiss={() => pendingContext.clear(activeDiscussionId)}
-    />
-  ) : null, [activeDiscussionId, activePendingContext, pendingContext])
-
   const { opacity: avatarOpacity } = useAvatarStyle()
-  const { showAvatar: avatarEnabled, hiddenFriezeMarkers, friezeDensity } = settings
-  // Live and every other discussion keep separate marker preferences.
-  const markerScope = friezeMarkerScope(activeDiscussion?.type)
-  // The store keeps one object until the setting changes, so this stays stable.
-  const hiddenMarkers = useMemo(
-    () => normalizeHiddenFriezeMarkers(hiddenFriezeMarkers)[markerScope],
-    [hiddenFriezeMarkers, markerScope],
-  )
-  const isFriezeMarkerVisible = useMemo(() => friezeMarkerVisibility(hiddenMarkers), [hiddenMarkers])
-  const jobsTransport = useMemo(() => activeDiscussionId
-    ? createDiscussionJobsTransport(activeDiscussionId, (path, init) => novaExecution.fetch(path, init))
-    : null, [activeDiscussionId])
-  const jobsDiscussion = activeDiscussion ? { id: activeDiscussion.id, sessionId: activeDiscussion.sessionId } : null
-  const jobs = useChatJobs({
-    enabled: !!activeDiscussion,
-    conversationKey: activeDiscussionId,
-    since: activeMessages[0]?.timestamp,
-    transport: jobsTransport,
-    mayConcern: data => !!jobsDiscussion && jobFrameConcernsDiscussion(data, jobsDiscussion),
-    confidential: activeDiscussion?.confidential ?? false,
-    jobHref: computeJobHref,
-  })
-  const handleStopJob = useCallback(async (job: ChatJob) => {
-    if (!activeDiscussionId) return
-    try {
-      await stopDiscussionJob(activeDiscussionId, job.id, path => api.post(path))
-    } catch (error) {
-      toast({ title: translateUi("couldNotStopTheJob"), description: error instanceof Error ? error.message : String(error), variant: "error" })
-    }
-  }, [activeDiscussionId, toast])
-  const { autoFocusMode } = useComposerFocusSettings()
+  const { showAvatar: avatarEnabled } = settings
   const showAvatar = !floating && avatarEnabled && !!activeDiscussion
   const showFloatingTabAvatar = floating && avatarEnabled && !!activeDiscussion
-  const historyPending = historyRenderPending || (isLoadingMessages && activeMessages.length === 0)
-  const showDiscussionNotices = !journalOpen && !activeDiscussion?.ownedBy
-  const showProviderRecovery = showDiscussionNotices && !discussionClosed
-    && activeDiscussion?.type !== "heartbeat" && activeDiscussion?.status !== "thinking"
-    && upstreamConnected && !historyPending && !isStreaming && !isInterrupting && !isResumePending && !pendingQuestion
-  const providerAuthenticationRecovery = useProviderAuthenticationRecovery(
-    showProviderRecovery ? activeProviderRecovery ?? null : null,
-    activeDiscussion?.id ?? null,
-  )
   const voiceOrigin = voiceSession?.origin
   const mountVoicePanel = voiceSurface?.mountPanel
   const showVoicePanel = Boolean(!floating && voiceSurface?.showPanel && voiceOrigin
@@ -2100,153 +1667,7 @@ export function ChatView({
       onFloat={voiceSurface.canFloat ? voiceSurface.popOut : undefined}
     />
   )
-  const chatArea = activeDiscussion && !discussionSelectionPending ? (
-    <div className="flex-1 flex flex-col min-h-0 min-w-0 relative">
-      {historyPending && (
-        <div role="status" className="pointer-events-none absolute inset-0 flex items-center justify-center z-10">
-          <i aria-hidden="true" className="ph-bold ph-spinner animate-spin text-2xl opacity-40" />
-          <span className="sr-only">{uiText("loadingDiscussion")}</span>
-        </div>
-      )}
-      {historyLoadFailure && activeMessages.length === 0 && !historyPending && (
-        <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center px-4">
-          <div
-            role="alert"
-            data-slot="history-load-error"
-            className="pointer-events-auto w-full max-w-sm rounded-xl border border-destructive-a30 bg-card px-4 py-3 text-center shadow-lg"
-          >
-            <i aria-hidden="true" className="ph-bold ph-warning-circle text-xl text-destructive" />
-            <p className="mt-1 text-sm font-semibold text-contrast">{uiText("couldntLoadThisDiscussion")}</p>
-            <p className="mt-1 break-words text-xs leading-relaxed text-text-muted">{historyLoadFailure.message}</p>
-            <button
-              type="button"
-              onClick={handleRetryHistory}
-              className="mt-3 inline-flex h-8 items-center justify-center rounded-md bg-primary px-3 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-a50"
-            >
-              {uiText("retry")}
-            </button>
-          </div>
-        </div>
-      )}
-      {showDiscussionNotices && (
-        <PluginExtensionSlot
-          key={activeDiscussion.id}
-          targetPluginId="nova"
-          slotId="discussion-notices"
-          context={{ discussionId: activeDiscussion.id, isStreaming }}
-        />
-      )}
-      <LiveReportHostProvider host={liveReportHost}>
-        <CardHostProvider host={cardHost}>
-        <ChatBlockRenderersProvider renderers={NOVA_BLOCKS}>
-          <ChatPanel
-            messages={historyRenderPending ? NO_MESSAGES : activeMessages}
-            isStreaming={isStreaming}
-            supportsSteering={supportsSteering}
-            rollback={conversationRollback}
-            backgroundTasks={backgroundTasks}
-            onStopBackgroundTask={handleStopBackgroundTask}
-            hostActivity={hostRowActivity}
-            renderMessageExtra={renderPermissionNotices}
-            isReconnecting={!upstreamConnected}
-            providerRetry={providerRetry}
-            interrupting={isInterrupting}
-            resumePending={isResumePending}
-            onSend={handleSend}
-            onSendInput={handleSendInput}
-            queueTransport={queueTransport}
-            offlineSessionNode={offlineSessionNode}
-            queuedEventsWait
-            maintenanceStatus={maintenance.status}
-            maintenanceStatusUnavailable={maintenance.unavailable}
-            hasServerSession={Boolean(payloadSessionId)}
-            sessionHealth={sessionHealth}
-            providerAuthenticationRecovery={providerAuthenticationRecovery}
-            prepareOutgoingMessage={prepareOutgoingMessage}
-            attachmentTransport={attachmentTransport}
-            enableFileAttachments
-            onInterrupt={handleInterrupt}
-            sessionId={activeDiscussionId}
-            autoFocusMode={autoFocusMode}
-            draftStorageKey={NOVA_DRAFT_STORAGE_KEY}
-            disabled={discussionClosed || !!owningApp}
-            hideComposer={activeDiscussion.type === "heartbeat" || discussionClosed || !!owningApp}
-            pendingQuestion={pendingQuestion}
-            questionOutcome={questionOutcome}
-            onAnswerQuestion={handleAnswerQuestion}
-            permissionApprovals={permissionApprovals}
-            onPermissionDecision={owningApp || discussionClosed ? undefined : handlePermissionDecision}
-            hasEarlierMessages={hasEarlierMessages && !earlierHistoryLoadFailure}
-            onLoadEarlier={handleLoadEarlier}
-            isLoadingEarlier={isLoadingEarlier}
-            focusMessageRequest={focusRequest}
-            onFocusMessageResult={handleFocusMessageResult}
-            placeholder={composerPlaceholder(activeAgent?.name, activeDiscussion.status, activeStopReason, {
-              memory: uiText("memoryStopPlaceholder"),
-              talk: name => uiText("chatWithAgent", { name }),
-            })}
-            header={chatHeader}
-            speechBackend={voiceSurface?.microphoneReserved ? undefined : speechBackend}
-            pushToTalkKey={pushToTalk.key}
-            globalPushToTalk={floating && !voiceSurface?.microphoneReserved}
-            resolveImageSrc={resolveImageSrc}
-            resolveFileLink={resolveFileLink}
-            resolveEventLink={resolveEventLink}
-            loadTranscriptPayload={loadTranscriptPayload}
-            getTranscriptPayloadMediaUrl={getTranscriptPayloadMediaUrl}
-            getTranscriptPayloadDownloadUrl={getTranscriptPayloadDownloadUrl}
-            {...toolDetails}
-            assistantAvatar={avatarSrc}
-            resolveAgentInfo={resolveAgentInfo}
-            resolveAgentNote={resolveAgentNote}
-            renderEventDetails={renderEventDetails}
-            resolveHostEventStatus={resolveHeldEvent}
-            isFriezeMarkerVisible={isFriezeMarkerVisible}
-            friezeDensity={normalizeFriezeDensity(friezeDensity)}
-            hideJobMarkers={hiddenMarkers.includes(JOB_MARKER_KEY)}
-            jobs={jobs}
-            onStopJob={jobs ? handleStopJob : undefined}
-            renderStatusLine={renderStatusLine}
-            renderComposerAttachments={renderWhatISeeAttachment}
-            renderAttachmentActions={renderWhatISeeAction}
-            renderSideActions={renderSideActions}
-            getMessageActions={getMessageActions}
-            footer={owningApp ? (
-              <div
-                data-slot="owned-discussion-bar"
-                className="shrink-0 border-t border-overlay-8 bg-card px-4 py-3"
-              >
-                <div className="mx-auto flex max-w-3xl items-center gap-2 text-sm text-text-muted">
-                  <i aria-hidden="true" className="ph-bold ph-plugs-connected shrink-0" />
-                  <span>This discussion belongs to {owningApp}. Continue it there.</span>
-                </div>
-              </div>
-            ) : discussionClosed ? (
-              <div
-                data-slot="archived-discussion-bar"
-                className="shrink-0 border-t border-overlay-8 bg-card px-4 py-3"
-              >
-                <div className="mx-auto flex max-w-3xl items-center justify-between gap-3">
-                  <span className="text-sm text-text-muted">{uiText("thisDiscussionIsArchived")}</span>
-                  <button
-                    type="button"
-                    onClick={() => { void handleReopen() }}
-                    disabled={reopenPending || activeDiscussion.status === "archiving" || !activeDiscussion.sessionId}
-                    title={!activeDiscussion.sessionId ? uiText("thisArchiveHasNoProviderSessionTo") : undefined}
-                    className="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    <i aria-hidden="true" className={`ph-bold ${reopenPending ? "ph-spinner animate-spin" : "ph-arrow-counter-clockwise"}`} />
-                    {activeDiscussion.status === "archiving" ? uiText("finalizing") : reopenPending ? uiText("reopening") : uiText("reopen")}
-                  </button>
-                </div>
-              </div>
-            ) : null}
-          />
-        </ChatBlockRenderersProvider>
-        </CardHostProvider>
-      </LiveReportHostProvider>
-    </div>
-  ) : (
+  const chatPlaceholder = (
     <div
       data-slot={discussionSelectionPending || isResolvingDiscussion ? "chat-panel" : undefined}
       className="flex flex-1 min-h-0 min-w-0 items-center justify-center text-text-muted"
@@ -2270,6 +1691,60 @@ export function ChatView({
         </div>
       )}
     </div>
+  )
+  const chatArea = (
+    <DiscussionPane
+      discussionId={activeDiscussionId}
+      focused
+      view={activeView}
+      ready={!!activeDiscussion && !discussionSelectionPending}
+      placeholder={chatPlaceholder}
+      header={chatHeader}
+      historyRenderPending={historyRenderPending}
+      coveredByJournal={journalOpen}
+      discussions={discussions}
+      archivedDiscussions={archivedDiscussions}
+      titleOf={titleOf}
+      groupingView={grouping.view}
+      projectGrouping={projectGrouping}
+      delegationActivity={delegationActivity}
+      backgroundTasksByDiscussion={backgroundTasksByDiscussion}
+      awaitingAnswerByDiscussion={awaitingAnswerByDiscussion}
+      summaryViews={disc.summaryViews}
+      heartbeatAgents={heartbeatAgents}
+      offlineSessionNodes={offlineSessionNodes}
+      thumbnails={thumbnails}
+      agents={agents}
+      getAgent={getAgent}
+      avatarRevision={avatarRevision}
+      upstreamConnected={upstreamConnected}
+      maintenance={maintenance}
+      providers={providers}
+      pendingContext={pendingContext}
+      sendMessage={sendMessage}
+      sendInput={sendInput}
+      interruptDiscussion={interruptDiscussion}
+      answerQuestion={answerQuestion}
+      decidePermission={decidePermission}
+      stopBackgroundTask={stopBackgroundTask}
+      loadEarlierMessages={loadEarlierMessages}
+      retryHistoryLoad={retryHistoryLoad}
+      rollbackDiscussion={rollbackDiscussion}
+      reopenDiscussion={reopenDiscussion}
+      sessionStats={sessionStats}
+      openSessionDetails={openSessionDetails}
+      onOpenDiscussion={handleSelectDiscussion}
+      resolveEventLink={resolveEventLink}
+      resolveFileLink={resolveFileLink}
+      focusMessageRequest={focusRequest}
+      onFocusMessageResult={handleFocusMessageResult}
+      renderAttachmentActions={renderWhatISeeAction}
+      speechBackend={voiceSurface?.microphoneReserved ? undefined : speechBackend}
+      pushToTalkKey={pushToTalk.key}
+      globalPushToTalk={floating && !voiceSurface?.microphoneReserved}
+      stateActionBusy={stateActionBusy}
+      onStateAction={handleStateAction}
+    />
   )
 
   return (

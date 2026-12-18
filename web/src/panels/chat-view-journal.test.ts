@@ -19,11 +19,16 @@ test("the chat stays in the tree under the Journal, hidden and never unmounted",
 test("the chat area itself doesn't depend on the Journal being open", () => {
   const start = source.indexOf("const chatArea = ")
   const area = source.slice(start, source.indexOf("return (", start))
+  const pane = readFileSync(new URL("./DiscussionPane.tsx", import.meta.url), "utf8")
 
   assert.notEqual(start, -1)
-  assert.doesNotMatch(area, /journalOpen/)
-  assert.match(area, /<ChatPanel/)
-  assert.doesNotMatch(area, /<ChatPanel\s+key=/)
+  // The Journal only hides the pane's notices; nothing in the chat area branches on it.
+  assert.doesNotMatch(area, /journalOpen \?|journalOpen &&|!journalOpen/)
+  assert.match(area, /coveredByJournal=\{journalOpen\}/)
+  assert.match(area, /<DiscussionPane\n/)
+  assert.doesNotMatch(area, /<DiscussionPane\s+key=/)
+  assert.match(pane, /<ChatPanel\n/)
+  assert.doesNotMatch(pane, /<ChatPanel\s+key=/)
 })
 
 test("the message link goes through the existing controller and is removed with replace", () => {

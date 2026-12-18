@@ -255,7 +255,8 @@ test("the LIVE report's discussion links take the same state, with no Orchestrat
   assert.match(report, /const state = \(stateOf \?\? \(d => discussionState\(\{ discussion: d \}\)\)\)\(discussion\)/)
   assert.match(report, /style=\{\{ background: STATE_COLOURS\[state\.colour\] \}\}/)
   assert.doesNotMatch(report, /ph-heartbeat|aria-label="Orchestrated"|working \? "bg-accent-gold"/)
-  const chatView = readFileSync(new URL("../panels/ChatView.tsx", import.meta.url), "utf8")
+  const chatView = ["ChatView.tsx", "DiscussionPane.tsx"]
+    .map(file => readFileSync(new URL(`../panels/${file}`, import.meta.url), "utf8")).join("\n")
   assert.match(chatView, /stateOf: discussionStateResolver\(\{/)
 })
 

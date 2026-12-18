@@ -8,7 +8,9 @@ import type { DiscussionDelegationActivity, DiscussionInfo } from "../../lib/typ
 
 const sidebarSource = readFileSync(new URL("./discussion-sidebar.tsx", import.meta.url), "utf8")
 const summarySource = readFileSync(new URL("./discussion-summary.tsx", import.meta.url), "utf8")
-const chatViewSource = readFileSync(new URL("../../panels/ChatView.tsx", import.meta.url), "utf8")
+// The centre renders its chat through DiscussionPane, which holds the activity row.
+const chatViewSource = ["ChatView.tsx", "DiscussionPane.tsx"]
+  .map(file => readFileSync(new URL(`../../panels/${file}`, import.meta.url), "utf8")).join("\n")
 const webRoot = fileURLToPath(new URL("../../../", import.meta.url))
 
 const needsYou: DiscussionSummary = {
