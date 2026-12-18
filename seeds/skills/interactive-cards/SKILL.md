@@ -1,6 +1,6 @@
 ---
 name: interactive-cards
-description: "Put a small interactive card in a chat reply: choices, image picks, colours, sliders, toggles, rankings, dates, calendars, maps of places, before/after image wipes, short text, tables and charts (bars, columns, lines, donuts, progress, steps, sparklines) the person can read and work with by hand, including picking from a chart. Their choices reach you in your next context without them pressing Send, and you can read them any time. Use when picking, comparing, tuning or exploring is easier by hand than in words, and before writing any openui-lang block."
+description: "Put a small interactive card in a chat reply: choices, image picks, colours, sliders, toggles, rankings, dates, calendars, tickable checklists (shopping or packing lists), maps of places, before/after image wipes, short text, tables and charts (bars, columns, lines, donuts, progress, steps, sparklines) the person can read and work with by hand, including picking from a chart. Their choices reach you in your next context without them pressing Send, and you can read them any time. Use when picking, comparing, tuning or exploring is easier by hand than in words, and before writing any openui-lang block."
 ---
 
 # Interactive cards
@@ -157,6 +157,26 @@ go = Buttons([Button("Dig into it", @ToAssistant("Dig into this quarter"), "defa
 - The tiles come from OpenStreetMap, loaded by the person's browser for the area in view. Don't map a private
   address unless the person brought it up.
 
+## Checklists
+
+- **`Checklist`** is a titled group of tickable rows: a shopping list, a packing list, a to-do group. Use one
+  per group (aisle, store, trip) and keep `Steps` for a timeline. Its `name` is the heading and shows "ticked/total".
+- Each item is an object. Give every item a **stable `id`** (`"cloths"`, not the label): the bound value is the
+  list of ticked ids, so renaming a label or changing a price keeps the person's ticks. Without an `id` the label
+  is the id, and a repeated id is skipped. Never reuse an id for a different item.
+- Keep rows compact: a short `detail` (size, quantity) and `price`, and an `image` only as a small thumbnail
+  (a product photo, not a banner). Leave out what you don't know.
+- A `link` is an `http(s)` product page the person opens in a new tab, separately from ticking. Only link pages
+  you know are real; never invent a URL.
+- Declare the binding with the ticked ids you want pre-ticked, usually `[]`. The ticks persist like any input,
+  and you read them back as the ticked ids.
+
+```openui-lang
+root = Card("Coop shopping list", [clean], "Tick what's in the basket")
+$clean = []
+clean = Checklist("Cleaning supplies", [{id: "cloths", label: "Microfibre cloths", detail: "3 cloths", price: "CHF 1.70", image: "/api/assets/cloths.jpg", link: "https://www.coop.ch/de/p/6818979"}, {id: "sponges", label: "Sponges", detail: "2 non-scratch", price: "CHF 4.85"}], $clean)
+```
+
 ## Media
 
 Plain markdown stays the way to show things: `![alt](url)` shows an image, and several images one per line with
@@ -229,6 +249,7 @@ ImageChoice(name: string, images: string[], labels: string[], value?: $binding<s
 Rank(name: string, options: string[], value?: $binding<string[]>) — Put options in order, most preferred first: drag a row, or use its arrows or the arrow keys on its handle. The bound value is the full ordered list.
 DateField(name: string, label: string, time?: boolean, min?: string, max?: string, value?: $binding<string>) — Pick a date, or a date and time when time is true. The bound value is "YYYY-MM-DD" or "YYYY-MM-DDTHH:mm", as written, with no time zone. min and max use the same form.
 Calendar(name: string, dates: string[], titles?: string[], month?: string, value?: $binding<string>) — A month calendar showing events, where the person can pick a day. dates are "YYYY-MM-DD" or "YYYY-MM-DDTHH:mm" with titles parallel to them; month ("YYYY-MM") is the month it opens on, else the picked day's, else the first event's. The bound value is the picked "YYYY-MM-DD". It only shows what you give it: it reads no account and books nothing.
+Checklist(name: string, items: {id?: string, label: string, detail?: string, price?: string, image?: string, link?: string}[], value?: $binding<string[]>) — A titled group of tickable rows, for a shopping list, packing list or to-do group (not a Steps timeline). name is the group heading and shows "ticked/total". Each item is an object {id, label, detail, price, image, link}: label is required and visible; id is optional and stable (the bound value stores ids, so editing a label or price keeps the ticks; without one the label is the id; a repeated id is skipped); detail and price are short secondary texts; image is a small photo; link is an http(s) page opened in a new tab, separately from ticking. The bound value is the list of ticked ids; ids no row has are ignored.
 Image(src: string, alt?: string, caption?: string) — One image with optional alt text and caption.
 Gallery(images: string[], captions?: string[]) — Several images in a grid, with optional parallel captions.
 ImageCompare(before: string, after: string, beforeLabel?: string, afterLabel?: string) — Two versions of one image, one over the other, with a divider the person drags (or moves with arrow keys) to wipe between them: before on the left, after on the right. Labels name each side.
