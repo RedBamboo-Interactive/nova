@@ -1482,7 +1482,7 @@ public static partial class DiscussionEndpoints
         })
             .WithName("NovaDiscussionUsage")
             .WithSummary("Known cost of a discussion and its delegated sessions")
-            .WithDescription("On-demand current session cost and distinct delegated Code session costs. Requires the discussion owner or its owning Agent. Missing costs are counted, and the total sums only reported costs.");
+            .WithDescription("On-demand current session cost and distinct delegated Code session costs. Requires the discussion owner or its owning Agent. Missing costs are counted, and the total sums only reported costs. currentSession and each delegatedSessions item carry sessionId, provider (the RedCompute provider instance slug, e.g. anthropic-direct, the same slug the model digest uses; the provider kind when no instance is recorded), qualityTier and model, each null when unknown or the session is unreadable.");
 
         group.MapGet("/discussions/{id}/artifacts", GetArtifactsAsync)
             .WithName("NovaDiscussionArtifacts")

@@ -17,8 +17,12 @@ public sealed record DiscussionDelegationActivity(
     int OngoingCount, IReadOnlyList<DelegationSessionActivity> Sessions, bool Available,
     int UnknownCount, IReadOnlyList<string> LinkedSessionIds);
 
-internal sealed record SessionCost(decimal? CostUsd, bool CostEstimated = false);
-internal sealed record DelegatedSessionCost(string? SessionId, string? Title, decimal? CostUsd, bool CostEstimated = false);
+internal sealed record SessionCost(
+    string? SessionId, decimal? CostUsd, bool CostEstimated = false,
+    string? Provider = null, string? QualityTier = null, string? Model = null);
+internal sealed record DelegatedSessionCost(
+    string? SessionId, string? Title, decimal? CostUsd, bool CostEstimated = false,
+    string? Provider = null, string? QualityTier = null, string? Model = null);
 internal sealed record DiscussionCost(
     SessionCost? CurrentSession, IReadOnlyList<DelegatedSessionCost> DelegatedSessions,
     decimal? DelegatedCostUsd, decimal? TotalCostUsd, bool CostEstimated, int UnavailableCount);
@@ -239,7 +243,8 @@ public sealed class DelegationActivity(IDiscussions messages, RedComputeClient c
         {
             if (discussion.SessionId is not { } id) return null;
             var session = await ReadAuthorizedSessionAsync(id);
-            return new(session?.CostUsd, session?.CostEstimated == true);
+            return new(id, session?.CostUsd, session?.CostEstimated == true,
+                session?.Provider, session?.QualityTier, session?.Model);
         }
 
         async Task<DelegatedSessionCost> ReadWorkerAsync(string id)
@@ -248,7 +253,8 @@ public sealed class DelegationActivity(IDiscussions messages, RedComputeClient c
                 || await ReadAuthorizedSessionAsync(id) is not { } session)
                 return new(null, null, null);
 
-            return new(id, worker.Title, session.CostUsd, session.CostEstimated);
+            return new(id, worker.Title, session.CostUsd, session.CostEstimated,
+                session.Provider, session.QualityTier, session.Model);
         }
     }
 

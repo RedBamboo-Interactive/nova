@@ -513,6 +513,67 @@ public sealed class DelegationActivityTests
     }
 
     [Fact]
+    public async Task DiscussionCostCarriesEachSessionsProviderTierAndModel()
+    {
+        var f = new Fixture();
+        f.Gateway.Set("parent-session", "Idle", cost: 1m);
+        f.Gateway.Responses["parent-session"] = (200, """
+            {"session":{"id":"parent-session","status":"Idle","userId":"owner","ownerAgentId":"agent",
+                        "confidential":false,"costUsd":1,"provider":"claude","providerEntity":"anthropic-direct",
+                        "qualityTier":"premium","model":"claude-opus-5-5"}}
+            """);
+        f.AddMarker("codex");
+        f.Gateway.Responses["codex"] = (200, """
+            {"session":{"id":"codex","status":"Idle","userId":"owner","ownerAgentId":"agent","confidential":false,
+                        "costUsd":2,"provider":"codex","providerEntity":"codex-default","qualityTier":"standard","model":"gpt-5"}}
+            """);
+        f.AddMarker("kind-only");
+        f.Gateway.Responses["kind-only"] = (200, """
+            {"session":{"id":"kind-only","status":"Idle","userId":"owner","ownerAgentId":"agent","confidential":false,
+                        "provider":"antigravity-api","providerEntity":null}}
+            """);
+        f.AddMarker("deleted");
+        f.Gateway.Responses["deleted"] = (404, "{}");
+
+        var cost = (await f.Activity.ReadCostAsync(f.Parent, Human()))!;
+
+        Assert.Equal(new SessionCost("parent-session", 1m, false, "anthropic-direct", "premium", "claude-opus-5-5"),
+            cost.CurrentSession);
+        Assert.Equal(new DelegatedSessionCost("codex", "Worker title", 2m, false, "codex-default", "standard", "gpt-5"),
+            Assert.Single(cost.DelegatedSessions, session => session.SessionId == "codex"));
+        Assert.Equal(new DelegatedSessionCost("kind-only", "Worker title", null, false, "antigravity-api"),
+            Assert.Single(cost.DelegatedSessions, session => session.SessionId == "kind-only"));
+        Assert.Equal(new DelegatedSessionCost(null, null, null),
+            Assert.Single(cost.DelegatedSessions, session => session.SessionId is null));
+        // Additive: totals and the unavailable count keep their meaning.
+        Assert.Equal(3m, cost.TotalCostUsd);
+        Assert.Equal(2m, cost.DelegatedCostUsd);
+        Assert.Equal(2, cost.UnavailableCount);
+
+        var wire = JsonSerializer.SerializeToNode(cost, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+        Assert.Equal("parent-session", (string?)wire["currentSession"]!["sessionId"]);
+        Assert.Equal("anthropic-direct", (string?)wire["currentSession"]!["provider"]);
+        Assert.Equal("premium", (string?)wire["currentSession"]!["qualityTier"]);
+        Assert.Equal("claude-opus-5-5", (string?)wire["currentSession"]!["model"]);
+        var codex = wire["delegatedSessions"]!.AsArray().Single(item => (string?)item!["sessionId"] == "codex")!;
+        Assert.Equal("codex-default", (string?)codex["provider"]);
+        Assert.Equal("standard", (string?)codex["qualityTier"]);
+        Assert.Equal("gpt-5", (string?)codex["model"]);
+    }
+
+    [Fact]
+    public async Task DiscussionCostWithUnreadableCurrentSessionStillNamesIt()
+    {
+        var f = new Fixture();
+        f.Gateway.Responses["parent-session"] = (404, "{}");
+
+        var cost = (await f.Activity.ReadCostAsync(f.Parent, Human()))!;
+
+        Assert.Equal(new SessionCost("parent-session", null), cost.CurrentSession);
+        Assert.Equal(1, cost.UnavailableCount);
+    }
+
+    [Fact]
     public async Task DiscussionCostWithNoReportedValuesDoesNotReportZero()
     {
         var f = new Fixture();

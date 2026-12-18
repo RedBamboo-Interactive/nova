@@ -1032,7 +1032,8 @@ public sealed class RedComputeClient(IComputeGateway gateway)
         string Status, string? StopReason, string? Title, string? OwnerId, string? AgentId,
         bool Confidential, string? RepositoryId, int? QueueDepth, string? QueueState,
         string? QueueBlockedReason, string? QueueErrorCode = null, string? WorkState = null,
-        decimal? CostUsd = null, bool CostEstimated = false);
+        decimal? CostUsd = null, bool CostEstimated = false,
+        string? Provider = null, string? QualityTier = null, string? Model = null);
 
     public sealed record DelegationSnapshotResult(DelegationSnapshot? Value, bool Denied = false);
 
@@ -1080,7 +1081,11 @@ public sealed class RedComputeClient(IComputeGateway gateway)
                 DelegationActivity.String(session, "repositoryId"), depth, queueState, blocked, queueError,
                 // What the session is doing, as RedCompute derives it (working, awaiting_answer,
                 // background, idle). Nova reads it rather than re-deriving from tasks or questions.
-                DelegationActivity.String(session, "workState"), cost, estimated));
+                DelegationActivity.String(session, "workState"), cost, estimated,
+                // The provider instance slug ("anthropic-direct", "codex-default"), the same slug the
+                // model digest keys plan values on; the provider kind when no instance is recorded.
+                DelegationActivity.String(session, "providerEntity") ?? DelegationActivity.String(session, "provider"),
+                DelegationActivity.String(session, "qualityTier"), DelegationActivity.String(session, "model")));
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch { return new(null); }
