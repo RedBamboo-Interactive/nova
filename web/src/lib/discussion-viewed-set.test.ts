@@ -108,7 +108,7 @@ test("a view keeps its identity while only other discussions change", () => {
 })
 
 test("use-discussions gates every on-screen rule on the viewed set, and only selection on the centre", () => {
-  const source = readFileSync(new URL("../hooks/use-discussions.ts", import.meta.url), "utf8")
+  const source = readFileSync(new URL("../hooks/use-discussions.ts", import.meta.url), "utf8").replace(/\r\n/g, "\n")
   const between = (from: string, to: string) => {
     const start = source.indexOf(from)
     assert.notEqual(start, -1, from)
@@ -156,7 +156,7 @@ test("use-discussions gates every on-screen rule on the viewed set, and only sel
 })
 
 test("actions read the list through its ref, so their identity survives every arrival", () => {
-  const source = readFileSync(new URL("../hooks/use-discussions.ts", import.meta.url), "utf8")
+  const source = readFileSync(new URL("../hooks/use-discussions.ts", import.meta.url), "utf8").replace(/\r\n/g, "\n")
   assert.doesNotMatch(source, /\bdiscussions\.find\(/)
   for (const action of ["deliverMessage", "stopBackgroundTask", "interruptDiscussion", "stopDiscussion", "answerQuestion", "decidePermission", "rotateDiscussion"]) {
     const start = source.indexOf(`const ${action} = useCallback(`)

@@ -162,9 +162,9 @@ test("clear, rotation, and archive cleanup discard both failure scopes", () => {
 })
 
 test("Nova wires both retry states into the mounted chat surface", () => {
-  const hook = readFileSync(new URL("../hooks/use-discussions.ts", import.meta.url), "utf8")
+  const hook = readFileSync(new URL("../hooks/use-discussions.ts", import.meta.url), "utf8").replace(/\r\n/g, "\n")
   const chatView = ["ChatView.tsx", "DiscussionPane.tsx"]
-    .map(file => readFileSync(new URL(`../panels/${file}`, import.meta.url), "utf8")).join("\n")
+    .map(file => readFileSync(new URL(`../panels/${file}`, import.meta.url), "utf8").replace(/\r\n/g, "\n")).join("\n")
 
   assert.match(hook, /recordHistoryLoadFailure\([\s\S]*"initial"/)
   assert.match(hook, /recordHistoryLoadFailure\([\s\S]*"earlier"/)
@@ -175,9 +175,9 @@ test("Nova wires both retry states into the mounted chat surface", () => {
 })
 
 test("Nova never drops an unverifiable history page silently", () => {
-  const hook = readFileSync(new URL("../hooks/use-discussions.ts", import.meta.url), "utf8")
+  const hook = readFileSync(new URL("../hooks/use-discussions.ts", import.meta.url), "utf8").replace(/\r\n/g, "\n")
   const chatView = ["ChatView.tsx", "DiscussionPane.tsx"]
-    .map(file => readFileSync(new URL(`../panels/${file}`, import.meta.url), "utf8")).join("\n")
+    .map(file => readFileSync(new URL(`../panels/${file}`, import.meta.url), "utf8").replace(/\r\n/g, "\n")).join("\n")
 
   assert.match(hook, /isInvalidHistoryPage\(result\.rejection\) \? "invalid" : "stale"/)
   assert.match(hook, /commit === "invalid"\) recordNewestFailure\(INVALID_HISTORY_PAGE_FAILURE\)/)

@@ -246,17 +246,17 @@ test("the colours: the design system's activity tokens, the same the square alwa
     magenta: "var(--color-accent-magenta, rgb(236 72 153))",
     grey: "var(--color-text-disabled)",
   })
-  const source = readFileSync(new URL("./discussion-state.ts", import.meta.url), "utf8")
+  const source = readFileSync(new URL("./discussion-state.ts", import.meta.url), "utf8").replace(/\r\n/g, "\n")
   assert.doesNotMatch(source, /amber|orange|domain-presence|#[0-9a-fA-F]{3,8}/)
 })
 
 test("the LIVE report's discussion links take the same state, with no Orchestrated mark of their own", () => {
-  const report = readFileSync(new URL("../components/live-report/live-report.tsx", import.meta.url), "utf8")
+  const report = readFileSync(new URL("../components/live-report/live-report.tsx", import.meta.url), "utf8").replace(/\r\n/g, "\n")
   assert.match(report, /const state = \(stateOf \?\? \(d => discussionState\(\{ discussion: d \}\)\)\)\(discussion\)/)
   assert.match(report, /style=\{\{ background: STATE_COLOURS\[state\.colour\] \}\}/)
   assert.doesNotMatch(report, /ph-heartbeat|aria-label="Orchestrated"|working \? "bg-accent-gold"/)
   const chatView = ["ChatView.tsx", "DiscussionPane.tsx"]
-    .map(file => readFileSync(new URL(`../panels/${file}`, import.meta.url), "utf8")).join("\n")
+    .map(file => readFileSync(new URL(`../panels/${file}`, import.meta.url), "utf8").replace(/\r\n/g, "\n")).join("\n")
   assert.match(chatView, /stateOf: discussionStateResolver\(\{/)
 })
 

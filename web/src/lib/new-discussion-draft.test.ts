@@ -95,11 +95,11 @@ test("stores the draft exactly where and how the shared composer restores it", (
   // The composer reads `${draftStorageKey}:${sessionId}` and accepts { text: string, attachments: [] };
   // Nova passes its discussion id as the session id and this key as draftStorageKey.
   const composer = readFileSync(
-    new URL("../../node_modules/@redbamboo/chat/src/components/composer.tsx", import.meta.url), "utf8")
+    new URL("../../node_modules/@redbamboo/chat/src/components/composer.tsx", import.meta.url), "utf8").replace(/\r\n/g, "\n")
   assert.match(composer, /localStorage\.getItem\(`\$\{key\}:\$\{id\}`\)/)
   assert.match(composer, /typeof parsed\.text === "string" && Array\.isArray\(parsed\.attachments\)/)
   // The centre's composer is DiscussionPane's, keyed by the pane's own discussion.
-  const pane = readFileSync(new URL("../panels/DiscussionPane.tsx", import.meta.url), "utf8")
+  const pane = readFileSync(new URL("../panels/DiscussionPane.tsx", import.meta.url), "utf8").replace(/\r\n/g, "\n")
   assert.match(pane, /draftStorageKey=\{NOVA_DRAFT_STORAGE_KEY\}/)
   assert.match(pane, /sessionId=\{activeDiscussionId\}/)
   assert.match(pane, /const activeDiscussionId = discussionId\n/)
@@ -107,7 +107,7 @@ test("stores the draft exactly where and how the shared composer restores it", (
 })
 
 test("the new-discussion route only prefills: it never sends", () => {
-  const route = readFileSync(new URL("../panels/NewDiscussionRoute.tsx", import.meta.url), "utf8")
+  const route = readFileSync(new URL("../panels/NewDiscussionRoute.tsx", import.meta.url), "utf8").replace(/\r\n/g, "\n")
   assert.doesNotMatch(route, /sendMessage|sendInput|\/message|input-queue/)
   assert.match(route, /createDiscussion\(agent\?\.id, undefined, undefined, \{ idempotencyKey \}\)/)
   assert.match(route, /navigate\(`\/apps\/nova\/chat\/\$\{discussion\.id\}`, \{ replace: true, state: OPEN_CHAT_STATE \}\)/)
@@ -120,6 +120,6 @@ test("a phone lands on the prefilled conversation, not the discussion list", () 
   assert.equal(opensChat({ novaOpenChat: "yes" }), false)
   assert.equal(opensChat({ from: "/apps/nova/journal" }), false)
   // Only the docked chat route reads it; Floating Nova keeps its own tab.
-  const chatView = readFileSync(new URL("../panels/ChatView.tsx", import.meta.url), "utf8")
+  const chatView = readFileSync(new URL("../panels/ChatView.tsx", import.meta.url), "utf8").replace(/\r\n/g, "\n")
   assert.match(chatView, /useState\(\(\) => \(!floating && opensChat\(location\.state\) \? 1 : 0\)\)/)
 })

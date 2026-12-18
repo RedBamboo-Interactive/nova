@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs"
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-const source = readFileSync(new URL("./ChatView.tsx", import.meta.url), "utf8")
+const source = readFileSync(new URL("./ChatView.tsx", import.meta.url), "utf8").replace(/\r\n/g, "\n")
 
 test("the chat stays in the tree under the Journal, hidden and never unmounted", () => {
   const detail = source.slice(source.indexOf("detail={"), source.indexOf("<ArtifactsSurface"))
@@ -19,7 +19,7 @@ test("the chat stays in the tree under the Journal, hidden and never unmounted",
 test("the chat area itself doesn't depend on the Journal being open", () => {
   const start = source.indexOf("const chatArea = ")
   const area = source.slice(start, source.indexOf("return (", start))
-  const pane = readFileSync(new URL("./DiscussionPane.tsx", import.meta.url), "utf8")
+  const pane = readFileSync(new URL("./DiscussionPane.tsx", import.meta.url), "utf8").replace(/\r\n/g, "\n")
 
   assert.notEqual(start, -1)
   // The Journal only hides the pane's notices; nothing in the chat area branches on it.
@@ -43,7 +43,7 @@ test("the message link goes through the existing controller and is removed with 
 })
 
 test("the Journal writes no read marker, and the pause is in place before Live is selected under it", () => {
-  const hook = readFileSync(new URL("../hooks/use-discussions.ts", import.meta.url), "utf8")
+  const hook = readFileSync(new URL("../hooks/use-discussions.ts", import.meta.url), "utf8").replace(/\r\n/g, "\n")
   const start = hook.indexOf("const acknowledgeRead = useCallback(")
 
   // Every acknowledgement goes through this one guard. It holds back the centre (Live under the Journal).

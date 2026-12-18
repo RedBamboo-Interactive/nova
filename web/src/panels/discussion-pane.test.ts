@@ -2,8 +2,8 @@ import { readFileSync } from "node:fs"
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-const pane = readFileSync(new URL("./DiscussionPane.tsx", import.meta.url), "utf8")
-const chatView = readFileSync(new URL("./ChatView.tsx", import.meta.url), "utf8")
+const pane = readFileSync(new URL("./DiscussionPane.tsx", import.meta.url), "utf8").replace(/\r\n/g, "\n")
+const chatView = readFileSync(new URL("./ChatView.tsx", import.meta.url), "utf8").replace(/\r\n/g, "\n")
 
 test("the pane is memoised and reads no runtime context, so only its props re-render it", () => {
   assert.match(pane, /export const DiscussionPane = memo\(function DiscussionPane\(/)
