@@ -32,13 +32,13 @@ export interface FloatingNovaRoots<E extends ScopeElement = ScopeElement> {
 }
 
 /**
- * Mirror the shell appearance the way PluginCssBoundary does, so `.dark`, `data-contrast` and
- * `data-theme` keyed plugin rules apply at the scope root. `data-cozy` is the deprecated alias
- * of `data-theme="cozy"`, kept while older plugin bundles still read it.
+ * Mirror the shell appearance the way PluginCssBoundary does, so `.dark`, `data-contrast`,
+ * `data-theme` and `data-panes` keyed plugin rules apply at the scope root. `data-cozy` is the
+ * deprecated alias of `data-theme="cozy"`, kept while older plugin bundles still read it.
  */
 export function mirrorNovaCssTheme(element: ScopeElement, source: ThemeSource): void {
   element.classList.toggle("dark", source.classList.contains("dark"))
-  for (const key of ["contrast", "theme", "cozy"] as const) {
+  for (const key of ["contrast", "theme", "panes", "cozy"] as const) {
     const value = source.dataset[key]
     if (value !== undefined) element.dataset[key] = value
     else delete element.dataset[key]

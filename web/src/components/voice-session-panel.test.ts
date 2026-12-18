@@ -67,7 +67,7 @@ test("the call transcript uses Leaf chat without feed-through from canonical dis
 })
 
 test("Portrait Stage uses the theme contract's pane tokens for the frame and reserves a separate transcript scroller", () => {
-  assert.match(cssSource, /:scope\[data-theme\]:not\(\[data-theme="flat"\]\)[\s\S]*border-radius: var\(--panel-radius\)/)
+  assert.match(cssSource, /:scope\[data-panes\][\s\S]*border-radius: var\(--panel-radius\)/)
   assert.match(cssSource, /backdrop-filter: var\(--panel-filter\)/)
   assert.match(cssSource, /\.nova-voice-stage__transcript \{[\s\S]*min-height:/)
   assert.match(cssSource, /\.nova-voice-stage__history \{[\s\S]*min-height: 0/)

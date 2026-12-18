@@ -238,13 +238,13 @@
   transition: none !important;
 }
 
-/* Every theme but Flat frames the floating chat and the Stage as panes (contract tokens). */
-:scope[data-theme]:not([data-theme="flat"]) [data-slot="floating-nova-content"] {
+/* A theme drawn as panes (data-panes) frames the floating chat and the Stage from the contract tokens. */
+:scope[data-panes] [data-slot="floating-nova-content"] {
   padding: min(var(--shell-margin), 12px);
   background: transparent;
 }
 
-:scope[data-theme]:not([data-theme="flat"]) :is(
+:scope[data-panes] :is(
   [data-slot="floating-surface-root"],
   .nova-voice-stage:is([data-presentation="pane"], [data-presentation="float"])
 ) {
@@ -257,7 +257,7 @@
   box-shadow: var(--panel-shadow);
 }
 
-:scope[data-theme]:not([data-theme="flat"]) :is([data-slot="owned-discussion-bar"], [data-slot="archived-discussion-bar"]) {
+:scope[data-panes] :is([data-slot="owned-discussion-bar"], [data-slot="archived-discussion-bar"]) {
   background: transparent;
 }
 
@@ -310,7 +310,7 @@
   aspect-ratio: 9 / 16;
   max-block-size: 100%;
 }
-:scope[data-theme]:not([data-theme="flat"]) [data-slot="nova-voice-layout"]:has(> [data-presentation="pane"]) {
+:scope[data-panes] [data-slot="nova-voice-layout"]:has(> [data-presentation="pane"]) {
   gap: var(--shell-gap);
 }
 /* Cozy centres the discussion on its reading width, the Stage beside it. */
@@ -319,7 +319,7 @@
   max-width: calc(var(--cozy-reading-width, 980px) + 24rem + var(--shell-gap));
   margin-inline: auto;
 }
-:scope[data-theme]:not([data-theme="flat"]) .nova-voice-stage:is([data-presentation="pane"], [data-presentation="float"]) {
+:scope[data-panes] .nova-voice-stage:is([data-presentation="pane"], [data-presentation="float"]) {
   --voice-stage-line: var(--panel-edge);
   --voice-stage-radius: max(0px, calc(var(--panel-radius) - 7px));
 }
