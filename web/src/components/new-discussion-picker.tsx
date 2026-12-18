@@ -1,6 +1,8 @@
 import { useUiText } from "../localization"
-import { useState, useEffect, useRef } from "react"
+import { useState, useEffect, useMemo, useRef } from "react"
+import { ModelDigestMenu, useModelDigest, type SessionConfigOption } from "@redbamboo/chat"
 import { api } from "../lib/api"
+import { modelDigestClient } from "../lib/model-digest"
 import type { AgentInfo } from "../lib/types"
 import { getSettings, setSettings } from "../lib/settings-store"
 import {
@@ -40,6 +42,8 @@ interface ProviderInfo {
   description?: string
 }
 
+const DIGEST_MENU_WIDTH = "w-[600px] max-w-[var(--available-width)]"
+
 interface Props {
   open: boolean
   onClose: () => void
@@ -67,6 +71,14 @@ export function NewDiscussionPicker({ open, onClose, onSelect }: Props) {
   const filterRef = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
   const autoFocusFilter = shouldAutoFocusNewDiscussionFilter(environment.window)
+  // Loaded once per opening; null while loading and after any failure, which keeps the plain menus.
+  const digest = useModelDigest(modelDigestClient, open)
+  const providerOptions = useMemo<SessionConfigOption[]>(() => providers.map(p => ({
+    value: p.slug, label: p.name, icon: p.icon, iconSvgPath: p.iconSvgPath, color: p.color,
+  })), [providers])
+  const tierOptions = useMemo<SessionConfigOption[]>(() => tiers.map(tier => ({
+    value: tier.slug, label: tier.label, icon: tier.icon, color: tier.color,
+  })), [tiers])
 
   useEffect(() => {
     if (!open) {
@@ -182,6 +194,9 @@ export function NewDiscussionPicker({ open, onClose, onSelect }: Props) {
 
   const selectedTier = tiers.find(t => t.slug === qualityTier)
   const selectedProv = providers.find(p => p.slug === selectedProvider)
+  // A digest with nothing for the fixed side of a menu would only disable its rows: that menu stays plain.
+  const providerDigest = digest && qualityTier && digest.entries.some(entry => entry.qualityTier === qualityTier) ? digest : null
+  const tierDigest = digest && selectedProvider && digest.entries.some(entry => entry.provider === selectedProvider) ? digest : null
 
   return (
     <Dialog open={open} onOpenChange={nextOpen => { if (!nextOpen) onClose() }}>
@@ -300,8 +315,13 @@ export function NewDiscussionPicker({ open, onClose, onSelect }: Props) {
                   <span>{selectedProv?.name ?? uiText("provider")}</span>
                   <Icon name="ph-bold ph-caret-down" className="text-[8px] opacity-50" />
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="start" sideOffset={4}>
-                  {providers.map(p => (
+                <DropdownMenuContent align="start" sideOffset={4}
+                  className={providerDigest ? DIGEST_MENU_WIDTH : undefined}>
+                  {providerDigest ? (
+                    <ModelDigestMenu mode="provider" entries={providerDigest.entries} sources={providerDigest.sources}
+                      providerOptions={providerOptions} qualityTierOptions={tierOptions} qualityTier={qualityTier}
+                      value={selectedProvider ?? ""} onValueChange={setSelectedProvider} />
+                  ) : providers.map(p => (
                     <DropdownMenuItem
                       key={p.slug}
                       onClick={() => setSelectedProvider(p.slug)}
@@ -325,8 +345,13 @@ export function NewDiscussionPicker({ open, onClose, onSelect }: Props) {
                 <span>{selectedTier.label}</span>
                 <Icon name="ph-bold ph-caret-down" className="text-[8px] opacity-50" />
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="start" sideOffset={4}>
-                {tiers.map(tier => (
+              <DropdownMenuContent align="start" sideOffset={4}
+                className={tierDigest ? DIGEST_MENU_WIDTH : undefined}>
+                {tierDigest ? (
+                  <ModelDigestMenu mode="tier" entries={tierDigest.entries} sources={tierDigest.sources}
+                    providerOptions={providerOptions} qualityTierOptions={tierOptions} provider={selectedProvider}
+                    value={qualityTier} onValueChange={setQualityTier} />
+                ) : tiers.map(tier => (
                   <DropdownMenuItem
                     key={tier.slug}
                     onClick={() => setQualityTier(tier.slug)}

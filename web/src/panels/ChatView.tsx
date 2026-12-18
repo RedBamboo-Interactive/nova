@@ -89,6 +89,7 @@ import { formatOwningApp } from "../lib/discussion-owner"
 import { useVoiceCallSurface } from "../lib/voice-call-surface"
 import { VoiceSessionPanel, voiceSessionPanelProps } from "../components/voice-session-panel"
 import { useCardHost } from "../hooks/use-card-host"
+import { modelDigestClient } from "../lib/model-digest"
 
 const nodeSettingsClient = createSessionNodeSettingsClient(api)
 const resetProviderUsage = createProviderUsageReset(api)
@@ -1321,6 +1322,7 @@ export function ChatView({
     onOpenChange: (open: boolean) => setSessionInfoTab(open ? "overview" : null),
     inferenceSettingsClient: accessChangeable ? inferenceSettingsClient : undefined,
     nodeSettingsClient: accessChangeable ? nodeSettingsClient : undefined,
+    modelDigestClient,
     subscribeInferenceSettings: queueTransport?.subscribe,
     onAccessLevelChange: accessChangeable ? handleAccessLevelChange : undefined,
     onAccessCapRaise: accessChangeable ? handleAccessCapRaise : undefined,
