@@ -51,7 +51,7 @@ import { StateActionButton } from "../components/discussion/state-action-button"
 import { WRAP_UP_START_TIMEOUT_MS, focusPendingPrompt, wrapUpStep, type WrapUpPhase } from "../lib/discussion-state-action"
 import type { StateAction } from "../lib/discussion-state"
 import { lastPersonRequest, retryLabel } from "../lib/last-person-request"
-import { DelegatedCostSummary, DiscussionCostPanel, useDiscussionCost } from "../components/discussion/discussion-cost"
+import { useDiscussionUsage } from "../hooks/use-discussion-usage"
 import { useSessionInfoSources } from "../hooks/use-session-info-sources"
 import { DiscussionRunOnSetting, runOnAvailable } from "../components/run-on"
 import { useFullAccessEnabled } from "../hooks/use-full-access-enabled"
@@ -608,7 +608,7 @@ export function ChatView({
   const [shareDialogOpen, setShareDialogOpen] = useState(false)
   const [sessionInfoTab, setSessionInfoTab] = useState<"overview" | "workspace" | null>(null)
   const sessionInfoOpen = sessionInfoTab !== null
-  const discussionCost = useDiscussionCost(activeDiscussion?.id, activeDiscussion?.sessionId, sessionInfoOpen)
+  const discussionUsage = useDiscussionUsage(activeDiscussion?.id, activeDiscussion?.sessionId, sessionInfoOpen)
   const [titleEditing, setTitleEditing] = useState(false)
   const [attachSkillOpen, setAttachSkillOpen] = useState(false)
   const [attachMcpOpen, setAttachMcpOpen] = useState(false)
@@ -1315,8 +1315,9 @@ export function ChatView({
     })),
     loadProviderUsage: recordedUsageLoader,
     resetProviderUsage,
-    usageCost: activeDiscussion && <DiscussionCostPanel usage={discussionCost} />,
-    overviewUsageCost: <DelegatedCostSummary usage={discussionCost} />,
+    // Present while there is a discussion, even undefined: the modal reads the key's presence as
+    // "loading" (undefined) or "failed" (null). Without a discussion it shows the session alone.
+    ...(activeDiscussion ? { discussionUsage } : {}),
     open: sessionInfoOpen,
     initialTab: sessionInfoTab ?? undefined,
     onOpenChange: (open: boolean) => setSessionInfoTab(open ? "overview" : null),
