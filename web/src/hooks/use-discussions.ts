@@ -68,6 +68,7 @@ import {
 } from "../lib/archive-discussion-store"
 import { unwrapApplicationEnvelope } from "../lib/application-envelope"
 import { hideSilentSettle, markInternalInputs } from "../lib/silent-settle"
+import { invalidationAction, isViewedDiscussion, nextViewedIds, NO_VIEWED_IDS, readAcknowledgementBlocked, rereadsControlsOnReconcile, rereadsControlsOnSessionUpdate, reuseIfUnchanged, viewedDiscussionIds, type ViewedSet } from "../lib/discussion-viewed-set"
 import { accumulateMessageContexts, withMessageContexts, type MessageContexts } from "../lib/message-context"
 
 function isClosed(status: string | undefined): boolean {
@@ -102,6 +103,13 @@ const SETTLED_TRANSCRIPT_RELOAD_DELAY_MS = 750
 const ARCHIVE_UNDO_WINDOW_MS = 5_000
 
 type HistoryMode = "v2" | "legacy"
+
+function withoutFlag(flags: Record<string, boolean>, id: string): Record<string, boolean> {
+  if (!flags[id]) return flags
+  const next = { ...flags }
+  delete next[id]
+  return next
+}
 
 function omitToolDetailView<T>(views: Record<string, T>, id: string) {
   if (!views[id]) return views
@@ -221,6 +229,43 @@ function toChatMessages(messages: DiscussionMessage[]): MessageBlock[] {
     }
   })
   return coalesceDiscussionTurnBlocks(blocks)
+}
+
+interface DiscussionProjection {
+  stored: MessageBlock[] | undefined
+  resolver: EventResolver | undefined
+  cache: WeakMap<MessagePart, MessagePart>
+  projected: MessageBlock[]
+}
+
+const NO_BACKGROUND_TASKS: BackgroundTaskInfo[] = []
+
+/** One discussion's view: what the centre shows today, for any discussion. Same object while nothing in it changed. */
+export interface DiscussionView {
+  discussionId: string | null
+  discussion: DiscussionInfo | null
+  messages: MessageBlock[]
+  toolDetailView: { sessionId: string; epoch: string } | undefined
+  isStreaming: boolean
+  supportsSteering: boolean
+  supportsRollback: boolean
+  backgroundTasks: BackgroundTaskInfo[]
+  providerRetry: ProviderRetryStatus | null
+  isInterrupting: boolean
+  isResumePending: boolean
+  stopReason: string | null
+  providerRecovery: RecoveryReceipt["recovery"] | null | undefined
+  pendingQuestion: PendingQuestion | null
+  questionOutcome: QuestionOutcome | null
+  permissionApprovals: PermissionApprovals | null
+  permissionNotices: PermissionNotice[] | undefined
+  isLoadingMessages: boolean
+  isResolvingDiscussion: boolean
+  hasEarlierMessages: boolean
+  heldEventUids: HeldEvents[string] | undefined
+  isLoadingEarlier: boolean
+  historyLoadFailure: HistoryLoadFailure | null
+  earlierHistoryLoadFailure: HistoryLoadFailure | null
 }
 
 export function useDiscussions(eventResolver?: EventResolver) {
@@ -362,9 +407,10 @@ export function useDiscussions(eventResolver?: EventResolver) {
   const [dismissedIds, setDismissedIds] = useState<Set<string>>(new Set())
   const [isSpawning, setIsSpawning] = useState(false)
   const [upstreamConnected, setUpstreamConnected] = useState(true)
-  const [loadingDiscussionId, setLoadingDiscussionId] = useState<string | null>(null)
+  // Per discussion: several viewed discussions can load at once, and one's load must not end another's spinner.
+  const [loadingDiscussionIds, setLoadingDiscussionIds] = useState<Record<string, boolean>>({})
   const [resolvingDiscussionId, setResolvingDiscussionId] = useState<string | null>(null)
-  const [loadingEarlierDiscussionId, setLoadingEarlierDiscussionId] = useState<string | null>(null)
+  const [loadingEarlierDiscussionIds, setLoadingEarlierDiscussionIds] = useState<Record<string, boolean>>({})
   const loadingEarlierRef = useRef(new Set<string>())
   const [hasEarlierMessages, setHasEarlierMessages] = useState<Record<string, boolean>>({})
   const [historyLoadFailures, setHistoryLoadFailures] = useState<DiscussionHistoryFailureState>({})
@@ -388,32 +434,32 @@ export function useDiscussions(eventResolver?: EventResolver) {
 
   useEffect(() => () => confidentialInvalidations.clear(), [confidentialInvalidations])
 
-  const activeDiscussion = activeDiscussionId
-    ? resolveKnownDiscussion(discussions, archiveState.knownItems, activeDiscussionId) ?? null
-    : null
-  const storedActiveMessages = activeDiscussionId ? messages[activeDiscussionId] : undefined
   // Product projection only: the stored blocks stay exactly what the shared reconciler holds.
   const eventPresentationCache = useMemo(() => new WeakMap<MessagePart, MessagePart>(), [eventResolver])
-  const activeMessages = useMemo(
-    () => withVoiceReplyDetails(withCurrentEventPresentation(hideVoiceProgressMarker(hideSilentSettle(storedActiveMessages ?? [])),
-      eventResolver, eventPresentationCache)),
-    [eventPresentationCache, eventResolver, storedActiveMessages])
-  const isStreaming = activeDiscussionId ? streaming[activeDiscussionId] ?? false : false
-  const supportsSteering = activeDiscussionId ? steeringSupport[activeDiscussionId] ?? false : false
-  const supportsRollback = activeDiscussionId ? rollbackSupport[activeDiscussionId] ?? false : false
-  const backgroundTasks = useMemo(
-    () => activeDiscussionId ? backgroundTasksByDiscussion[activeDiscussionId] ?? [] : [],
-    [activeDiscussionId, backgroundTasksByDiscussion])
-  const isInterrupting = activeDiscussionId ? interrupting[activeDiscussionId] ?? false : false
-  const isResumePending = activeDiscussionId ? resumePending[activeDiscussionId] ?? false : false
-  const activeStopReason = activeDiscussionId ? stopReasons[activeDiscussionId] ?? null : null
-  const activePendingQuestion = activeDiscussionId ? pendingQuestions[activeDiscussionId] ?? null : null
-  const activeQuestionOutcome = activeDiscussionId ? questionOutcomes[activeDiscussionId] ?? null : null
-  const activePermissionApprovals = activeDiscussionId ? permissionApprovals[activeDiscussionId] ?? null : null
-  const activePermissionNotices = activeDiscussionId ? permissionNotices[activeDiscussionId] : undefined
+  const projectionsRef = useRef(new Map<string, DiscussionProjection>())
+  const projectMessages = (key: string, stored: MessageBlock[] | undefined): MessageBlock[] => {
+    const previous = projectionsRef.current.get(key)
+    if (previous && previous.stored === stored && previous.resolver === eventResolver && previous.cache === eventPresentationCache)
+      return previous.projected
+    const projected = withVoiceReplyDetails(withCurrentEventPresentation(hideVoiceProgressMarker(hideSilentSettle(stored ?? [])),
+      eventResolver, eventPresentationCache))
+    projectionsRef.current.set(key, { stored, resolver: eventResolver, cache: eventPresentationCache, projected })
+    return projected
+  }
 
   const activeIdRef = useRef(activeDiscussionId)
   activeIdRef.current = activeDiscussionId
+  // Discussions on screen besides the centre (anchored panes). The centre is always viewed.
+  const [viewedIds, setViewedIds] = useState<ReadonlySet<string>>(NO_VIEWED_IDS)
+  const viewedIdsRef = useRef(viewedIds)
+  const viewedSet = useCallback((): ViewedSet => ({ centreId: activeIdRef.current, viewedIds: viewedIdsRef.current }), [])
+  const isOnScreen = useCallback((id: string) => isViewedDiscussion(viewedSet(), id), [viewedSet])
+  const setViewedDiscussionIds = useCallback((ids: Iterable<string>) => {
+    const next = nextViewedIds(viewedIdsRef.current, ids)
+    if (next === viewedIdsRef.current) return
+    viewedIdsRef.current = next
+    setViewedIds(next)
+  }, [])
   const messagesRef = useRef(messages)
   messagesRef.current = messages
   const streamingRef = useRef(streaming)
@@ -619,16 +665,18 @@ export function useDiscussions(eventResolver?: EventResolver) {
       if (read && session) {
         hydrateRuntime(d.id, session, read)
         // The sessions list carries no pendingQuestions. Visibility return and
-        // reconnect run this, so an Active session of the open discussion (or
+        // reconnect run this, so an Active session of a viewed discussion (or
         // any with an approval still shown open) is re-read for its approvals.
-        if (read.sessionId && !isClosed(d.status)
-          && (d.id === activeIdRef.current || session.workState === "awaiting_answer"
-            || mayHoldPendingControls(undefined, questionStatesRef.current[d.id]))
-          && mayHoldPendingControls(session.status, questionStatesRef.current[d.id]))
+        if (read.sessionId && !isClosed(d.status) && rereadsControlsOnReconcile({
+          viewed: isOnScreen(d.id),
+          awaitingAnswer: session.workState === "awaiting_answer",
+          controlShownOpen: mayHoldPendingControls(undefined, questionStatesRef.current[d.id]),
+          sessionMayHoldControls: mayHoldPendingControls(session.status, questionStatesRef.current[d.id]),
+        }))
           void readPendingQuestions(d.id, read.sessionId)
       }
     }
-  }, [captureRuntimeRead, hydrateRuntime, readPendingQuestions])
+  }, [captureRuntimeRead, hydrateRuntime, isOnScreen, readPendingQuestions])
 
   // The two moments this client has reason to distrust its own event history:
   // coming back to a tab that may have been suspended, and a socket that just
@@ -747,24 +795,27 @@ export function useDiscussions(eventResolver?: EventResolver) {
   }, [])
 
   // The Journal keeps Live selected under it without anyone reading it, so nothing may say it was read.
+  // It covers the centre only; another viewed discussion is on screen beside it and is read.
   const readAcknowledgementPausedRef = useRef(false)
   const acknowledgeRead = useCallback(async (id: string, conversationRevision: number) => {
-    if (readAcknowledgementPausedRef.current) return
+    if (readAcknowledgementBlocked(readAcknowledgementPausedRef.current, viewedSet(), id)) return
     try {
       const updated = await api.put<DiscussionInfo>(`/api/apps/nova/discussions/${id}/read`, {
         conversationRevision,
       })
       upsertDiscussionMetadata(updated)
     } catch { /* a later refresh preserves any still-unread revision */ }
-  }, [])
+  }, [viewedSet])
 
   const setReadAcknowledgementPaused = useCallback((paused: boolean, acknowledgeOnResume: boolean) => {
     const resumed = readAcknowledgementPausedRef.current && !paused
     readAcknowledgementPausedRef.current = paused
     if (!resumed || !acknowledgeOnResume) return
-    const active = discussionsRef.current.find((discussion) => discussion.id === activeIdRef.current)
-    if (active) void acknowledgeRead(active.id, active.conversationRevision)
-  }, [acknowledgeRead])
+    for (const id of viewedDiscussionIds(viewedSet())) {
+      const viewed = discussionsRef.current.find((discussion) => discussion.id === id)
+      if (viewed) void acknowledgeRead(viewed.id, viewed.conversationRevision)
+    }
+  }, [acknowledgeRead, viewedSet])
 
   useEffect(() => {
     // A failed read is surfaced through discussionListLoadState with a retry.
@@ -971,7 +1022,7 @@ export function useDiscussions(eventResolver?: EventResolver) {
       ? { ...currentDiscussion, sessionId: sessionIdOverride }
       : currentDiscussion
 
-    setLoadingDiscussionId(id)
+    setLoadingDiscussionIds(prev => prev[id] ? prev : { ...prev, [id]: true })
     loadedRef.current.add(id)
     const generation = (loadGenerationRef.current[id] ?? 0) + 1
     const runtimeRead = captureRuntimeRead(id)
@@ -1191,7 +1242,7 @@ export function useDiscussions(eventResolver?: EventResolver) {
         commitHistory(data.messages.length >= tail)
       } catch { /* discussion not found */ }
     } finally {
-      if (isCurrentLoad()) setLoadingDiscussionId((cur) => cur === id ? null : cur)
+      if (isCurrentLoad()) setLoadingDiscussionIds(prev => withoutFlag(prev, id))
     }
   }, [commitHistoryPage, durableTranscriptPager, eventResolver, historyReader, transcriptAccumulator, hydratePendingQuestions, readPendingQuestions])
 
@@ -1287,7 +1338,7 @@ export function useDiscussions(eventResolver?: EventResolver) {
     if (!historyLifecycleRef.current.canRun(id)) return
     if (loadingEarlierRef.current.has(id) || !hasEarlierMessages[id]) return
     loadingEarlierRef.current.add(id)
-    setLoadingEarlierDiscussionId(id)
+    setLoadingEarlierDiscussionIds(prev => ({ ...prev, [id]: true }))
     try {
       if (historyModesRef.current.get(id) === "v2") {
         await snapshotCoordinatorRef.current.run(id, async () => {
@@ -1346,22 +1397,21 @@ export function useDiscussions(eventResolver?: EventResolver) {
       await loadMessages(id, nextTail, true)
     } finally {
       loadingEarlierRef.current.delete(id)
-      setLoadingEarlierDiscussionId((current) => current === id ? null : current)
+      setLoadingEarlierDiscussionIds(prev => withoutFlag(prev, id))
     }
   }, [commitHistoryPage, durableTranscriptPager, hasEarlierMessages, historyReader, loadMessages, resetHistoryPaging, transcriptAccumulator])
 
+  /** Reloads every viewed discussion (the centre first); the name predates anchored panes. */
   const reloadActiveMessages = useCallback((force?: boolean) => {
-    const id = activeIdRef.current
-    if (!id) return
-    if (!force && streamingRef.current[id]) {
-      return
+    for (const id of viewedDiscussionIds(viewedSet())) {
+      if (!force && streamingRef.current[id]) continue
+      loadedRef.current.delete(id)
+      if (force && historyModesRef.current.get(id) === "v2")
+        void catchUpMessages(id)
+      else
+        void loadMessages(id)
     }
-    loadedRef.current.delete(id)
-    if (force && historyModesRef.current.get(id) === "v2")
-      void catchUpMessages(id)
-    else
-      void loadMessages(id)
-  }, [catchUpMessages, loadMessages])
+  }, [catchUpMessages, loadMessages, viewedSet])
 
   const retryHistoryLoad = useCallback((id: string) => {
     if (!historyLifecycleRef.current.canRun(id)) return Promise.resolve()
@@ -1369,31 +1419,18 @@ export function useDiscussions(eventResolver?: EventResolver) {
     return loadMessages(id, INITIAL_HISTORY_TAIL, true)
   }, [loadMessages])
 
-  const selectDiscussion = useCallback((id: string) => {
-    const previousId = activeIdRef.current
-    setHistoryLoadFailures((prev) => {
-      const withoutPrevious = previousId ? clearHistoryLoadFailure(prev, previousId) : prev
-      return clearHistoryLoadFailure(withoutPrevious, id)
-    })
+  /**
+   * Show a discussion: an archived one may load again, a loaded one catches up
+   * from its cursor (else loads), then what it holds is acknowledged as read.
+   * The centre's selection and anchored panes both open through here.
+   */
+  const openDiscussion = useCallback((id: string) => {
     const known = resolveKnownDiscussion(
       discussionsRef.current,
       archivedDiscussionsRef.current,
       id,
     )
     if (known && isClosed(known.status)) historyLifecycleRef.current.revive(id)
-    setActiveDiscussionId(id)
-    if (!known) {
-      setResolvingDiscussionId(id)
-      void api.get<{ discussion: DiscussionInfo }>(
-        `/api/apps/nova/discussions/${encodeURIComponent(id)}?tail=0`,
-      ).then(data => {
-        historyLifecycleRef.current.revive(id)
-        if (isClosed(data.discussion.status)) upsertArchivedDiscussion(data.discussion)
-        else upsertDiscussion(data.discussion)
-      }).catch(() => {
-        // Missing and unauthorized deep links remain selected but unresolved.
-      }).finally(() => setResolvingDiscussionId(current => current === id ? null : current))
-    }
     startTransition(() => {
       // Render an already loaded discussion immediately, then revalidate its
       // current tail. WebSocket delivery is best-effort across mobile suspend
@@ -1415,6 +1452,33 @@ export function useDiscussions(eventResolver?: EventResolver) {
     })
   }, [acknowledgeRead, catchUpMessages, loadMessages])
 
+  const selectDiscussion = useCallback((id: string) => {
+    const previousId = activeIdRef.current
+    setHistoryLoadFailures((prev) => {
+      const withoutPrevious = previousId ? clearHistoryLoadFailure(prev, previousId) : prev
+      return clearHistoryLoadFailure(withoutPrevious, id)
+    })
+    const known = resolveKnownDiscussion(
+      discussionsRef.current,
+      archivedDiscussionsRef.current,
+      id,
+    )
+    setActiveDiscussionId(id)
+    if (!known) {
+      setResolvingDiscussionId(id)
+      void api.get<{ discussion: DiscussionInfo }>(
+        `/api/apps/nova/discussions/${encodeURIComponent(id)}?tail=0`,
+      ).then(data => {
+        historyLifecycleRef.current.revive(id)
+        if (isClosed(data.discussion.status)) upsertArchivedDiscussion(data.discussion)
+        else upsertDiscussion(data.discussion)
+      }).catch(() => {
+        // Missing and unauthorized deep links remain selected but unresolved.
+      }).finally(() => setResolvingDiscussionId(current => current === id ? null : current))
+    }
+    openDiscussion(id)
+  }, [openDiscussion])
+
   const clearDiscussionSelection = useCallback(() => {
     const previousId = activeIdRef.current
     if (previousId)
@@ -1432,11 +1496,12 @@ export function useDiscussions(eventResolver?: EventResolver) {
     return [...localClosing, ...archiveState.items]
   }, [archiveState.items, discussions])
 
+  // Every viewed discussion loads once the list knows it (a deep link can arrive before the list).
   useEffect(() => {
-    if (activeDiscussionId && !loadedRef.current.has(activeDiscussionId)) {
-      loadMessages(activeDiscussionId)
+    for (const id of viewedDiscussionIds({ centreId: activeDiscussionId, viewedIds })) {
+      if (!loadedRef.current.has(id)) loadMessages(id)
     }
-  }, [discussions, archiveState.knownItems, activeDiscussionId, loadMessages])
+  }, [discussions, archiveState.knownItems, activeDiscussionId, viewedIds, loadMessages])
 
   const createDiscussion = useCallback(async (
     agentId?: string,
@@ -1488,7 +1553,7 @@ export function useDiscussions(eventResolver?: EventResolver) {
     input?: ChatInputPart[],
     attachments?: UploadedAttachment[],
   ) => {
-    const disc = discussions.find((d) => d.id === discussionId)
+    const disc = discussionsRef.current.find((d) => d.id === discussionId)
     if (!disc) return
 
     // The shared queue has already rendered the outgoing bubble. For an idle
@@ -1634,7 +1699,7 @@ export function useDiscussions(eventResolver?: EventResolver) {
       }).catch(() => { /* Unavailable lifecycle evidence cannot establish Idle. */ })
     }
     return res
-  }, [discussions, clearStreamingLatch, latchStreaming, captureRuntimeRead, runtimeReadIsCurrent, hydrateRuntime, resumeForSend])
+  }, [clearStreamingLatch, latchStreaming, captureRuntimeRead, runtimeReadIsCurrent, hydrateRuntime, resumeForSend])
 
   const sendMessage = useCallback((discussionId: string, content: string, images?: ImageAttachment[], options?: SendOptions) =>
     deliverMessage(discussionId, content, images, options), [deliverMessage])
@@ -1667,13 +1732,13 @@ export function useDiscussions(eventResolver?: EventResolver) {
   }, [reloadAfterRollback])
 
   const stopBackgroundTask = useCallback(async (discussionId: string, taskId: string) => {
-    const disc = discussions.find((d) => d.id === discussionId)
+    const disc = discussionsRef.current.find((d) => d.id === discussionId)
     if (!disc?.sessionId) return
     await api.post(`/ai-session/sessions/${disc.sessionId}/background-tasks/${encodeURIComponent(taskId)}/stop`)
-  }, [discussions])
+  }, [])
 
   const interruptDiscussion = useCallback(async (discussionId: string) => {
-    const disc = discussions.find((d) => d.id === discussionId)
+    const disc = discussionsRef.current.find((d) => d.id === discussionId)
     if (!disc?.sessionId) return
     try {
       const res = await api.post<{ interrupted: boolean; reason?: string }>(
@@ -1688,14 +1753,14 @@ export function useDiscussions(eventResolver?: EventResolver) {
       // nothing. Believe the server and unlatch here.
       if (!res?.interrupted) clearStreamingLatch(discussionId)
     } catch { /* best effort */ }
-  }, [discussions, clearStreamingLatch])
+  }, [clearStreamingLatch])
 
   /**
    * Stop the session behind a discussion to free its process. The discussion
    * stays listed, greyed; the user's next send resumes it.
    */
   const stopDiscussion = useCallback(async (discussionId: string) => {
-    const disc = discussions.find((d) => d.id === discussionId)
+    const disc = discussionsRef.current.find((d) => d.id === discussionId)
     if (!disc?.sessionId || disc.status === "stopped" || isClosed(disc.status)) return
     try {
       await api.post(`/ai-session/sessions/${disc.sessionId}/stop`)
@@ -1705,7 +1770,7 @@ export function useDiscussions(eventResolver?: EventResolver) {
     } catch (err) {
       toast({ variant: "error", title: "Failed to stop discussion", description: err instanceof Error ? err.message : "Unknown error" })
     }
-  }, [discussions, clearStreamingLatch, toast])
+  }, [clearStreamingLatch, toast])
 
   /**
    * Two different things wear the name "answer" here.
@@ -1718,7 +1783,7 @@ export function useDiscussions(eventResolver?: EventResolver) {
    * event can't be replayed, `/answer` is still the right and only channel.
    */
   const answerQuestion = useCallback(async (discussionId: string, answer: string, payload?: QuestionAnswerPayload) => {
-    const disc = discussions.find((d) => d.id === discussionId)
+    const disc = discussionsRef.current.find((d) => d.id === discussionId)
     if (!disc?.sessionId) return
     // An approval is decided with its buttons (decidePermission), never with
     // typed or spoken text: posting that as an answer would be refused.
@@ -1754,7 +1819,7 @@ export function useDiscussions(eventResolver?: EventResolver) {
       setStreaming((prev) => ({ ...prev, [discussionId]: false }))
       void readPendingQuestions(discussionId, disc.sessionId)
     }
-  }, [discussions, commitQuestionState, readPendingQuestions])
+  }, [commitQuestionState, readPendingQuestions])
 
   /**
    * A person's decision on a tool call waiting for approval. Posted to the same
@@ -1764,7 +1829,7 @@ export function useDiscussions(eventResolver?: EventResolver) {
    * Accepted, the card settles at once; the server's question_resolved says the same.
    */
   const decidePermission = useCallback(async (discussionId: string, payload: PermissionDecisionPayload) => {
-    const disc = discussions.find((d) => d.id === discussionId)
+    const disc = discussionsRef.current.find((d) => d.id === discussionId)
     if (!disc?.sessionId) throw new Error("This approval can no longer be answered here.")
     const { path, body } = permissionDecisionRequest(disc.sessionId, payload)
     await api.post(path, body)
@@ -1772,7 +1837,7 @@ export function useDiscussions(eventResolver?: EventResolver) {
     if (!settled) return
     commitQuestionState(discussionId, settled.question)
     if (settled.isStreaming) latchStreaming(discussionId)
-  }, [discussions, commitQuestionState, latchStreaming])
+  }, [commitQuestionState, latchStreaming])
 
   const reopenDiscussion = useCallback(async (discussionId: string): Promise<boolean> => {
     try {
@@ -1825,14 +1890,14 @@ export function useDiscussions(eventResolver?: EventResolver) {
       // Confidential stream and lifecycle frames are deliberately replaced by
       // this opaque invalidation. Recover through the authorized transcript API;
       // never reconstruct content from the ambient WebSocket payload.
-      if (activeIdRef.current !== discId) {
+      if (invalidationAction(isOnScreen(discId)) === "mark-stale") {
         loadedRef.current.delete(discId)
         return
       }
       confidentialInvalidations.schedule(discId, () => {
         const current = discussionsRef.current.find((discussion) => discussion.id === discId)
         if (!current || current.sessionId !== sessionId || isClosed(current.status)) return
-        if (activeIdRef.current !== discId) {
+        if (invalidationAction(isOnScreen(discId)) === "mark-stale") {
           loadedRef.current.delete(discId)
           return
         }
@@ -1897,9 +1962,9 @@ export function useDiscussions(eventResolver?: EventResolver) {
       const updateGeneration = (sessionUpdateGenerationRef.current[discId] ?? 0) + 1
       runtimeReadGenerationRef.current[discId] = (runtimeReadGenerationRef.current[discId] ?? 0) + 1
       sessionUpdateGenerationRef.current[discId] = updateGeneration
-      // This frame invalidated an in-flight session read. On the open chat it
+      // This frame invalidated an in-flight session read. On a viewed chat it
       // must also re-read controls, including a missed native approval frame.
-      if (session.status === "Active" && (discId === activeIdRef.current || session.workState === "awaiting_answer")) {
+      if (rereadsControlsOnSessionUpdate(isOnScreen(discId), session.status, session.workState)) {
         void readPendingQuestions(discId, session.id)
       }
       if (session.status === "Starting") {
@@ -1945,9 +2010,9 @@ export function useDiscussions(eventResolver?: EventResolver) {
           const scheduleTranscriptReload = (conversationRevision?: number) => {
             environment.window.setTimeout(async () => {
               if (sessionUpdateGenerationRef.current[discId] !== updateGeneration) return
-              // Inactive discussions recover on their next selection.
+              // Discussions not on screen recover when next opened.
               loadedRef.current.delete(discId)
-              if (activeIdRef.current !== discId) return
+              if (invalidationAction(isOnScreen(discId)) === "mark-stale") return
               await catchUpMessages(discId)
               if (conversationRevision !== undefined)
                 await acknowledgeRead(discId, conversationRevision)
@@ -2047,7 +2112,7 @@ export function useDiscussions(eventResolver?: EventResolver) {
       const archive = getArchiveDiscussionState()
       if (archive.enabled)
         void refreshArchivedDiscussions(archive.query, archive.agentId).catch(() => {})
-      if (activeIdRef.current !== discussionId) return
+      if (invalidationAction(isOnScreen(discussionId)) === "mark-stale") return
       loadedRef.current.delete(discussionId)
       void catchUpMessages(discussionId)
     } else if (event.type === "discussion.event") {
@@ -2130,7 +2195,7 @@ export function useDiscussions(eventResolver?: EventResolver) {
         )
         historyOverlaysRef.current.set(discussionId, overlays)
       }
-      const isViewing = activeIdRef.current === discussionId
+      const isViewing = isOnScreen(discussionId)
       setDiscussions((prev) => typeof conversationRevision === "number"
         ? applyConversationMessageArrival(
             prev,
@@ -2167,7 +2232,7 @@ export function useDiscussions(eventResolver?: EventResolver) {
       // viewing it instead of copying the queue winner's optimistic block across
       // views; this also converges other open clients and attachment-rich messages.
       loadedRef.current.delete(discussionId)
-      if (activeIdRef.current !== discussionId) return
+      if (invalidationAction(isOnScreen(discussionId)) === "mark-stale") return
       if (historyModesRef.current.get(discussionId) !== "v2"
         && messageUid
         && (messagesRef.current[discussionId] ?? []).some(message => message.id === messageUid)) return
@@ -2295,7 +2360,7 @@ export function useDiscussions(eventResolver?: EventResolver) {
         return { ...prev, [discId]: reconciled.messages }
       })
     }
-  }, [sessionToDiscussion, clearQuestion, commitQuestionState, clearStreamingLatch, refreshDiscussions, refreshSummaries, refreshArchivedDiscussions, refreshDelegationActivity, delegationInvalidations, loadMessages, reloadAfterRollback, catchUpMessages, environment.window, latchStreaming, acknowledgeRead, transcriptAccumulator, confidentialInvalidations, reconcileStreaming, readPendingQuestions, resetHistoryPaging, retireHistoryPaging, recordRecovery, applyProviderRetry])
+  }, [sessionToDiscussion, clearQuestion, commitQuestionState, clearStreamingLatch, refreshDiscussions, refreshSummaries, refreshArchivedDiscussions, refreshDelegationActivity, delegationInvalidations, loadMessages, reloadAfterRollback, catchUpMessages, environment.window, latchStreaming, acknowledgeRead, transcriptAccumulator, confidentialInvalidations, reconcileStreaming, readPendingQuestions, resetHistoryPaging, retireHistoryPaging, recordRecovery, applyProviderRetry, isOnScreen])
   handleWsEventRef.current = handleWsEvent
 
   const handleUpstreamDisconnect = useCallback(() => {
@@ -2318,21 +2383,20 @@ export function useDiscussions(eventResolver?: EventResolver) {
     setUpstreamConnected(true)
     freshDelegationRead.current = true
     // The socket cannot replay frames emitted while the client was suspended.
-    // Refresh the active tail now and make every other cached discussion load
-    // authoritatively the next time it is selected.
+    // Refresh every viewed tail now and make every other cached discussion load
+    // authoritatively the next time it is opened.
     loadedRef.current.clear()
     refreshDiscussions()
     void refreshSummaries()
-    const activeId = activeIdRef.current
-    if (activeId) environment.window.dispatchEvent(new CustomEvent("nova:input-queue-updated", {
-      detail: { discussionId: activeId },
+    for (const viewedId of viewedDiscussionIds(viewedSet())) environment.window.dispatchEvent(new CustomEvent("nova:input-queue-updated", {
+      detail: { discussionId: viewedId },
     }))
     reloadActiveMessages(true)
     // Anything that stayed latched while the socket was down has to be settled
     // against the server: the events that would have cleared it were emitted
     // into a connection nobody was holding.
     reconcileStreaming()
-  }, [refreshDiscussions, refreshSummaries, reloadActiveMessages, reconcileStreaming])
+  }, [refreshDiscussions, refreshSummaries, reloadActiveMessages, reconcileStreaming, viewedSet, environment.window])
 
   const commitArchive = useCallback(async (id: string, disc: DiscussionInfo | undefined) => {
     try {
@@ -2416,7 +2480,7 @@ export function useDiscussions(eventResolver?: EventResolver) {
 
   const rotateDiscussion = useCallback(async (id: string): Promise<string | null> => {
     try {
-      const disc = discussions.find((d) => d.id === id)
+      const disc = discussionsRef.current.find((d) => d.id === id)
       let newDiscussionId: string | null = null
       if (disc?.type === "heartbeat" && disc.agentId) {
         const response = await api.post<{ discussionId: string | null }>(`/api/apps/nova/heartbeat/${disc.agentId}/rotate`)
@@ -2442,7 +2506,7 @@ export function useDiscussions(eventResolver?: EventResolver) {
       toast({ variant: "error", title: "Failed to rotate", description: err instanceof Error ? err.message : "Unknown error" })
       return null
     }
-  }, [retireHistoryPaging, toast, discussions])
+  }, [retireHistoryPaging, toast])
 
   const renameDiscussion = useCallback(async (id: string, title: string) => {
     const updated = await api.put<DiscussionInfo>(`/api/apps/nova/discussions/${id}/title`, { title })
@@ -2480,7 +2544,42 @@ export function useDiscussions(eventResolver?: EventResolver) {
     upsertDiscussion(updated)
   }, [])
 
-  const recovery = activeDiscussion ? recoveryReceipts[activeDiscussion.id]?.recovery : null
+  const viewsRef = useRef(new Map<string, DiscussionView>())
+  const viewOf = (id: string | null): DiscussionView => {
+    const discussion = id ? resolveKnownDiscussion(discussions, archiveState.knownItems, id) ?? null : null
+    const recovery = discussion ? recoveryReceipts[discussion.id]?.recovery : null
+    const key = id ?? ""
+    const next: DiscussionView = {
+      discussionId: id,
+      discussion,
+      messages: projectMessages(key, id ? messages[id] : undefined),
+      toolDetailView: id ? toolDetailViews[id] : undefined,
+      isStreaming: id ? streaming[id] ?? false : false,
+      supportsSteering: id ? steeringSupport[id] ?? false : false,
+      supportsRollback: id ? rollbackSupport[id] ?? false : false,
+      backgroundTasks: id ? backgroundTasksByDiscussion[id] ?? NO_BACKGROUND_TASKS : NO_BACKGROUND_TASKS,
+      providerRetry: id ? providerRetryByDiscussion[id] ?? null : null,
+      isInterrupting: id ? interrupting[id] ?? false : false,
+      isResumePending: id ? resumePending[id] ?? false : false,
+      stopReason: id ? stopReasons[id] ?? null : null,
+      providerRecovery: recovery?.sessionId === discussion?.sessionId ? recovery : null,
+      pendingQuestion: id ? pendingQuestions[id] ?? null : null,
+      questionOutcome: id ? questionOutcomes[id] ?? null : null,
+      permissionApprovals: id ? permissionApprovals[id] ?? null : null,
+      permissionNotices: id ? permissionNotices[id] : undefined,
+      isLoadingMessages: id ? loadingDiscussionIds[id] ?? false : false,
+      isResolvingDiscussion: resolvingDiscussionId === id && resolvingDiscussionId !== null,
+      hasEarlierMessages: id ? hasEarlierMessages[id] ?? false : false,
+      heldEventUids: id ? heldEvents[id] : undefined,
+      isLoadingEarlier: id ? loadingEarlierDiscussionIds[id] ?? false : false,
+      historyLoadFailure: id ? historyLoadFailures[id]?.initial ?? null : null,
+      earlierHistoryLoadFailure: id ? historyLoadFailures[id]?.earlier ?? null : null,
+    }
+    const view = reuseIfUnchanged(viewsRef.current.get(key), next)
+    viewsRef.current.set(key, view)
+    return view
+  }
+  const activeView = viewOf(activeDiscussionId)
   return {
     discussions: visibleDiscussions,
     discussionListLoadState,
@@ -2492,29 +2591,32 @@ export function useDiscussions(eventResolver?: EventResolver) {
     setArchiveMode,
     setArchiveQuery,
     refreshArchivedDiscussions,
-    activeDiscussion,
+    activeDiscussion: activeView.discussion,
     activeDiscussionId,
-    activeMessages,
-    activeToolDetailView: activeDiscussionId ? toolDetailViews[activeDiscussionId] : undefined,
-    isStreaming,
-    supportsSteering,
-    supportsRollback,
+    activeMessages: activeView.messages,
+    activeToolDetailView: activeView.toolDetailView,
+    isStreaming: activeView.isStreaming,
+    supportsSteering: activeView.supportsSteering,
+    supportsRollback: activeView.supportsRollback,
     rollbackDiscussion,
-    backgroundTasks,
+    backgroundTasks: activeView.backgroundTasks,
     backgroundTasksByDiscussion,
-    providerRetry: activeDiscussionId ? providerRetryByDiscussion[activeDiscussionId] ?? null : null,
+    providerRetry: activeView.providerRetry,
     awaitingAnswerByDiscussion,
     stopBackgroundTask,
-    isInterrupting,
-    isResumePending,
-    activeStopReason,
-    activeProviderRecovery: recovery?.sessionId === activeDiscussion?.sessionId ? recovery : null,
+    isInterrupting: activeView.isInterrupting,
+    isResumePending: activeView.isResumePending,
+    activeStopReason: activeView.stopReason,
+    activeProviderRecovery: activeView.providerRecovery,
     isSpawning,
-    pendingQuestion: activePendingQuestion,
-    questionOutcome: activeQuestionOutcome,
-    permissionApprovals: activePermissionApprovals,
-    permissionNotices: activePermissionNotices,
+    pendingQuestion: activeView.pendingQuestion,
+    questionOutcome: activeView.questionOutcome,
+    permissionApprovals: activeView.permissionApprovals,
+    permissionNotices: activeView.permissionNotices,
+    viewOf,
     selectDiscussion,
+    openDiscussion,
+    setViewedDiscussionIds,
     clearDiscussionSelection,
     setReadAcknowledgementPaused,
     createDiscussion,
@@ -2543,13 +2645,13 @@ export function useDiscussions(eventResolver?: EventResolver) {
     reloadActiveMessages,
     retryHistoryLoad,
     handleWsEvent,
-    isLoadingMessages: loadingDiscussionId === activeDiscussionId && loadingDiscussionId !== null,
-    isResolvingDiscussion: resolvingDiscussionId === activeDiscussionId && resolvingDiscussionId !== null,
-    hasEarlierMessages: activeDiscussionId ? hasEarlierMessages[activeDiscussionId] ?? false : false,
-    heldEventUids: activeDiscussionId ? heldEvents[activeDiscussionId] : undefined,
-    isLoadingEarlier: loadingEarlierDiscussionId === activeDiscussionId && loadingEarlierDiscussionId !== null,
-    historyLoadFailure: activeDiscussionId ? historyLoadFailures[activeDiscussionId]?.initial ?? null : null,
-    earlierHistoryLoadFailure: activeDiscussionId ? historyLoadFailures[activeDiscussionId]?.earlier ?? null : null,
+    isLoadingMessages: activeView.isLoadingMessages,
+    isResolvingDiscussion: activeView.isResolvingDiscussion,
+    hasEarlierMessages: activeView.hasEarlierMessages,
+    heldEventUids: activeView.heldEventUids,
+    isLoadingEarlier: activeView.isLoadingEarlier,
+    historyLoadFailure: activeView.historyLoadFailure,
+    earlierHistoryLoadFailure: activeView.earlierHistoryLoadFailure,
     upstreamConnected,
     handleUpstreamDisconnect,
     handleUpstreamReconnect,

@@ -41,8 +41,8 @@ test("the Journal writes no read marker, and the pause is in place before Live i
   const hook = readFileSync(new URL("../hooks/use-discussions.ts", import.meta.url), "utf8")
   const start = hook.indexOf("const acknowledgeRead = useCallback(")
 
-  // Every acknowledgement goes through this one guard.
-  assert.match(hook.slice(start, start + 200), /if \(readAcknowledgementPausedRef\.current\) return/)
+  // Every acknowledgement goes through this one guard. It holds back the centre (Live under the Journal).
+  assert.match(hook.slice(start, start + 200), /if \(readAcknowledgementBlocked\(readAcknowledgementPausedRef\.current, viewedSet\(\), id\)\) return/)
   assert.equal((hook.match(/\/read`/g) ?? []).length, 1)
 
   const pause = source.indexOf("setReadAcknowledgementPaused(journalOpen, true)")
