@@ -220,5 +220,8 @@
   "voice": "Voce",
   "whenItGoesIdleTheHeartbeatPicks": "Quando diventa inattivo, Heartbeat interviene e decide cosa fare dopo",
   "workSteps": "Passaggi di lavoro",
-  "worktrees": "Worktree"
+  "worktrees": "Worktree",
+  "anchorDiscussion": "Ancora a lato",
+  "alreadyAnchored": "Già ancorata accanto alla chat",
+  "anchorSlotsFull": "Tutti e tre gli ancoraggi sono in uso. Chiudine uno per ancorare un\u2019altra discussione."
 }

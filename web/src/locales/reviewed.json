@@ -24,8 +24,20 @@
       "sourceHash": "28f9162556b83ae6491988b8b3b3f1e71b0e2626fc562789442427b239438ccb",
       "status": "machine-drafted"
     },
+    "alreadyAnchored": {
+      "sourceHash": "ad9367dcf81eff8fcbeece00831d7ef17eea7cf0e119a97d1377d42037f42e1b",
+      "status": "machine-drafted"
+    },
     "always": {
       "sourceHash": "277a0ed4d1713b14f0234e78794b883ff10b0ec6e3da0d3d7ac97f9f9e22473c",
+      "status": "machine-drafted"
+    },
+    "anchorDiscussion": {
+      "sourceHash": "88cf93210597675e1996933b61ccd33d52e086731505f13cc936ca0a8795c956",
+      "status": "machine-drafted"
+    },
+    "anchorSlotsFull": {
+      "sourceHash": "29ceed3fdc0b0497a90a0b3da267ec2487b8849d3f86b6a9020057af1fcc031d",
       "status": "machine-drafted"
     },
     "anyStatus": {
@@ -896,7 +908,19 @@
     "allAgents": "f927fadcbe06ffb110acd16cf4f08555db5d27835dc743e18bc840dfdaabc605",
     "allMarkersShown": "e6332873fda683de2ed081c8093b1209e5d615b22316b292ab30ae57b6ea7f86",
     "allowAudio": "28f9162556b83ae6491988b8b3b3f1e71b0e2626fc562789442427b239438ccb",
+    "alreadyAnchored": {
+      "sourceHash": "ad9367dcf81eff8fcbeece00831d7ef17eea7cf0e119a97d1377d42037f42e1b",
+      "status": "machine-drafted"
+    },
     "always": "277a0ed4d1713b14f0234e78794b883ff10b0ec6e3da0d3d7ac97f9f9e22473c",
+    "anchorDiscussion": {
+      "sourceHash": "88cf93210597675e1996933b61ccd33d52e086731505f13cc936ca0a8795c956",
+      "status": "machine-drafted"
+    },
+    "anchorSlotsFull": {
+      "sourceHash": "29ceed3fdc0b0497a90a0b3da267ec2487b8849d3f86b6a9020057af1fcc031d",
+      "status": "machine-drafted"
+    },
     "anyStatus": "53b010e8c7738b0ed20569510fad85df510bf7871af56dd5db380f0db794bef8",
     "appearance": "e7e19b4fdb5ba5a771fbc588fc2053ee4cfaea8bb3f936dec6e3a9ac2b123eea",
     "appliesToEveryDiscussionFastSummarizesAfter": "ef3c984ff81e5dbbae3c338796bfe305aaed7f73da8a1c409b877020a415039f",
@@ -1138,8 +1162,20 @@
       "sourceHash": "28f9162556b83ae6491988b8b3b3f1e71b0e2626fc562789442427b239438ccb",
       "status": "machine-drafted"
     },
+    "alreadyAnchored": {
+      "sourceHash": "ad9367dcf81eff8fcbeece00831d7ef17eea7cf0e119a97d1377d42037f42e1b",
+      "status": "machine-drafted"
+    },
     "always": {
       "sourceHash": "277a0ed4d1713b14f0234e78794b883ff10b0ec6e3da0d3d7ac97f9f9e22473c",
+      "status": "machine-drafted"
+    },
+    "anchorDiscussion": {
+      "sourceHash": "88cf93210597675e1996933b61ccd33d52e086731505f13cc936ca0a8795c956",
+      "status": "machine-drafted"
+    },
+    "anchorSlotsFull": {
+      "sourceHash": "29ceed3fdc0b0497a90a0b3da267ec2487b8849d3f86b6a9020057af1fcc031d",
       "status": "machine-drafted"
     },
     "anyStatus": {

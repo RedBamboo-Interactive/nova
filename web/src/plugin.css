@@ -11,8 +11,8 @@
    classes must be scanned here — node_modules is excluded by default. */
 @source "../node_modules/@redbamboo/chat/src";
 
-/* The shell supplies the optional Appearance font. The scope also covers floating discussions. */
-:is([data-slot="nova-discussion-pane"], [data-ui-surface="nova:floating-chat"])
+/* The shell supplies the optional Appearance font. The scope also covers anchored panes and floating discussions. */
+:is([data-slot="nova-discussion-pane"], [data-slot="nova-anchored-pane"], [data-ui-surface="nova:floating-chat"])
   :is([data-chat-user-text], [data-chat-assistant-text], [data-chat-user-bubble] > p.font-serif, .message-input-textarea) {
   font-family: var(--leaf-discussion-font, var(--font-serif));
 }
@@ -262,9 +262,20 @@
 }
 
 /* Discussion switches may move focus. Keep the input frame the same size. */
-[data-slot="nova-discussion-pane"] [data-slot="composer"] :has(> .message-input-textarea) {
+:is([data-slot="nova-discussion-pane"], [data-slot="nova-anchored-pane"]) [data-slot="composer"] :has(> .message-input-textarea) {
   scale: none;
   transition: none;
+}
+
+/* With more than one chat on screen, the pane that owns the keyboard (typing, push-to-talk) carries a brand ring.
+   Drawn over the pane, so it never moves its layout or takes a click. */
+:is([data-slot="nova-discussion-pane"], [data-slot="nova-anchored-pane"])[data-pane-focused]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  pointer-events: none;
+  box-shadow: inset 0 0 0 2px rgb(from var(--brand) r g b / .6);
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -2,7 +2,7 @@ import { translateUi, useUiText } from "../localization"
 import { memo, useCallback, useMemo, useState, type ReactNode } from "react"
 import { useNavigate } from "react-router-dom"
 import { normalizeIcon, useToast, useUiEnvironment } from "@redbamboo/ui"
-import { ChatPanel, ChatBlockRenderersProvider, CardHostProvider, PendingContextAttachment, eventInputMessageUid, fetchTranscriptPayload, parseEventPart, useChatJobs, useComposerFocusSettings, useOfflineSessionNodes, useMaintenanceStatus, type AttachmentTransport, type ChatJob, type ChatInputPart, type ChatQueueSnapshot, type ChatQueueTransport, type ChatQueuedItem, type EventQueueStatus, type ImageAttachment, type MessageBlock, type OutgoingMessageDraft, type ParsedEvent, type PermissionDecisionPayload, type QuestionAnswerPayload, type RenderEventDetails, type ResolveEventQueueStatus, type SendOptions, type TranscriptPayloadLoader, type TranscriptPayloadRef, type UploadedAttachment } from "@redbamboo/chat"
+import { ChatPanel, ChatBlockRenderersProvider, CardHostProvider, PendingContextAttachment, eventInputMessageUid, fetchTranscriptPayload, parseEventPart, useChatJobs, useComposerFocusSettings, useOfflineSessionNodes, useMaintenanceStatus, type AttachmentTransport, type ChatJob, type ComposerAutoFocusMode, type ChatInputPart, type ChatQueueSnapshot, type ChatQueueTransport, type ChatQueuedItem, type EventQueueStatus, type ImageAttachment, type MessageBlock, type OutgoingMessageDraft, type ParsedEvent, type PermissionDecisionPayload, type QuestionAnswerPayload, type RenderEventDetails, type ResolveEventQueueStatus, type SendOptions, type TranscriptPayloadLoader, type TranscriptPayloadRef, type UploadedAttachment } from "@redbamboo/chat"
 import { PluginExtensionSlot, formatContextMessage } from "@redbamboo/utility"
 import type { DiscussionView, useDiscussions } from "../hooks/use-discussions"
 import type { useNovaAgents, useSidebarGrouping } from "../App"
@@ -128,7 +128,7 @@ export function useTranscriptPayloadLinks(activeDiscussionId: string | null) {
 
 export interface DiscussionPaneProps {
   discussionId: string | null
-  /** The pane that owns the keyboard. The centre is the only pane so far, and always focused. */
+  /** The pane that owns the keyboard: the one last pressed or focused, the centre by default. */
   focused: boolean
   /** This discussion's view from the runtime (`viewOf`). */
   view: DiscussionView
@@ -186,6 +186,8 @@ export interface DiscussionPaneProps {
   renderAttachmentActions: (props: { disabled: boolean }) => ReactNode
   speechBackend: Parameters<typeof ChatPanel>[0]["speechBackend"]
   pushToTalkKey: Parameters<typeof ChatPanel>[0]["pushToTalkKey"]
+  /** Overrides the composer focus setting: a pane that doesn't own the keyboard never takes focus on its own. */
+  autoFocusMode?: ComposerAutoFocusMode
   globalPushToTalk: boolean
   stateActionBusy: boolean
   onStateAction: (action: StateAction) => Promise<void> | void
@@ -243,6 +245,7 @@ export const DiscussionPane = memo(function DiscussionPane({
   renderAttachmentActions,
   speechBackend,
   pushToTalkKey,
+  autoFocusMode: autoFocusOverride,
   globalPushToTalk,
   stateActionBusy,
   onStateAction,
@@ -638,7 +641,8 @@ export const DiscussionPane = memo(function DiscussionPane({
       toast({ title: translateUi("couldNotStopTheJob"), description: error instanceof Error ? error.message : String(error), variant: "error" })
     }
   }, [activeDiscussionId, toast])
-  const { autoFocusMode } = useComposerFocusSettings()
+  const composerFocus = useComposerFocusSettings()
+  const autoFocusMode = autoFocusOverride ?? composerFocus.autoFocusMode
   const historyPending = historyRenderPending || (isLoadingMessages && activeMessages.length === 0)
   const showDiscussionNotices = !coveredByJournal && !activeDiscussion?.ownedBy
   const showProviderRecovery = showDiscussionNotices && !discussionClosed

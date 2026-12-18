@@ -13,7 +13,7 @@ test("the pane is memoised and reads no runtime context, so only its props re-re
 
 test("the centre renders through the pane with its own view from the runtime", () => {
   assert.match(chatView, /const activeView = viewOf\(activeDiscussionId\)/)
-  assert.match(chatView, /<DiscussionPane\s+discussionId=\{activeDiscussionId\}\s+focused\s+view=\{activeView\}/)
+  assert.match(chatView, /<DiscussionPane\s+discussionId=\{activeDiscussionId\}\s+focused=\{centreFocused\}\s+view=\{activeView\}/)
   // One pane in the chat's place whatever the selection state: its hooks keep their state across a switch.
   assert.match(chatView, /ready=\{!!activeDiscussion && !discussionSelectionPending\}\s+placeholder=\{chatPlaceholder\}/)
   assert.doesNotMatch(chatView, /<ChatPanel\b/)

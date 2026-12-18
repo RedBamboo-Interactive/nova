@@ -241,6 +241,9 @@ interface DiscussionProjection {
 const NO_BACKGROUND_TASKS: BackgroundTaskInfo[] = []
 
 /** One discussion's view: what the centre shows today, for any discussion. Same object while nothing in it changed. */
+/** Window event, detail `{ discussionId }`: a discussion's archive committed after its Undo window. */
+export const DISCUSSION_ARCHIVED_EVENT = "nova:discussion-archived"
+
 export interface DiscussionView {
   discussionId: string | null
   discussion: DiscussionInfo | null
@@ -2403,6 +2406,8 @@ export function useDiscussions(eventResolver?: EventResolver) {
       await api.delete(`/api/apps/nova/discussions/${id}`)
       setMessages((prev) => { const next = { ...prev }; delete next[id]; return next })
       retireHistoryPaging(id)
+      // The close is final (the Undo window is over): an anchored pane showing it lets go of its slot.
+      environment.window.dispatchEvent(new CustomEvent(DISCUSSION_ARCHIVED_EVENT, { detail: { discussionId: id } }))
       // Intent stays in the set after success: the server now owns the state
       // and default list fetches exclude closed discussions anyway.
     } catch (err) {
@@ -2410,7 +2415,7 @@ export function useDiscussions(eventResolver?: EventResolver) {
       if (disc) setDiscussions((ds) => ds.map((d) => d.id === id ? { ...d, status: disc.status } : d))
       toast({ variant: "error", title: "Failed to archive", description: err instanceof Error ? err.message : "Unknown error" })
     }
-  }, [retireHistoryPaging, toast])
+  }, [environment.window, retireHistoryPaging, toast])
 
   // Close is one tap away from Info on a phone, so the DELETE waits out an Undo
   // window instead of firing immediately. Reopen is a separate explicit action.

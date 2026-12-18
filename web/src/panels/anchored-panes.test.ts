@@ -1,0 +1,71 @@
+import { readFileSync } from "node:fs"
+import assert from "node:assert/strict"
+import { test } from "node:test"
+
+const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8").replace(/\r\n/g, "\n")
+const chatView = read("./ChatView.tsx")
+const anchored = read("./AnchoredPane.tsx")
+const runtime = read("../hooks/use-discussions.ts")
+
+test("anchors exist in the standard presentation only, and count as viewed only while docked", () => {
+  assert.match(chatView, /const anchors = useAnchorSlots\(!floating\)/)
+  assert.match(chatView, /const anchorsDocked = !floating && \(dockController\?\.enabled \?\? false\)/)
+  assert.match(chatView, /anchorsOnScreen\(anchors\.slots, anchorsDocked\)/)
+  assert.match(chatView, /if \(!floating\) setViewedDiscussionIds\(anchoredIds\)/)
+  assert.match(chatView, /\{!floating && anchors\.slots\.map\(/)
+  // The row menu item and the row drag exist only while panes can dock.
+  assert.match(chatView, /if \(!anchorsDocked\) return undefined/)
+  assert.match(chatView, /onRowPointerDown=\{anchorsDocked \? handleRowPointerDown : undefined\}/)
+})
+
+test("each slot is a dock panel with its own pane, session stats and file links, opened on mount", () => {
+  assert.match(anchored, /<DockPanel\s+id=\{anchorPanelId\(slot\)\}\s+title=\{title\}\s+icon=\{ANCHOR_ICON\}\s+tabs=\{false\}\s+defaultZone="right"/)
+  assert.match(anchored, /export const ANCHOR_ICON = "ph-fill ph-push-pin"/)
+  assert.match(anchored, /onClose=\{close\}/)
+  assert.match(anchored, /useEffect\(\(\) => \{ openDiscussion\(discussionId\) \}, \[discussionId, openDiscussion\]\)/)
+  assert.match(anchored, /useSessionStats\(discussion\?\.sessionId, view\.isStreaming, statsDiscussion\)/)
+  assert.match(anchored, /openFile\(agent, filePath, opts\)/)
+  // Only the focused pane listens for push-to-talk; the others never take focus on their own.
+  assert.match(anchored, /const input = paneInputProps\(focused, pushToTalkKey\)/)
+  assert.match(anchored, /pushToTalkKey=\{input\.pushToTalkKey\}\s+autoFocusMode=\{input\.autoFocusMode\}\s+globalPushToTalk=\{false\}/)
+  assert.match(chatView, /pushToTalkKey=\{centreInput\.pushToTalkKey\}\s+autoFocusMode=\{centreInput\.autoFocusMode\}/)
+})
+
+test("anchored panes render outside the centre's wrapper, so a press in one never focuses the centre", () => {
+  const centre = chatView.indexOf('data-slot="nova-discussion-pane"')
+  const centreEnd = chatView.indexOf("{voicePane}", centre)
+  const panes = chatView.indexOf("{!floating && anchors.slots.map(")
+  assert.ok(centre !== -1 && centreEnd !== -1 && panes !== -1)
+  assert.ok(panes < centre || panes > centreEnd)
+  assert.match(chatView.slice(centre, centreEnd), /onPointerDownCapture=\{focusCentre\}\s+onFocusCapture=\{focusCentre\}/)
+  assert.match(anchored, /onPointerDownCapture=\{claimFocus\}\s+onFocusCapture=\{claimFocus\}/)
+})
+
+test("a slot frees itself when its discussion's close commits or it leaves the loaded list", () => {
+  const commit = runtime.slice(runtime.indexOf("const commitArchive = useCallback("), runtime.indexOf("} catch (err) {", runtime.indexOf("const commitArchive = useCallback(")))
+  assert.match(commit, /await api\.delete\(`\/api\/apps\/nova\/discussions\/\$\{id\}`\)[\s\S]*dispatchEvent\(new CustomEvent\(DISCUSSION_ARCHIVED_EVENT, \{ detail: \{ discussionId: id \} \}\)\)/)
+  // Nothing fires while the Undo window is open: archiveDiscussion itself never dispatches it.
+  const archive = runtime.slice(runtime.indexOf("const archiveDiscussion = useCallback("), runtime.indexOf("const dismissDiscussion = useCallback("))
+  assert.doesNotMatch(archive, /DISCUSSION_ARCHIVED_EVENT/)
+  assert.match(chatView, /environment\.window\.addEventListener\(DISCUSSION_ARCHIVED_EVENT, onArchived\)/)
+  assert.match(chatView, /if \(id\) releaseAnchors\(other => other !== id\)/)
+  assert.match(chatView, /if \(floating \|\| discussionListLoadState !== "ready"\) return\s+const listed = [^\n]+\s+releaseAnchors\(id => anchorStillOpen\(listed, id\)\)/)
+})
+
+test("routes to an anchored discussion focus its pane and keep the centre", () => {
+  assert.match(chatView, /const centreRoute = routeCentre\(\{/)
+  assert.match(chatView, /resolveRequestedDiscussionId\(\s*centreRoute\.requested,\s*pendingDiscussionId,\s*defaultDiscussionId,\s*\)/)
+  assert.match(chatView, /focusAnchoredPane\(locked\)\s+navigate\(synchronizedDiscussionId \? `\/apps\/nova\/chat\/\$\{synchronizedDiscussionId\}` : "\/apps\/nova\/chat", \{ replace: true \}\)/)
+  // A list click (and every caller of the selection handler) goes to the pane before any navigation.
+  const select = chatView.slice(chatView.indexOf("const handleSelectDiscussion = useCallback("), chatView.indexOf("const handleRotateDiscussion"))
+  assert.ok(select.indexOf("if (anchoredSet.has(id))") < select.indexOf("navigate("))
+  assert.ok(select.indexOf("if (anchoredSet.has(id))") < select.indexOf("setPendingDiscussionId(id)"))
+})
+
+test("the focus ring is drawn over the focused pane, only while more than one chat is on screen", () => {
+  const css = read("../plugin.css")
+  assert.match(css, /:is\(\[data-slot="nova-discussion-pane"\], \[data-slot="nova-anchored-pane"\]\)\[data-pane-focused\]::after \{[^}]*pointer-events: none;[^}]*var\(--brand\)/)
+  assert.match(chatView, /const showFocusRing = \(activeDiscussionId && !journalOpen \? 1 : 0\) \+ anchoredIds\.length > 1/)
+  assert.match(chatView, /data-pane-focused=\{\(showFocusRing && centreFocused\) \|\| undefined\}/)
+  assert.match(anchored, /data-pane-focused=\{\(showFocusRing && focused\) \|\| undefined\}/)
+})

@@ -220,5 +220,8 @@
   "voice": "Voix",
   "whenItGoesIdleTheHeartbeatPicks": "Quand la discussion est inactive, Heartbeat prend le relais et décide de la suite.",
   "workSteps": "Étapes du travail",
-  "worktrees": "Arbres de travail"
+  "worktrees": "Arbres de travail",
+  "anchorDiscussion": "Épingler à côté",
+  "alreadyAnchored": "Déjà épinglée à côté de la discussion",
+  "anchorSlotsFull": "Les trois emplacements sont occupés. Fermez-en un pour épingler une autre discussion."
 }

@@ -1,5 +1,8 @@
 {
   "workSteps": "Preference label for how Nova shows progress while it works.",
   "today": "Discussion title for the pinned daily conversation on its local calendar day.",
-  "status": "Label for the state of a discussion."
+  "status": "Label for the state of a discussion.",
+  "anchorDiscussion": "Menu item on a discussion row: pins the discussion in its own panel beside the main chat, so it stays visible while another discussion is open.",
+  "alreadyAnchored": "Tooltip on the disabled pin item: this discussion already has its own panel beside the main chat.",
+  "anchorSlotsFull": "Tooltip on the disabled pin item: at most three discussions can be pinned beside the main chat at once."
 }

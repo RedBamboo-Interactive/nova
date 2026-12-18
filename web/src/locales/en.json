@@ -220,5 +220,8 @@
   "voice": "Voice",
   "whenItGoesIdleTheHeartbeatPicks": "When it goes idle, the Heartbeat picks it up and decides what's next",
   "workSteps": "Work steps",
-  "worktrees": "Worktrees"
+  "worktrees": "Worktrees",
+  "anchorDiscussion": "Anchor",
+  "alreadyAnchored": "Already anchored beside the chat",
+  "anchorSlotsFull": "All three anchors are in use. Close one to anchor another discussion."
 }

@@ -1,6 +1,6 @@
 import { translateUi, useUiText } from "../../localization"
 import { memo, useCallback, useId, useMemo, useRef, useState } from "react"
-import type { ComponentProps } from "react"
+import type { ComponentProps, PointerEvent as ReactPointerEvent } from "react"
 import { ItemList, ItemListRow, RowActionsMenu, ScrollArea, useContextTarget, type ContextMenuEntry } from "@redbamboo/ui"
 import { MorphSpinner, OfflineSessionNodeIcon, type OfflineSessionNode } from "@redbamboo/chat"
 import type { BackgroundTaskInfo } from "@redbamboo/chat"
@@ -11,7 +11,7 @@ import { resolveArchiveSearchEscape, type ArchiveDiscussionItem } from "../../li
 
 import { resolveLiveSidebarSelection } from "../../lib/live-heartbeat"
 import { isDiscussionUnread } from "../../lib/discussion-unread"
-import { discussionActionEntries } from "./discussion-actions"
+import { discussionActionEntries, type DiscussionActionHandlers } from "./discussion-actions"
 import { DiscussionBehaviourMarks } from "./discussion-behaviour"
 import { LiveQuotaBorder } from "./live-quota-ring"
 import { DiscussionThumbnail } from "./discussion-thumbnail"
@@ -121,6 +121,10 @@ interface Props {
   onFloat?: (id: string) => void
   /** Stops a running chat's session process; the next send resumes it. */
   onStop?: (id: string) => void
+  /** The row menu's Anchor item for a discussion; absent where panes can't be anchored (Float, narrow screens). */
+  anchorFor?: (discussion: DiscussionInfo) => DiscussionActionHandlers["anchor"]
+  /** A press on a row that may become a drag into the dock; a plain click still selects the row. */
+  onRowPointerDown?: (event: ReactPointerEvent<HTMLDivElement>, discussion: DiscussionInfo) => void
   getAgent?: (id: string | null) => AgentInfo | undefined
   /** Agents with an open Heartbeat, from the unfiltered list: the sidebar's own list never holds Heartbeat discussions. */
   heartbeatAgents?: ReadonlySet<string | null>
@@ -146,7 +150,7 @@ interface Props {
 
 const NO_HEARTBEATS: ReadonlySet<string | null> = new Set()
 
-export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, offlineSessionNodes, loadState, onRetryLoad, delegationActivity, backgroundTasks, awaitingAnswer = {}, summaryViews, activeDiscussionId, onSelect, onArchive, onRotate, onDismiss, onRowAction, onUpdateTitle, onFloat, onStop, getAgent, heartbeatAgents = NO_HEARTBEATS, iconMode = "agent-avatar", grouping = null, groupingEnabled = false, refineTitles, groupingLoading = false, groupingUnavailable = false, groupingRetryPending = false, onRetryGrouping, collapsedGroups, onToggleGroup, groupSort, onReorderGroups, archiveMode = false, archiveQuery = "", archiveHasMore = false, onArchiveQueryChange, onExitArchiveMode, onLoadMoreArchived }: Props) {
+export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, offlineSessionNodes, loadState, onRetryLoad, delegationActivity, backgroundTasks, awaitingAnswer = {}, summaryViews, activeDiscussionId, onSelect, onArchive, onRotate, onDismiss, onRowAction, onUpdateTitle, onFloat, onStop, anchorFor, onRowPointerDown, getAgent, heartbeatAgents = NO_HEARTBEATS, iconMode = "agent-avatar", grouping = null, groupingEnabled = false, refineTitles, groupingLoading = false, groupingUnavailable = false, groupingRetryPending = false, onRetryGrouping, collapsedGroups, onToggleGroup, groupSort, onReorderGroups, archiveMode = false, archiveQuery = "", archiveHasMore = false, onArchiveQueryChange, onExitArchiveMode, onLoadMoreArchived }: Props) {
   const { t: uiText, language, locale } = useUiText()
   const sidebarSelectionId = resolveLiveSidebarSelection(discussions, activeDiscussionId)
   const { live, chat } = useMemo(() => {
@@ -196,10 +200,12 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
       onShare: !discussion.confidential ? () => onRowAction(discussion.id, "share") : undefined,
       onFloat: onFloat ? () => onFloat(discussion.id) : undefined,
       onReset: () => onRotate(discussion.id),
+      anchor: anchorFor?.(discussion),
     })
     return (
       <DiscussionRowTarget
         entries={entries}
+        onPointerDown={onRowPointerDown && (event => onRowPointerDown(event, discussion))}
         data-discussion-id={discussion.id}
         data-discussion-type={discussion.type}
         data-discussion-status={discussion.status}
@@ -234,7 +240,7 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
       />
       </DiscussionRowTarget>
     )
-  }, [sidebarSelectionId, activeDiscussionId, liveDividerAfter, onSelect, onRotate, onRowAction, onFloat, getAgent, stateOf, titleOf])
+  }, [sidebarSelectionId, activeDiscussionId, liveDividerAfter, onSelect, onRotate, onRowAction, onFloat, anchorFor, onRowPointerDown, getAgent, stateOf, titleOf])
 
   const renderChatItem = useCallback((discussion: DiscussionInfo) => {
     const label = discussionLabel(discussion, grouping)
@@ -252,6 +258,7 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
             onInfo: () => onRowAction(discussion.id, "info"),
             onArtifacts: () => onRowAction(discussion.id, "artifacts"),
             onFloat: onFloat ? () => onFloat(discussion.id) : undefined,
+            anchor: anchorFor?.(discussion),
           })
         : discussionActionEntries({
             showShortcuts: discussion.id === activeDiscussionId,
@@ -265,10 +272,12 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
             onFloat: onFloat ? () => onFloat(discussion.id) : undefined,
             onStop: onStop && stoppable && discussion.sessionId ? () => onStop(discussion.id) : undefined,
             onClose: () => onArchive(discussion.id),
+            anchor: anchorFor?.(discussion),
           })
     return (
       <DiscussionRowTarget
         entries={entries}
+        onPointerDown={onRowPointerDown && !archived ? (event => onRowPointerDown(event, discussion)) : undefined}
         title={sidebarDiscussionTitle(discussion)}
         data-discussion-id={discussion.id}
         data-discussion-type={discussion.type}
@@ -309,7 +318,7 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
       />
       </DiscussionRowTarget>
     )
-  }, [activeDiscussionId, onSelect, onArchive, onDismiss, onRowAction, onUpdateTitle, onFloat, onStop, getAgent, iconMode, stateOf, grouping, refineTitles])
+  }, [activeDiscussionId, onSelect, onArchive, onDismiss, onRowAction, onUpdateTitle, onFloat, onStop, anchorFor, onRowPointerDown, getAgent, iconMode, stateOf, grouping, refineTitles])
 
   const renderArchivedItem = useCallback((discussion: DiscussionInfo) => {
     const item = discussion as ArchiveDiscussionItem

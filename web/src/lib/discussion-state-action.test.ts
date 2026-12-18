@@ -30,7 +30,7 @@ test("summaryAction reads a well-formed action and refuses a broken or absent on
 })
 
 test("ChatView sends through the composer's path and closes through the archive path", () => {
-  const source = readFileSync(new URL("../panels/ChatView.tsx", import.meta.url), "utf8")
+  const source = readFileSync(new URL("../panels/ChatView.tsx", import.meta.url), "utf8").replace(/\r\n/g, "\n")
   assert.match(source, /await sendMessage\(id, action\.message\)/)
   assert.match(source, /handleCloseDiscussion\(wrapUp\.id\)/)
 })
@@ -64,10 +64,15 @@ test("the retry label names the request in a few words and fits one short line",
 })
 
 test("the state action handler re-reads what it closes over, so a retry never resends an old request", () => {
-  const source = readFileSync(new URL("../panels/ChatView.tsx", import.meta.url), "utf8")
-  const at = source.indexOf("const wrapUpStatus")
-  const deps = source.slice(source.lastIndexOf("}, [activeDiscussionId", at), at)
-  for (const name of ["activeMessages", "navigate", "handleSelectDiscussion", "sendMessage"]) assert.ok(deps.includes(name), name)
+  const source = readFileSync(new URL("../panels/ChatView.tsx", import.meta.url), "utf8").replace(/\r\n/g, "\n")
+  // Any pane's action runs through one runner; the centre's handler hands it the centre's current messages.
+  const runner = source.indexOf("const runStateAction = useCallback(")
+  const runnerEnd = source.indexOf("\n  }, [", runner)
+  const runnerDeps = source.slice(runnerEnd, source.indexOf("])", runnerEnd))
+  for (const name of ["navigate", "handleSelectDiscussion", "sendMessage"]) assert.ok(runnerDeps.includes(name), name)
+  const centre = source.indexOf("const handleStateAction = useCallback(")
+  assert.match(source.slice(centre, source.indexOf("const wrapUpStatus")),
+    /await runStateAction\(activeDiscussionId, activeMessages, action\)\n  \}, \[activeDiscussionId, activeMessages, runStateAction\]\)/)
 })
 
 test("a wrap-up interrupted before its close leaves the discussion open and Done, with its button", () => {

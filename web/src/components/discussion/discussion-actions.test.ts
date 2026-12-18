@@ -88,3 +88,23 @@ test("existing menu actions retain their metadata after reordering and grouping"
     )
   }
 })
+
+test("Anchor sits with Float, runs its handler, and carries its reason when disabled", () => {
+  const ran: string[] = []
+  const entries = (disabledReason: string | null) => discussionActionEntries({
+    onInfo: noop, onFloat: noop, anchor: { label: "Anchor", disabledReason, run: () => { ran.push("anchor") } },
+  })
+  assert.deepEqual(ids(entries(null)), ["discussion-actions", "window-separator", "anchor", "float"])
+  const [free] = actions(entries(null)).filter((entry) => entry.id === "anchor")
+  assert.equal(free.label, "Anchor")
+  assert.equal(free.icon, "ph-bold ph-push-pin")
+  assert.equal(free.disabled, false)
+  assert.equal(free.attributes, undefined)
+  free.run?.({} as never)
+  assert.deepEqual(ran, ["anchor"])
+  const [full] = actions(entries("All three anchors are in use.")).filter((entry) => entry.id === "anchor")
+  assert.equal(full.disabled, true)
+  assert.deepEqual(full.attributes, { title: "All three anchors are in use.", "aria-description": "All three anchors are in use." })
+  // Without the handler (Float, phones) there is no item.
+  assert.ok(!ids(actions(discussionActionEntries({ onInfo: noop, onFloat: noop }))).includes("anchor"))
+})

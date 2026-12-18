@@ -1,10 +1,10 @@
 import { translateUi, useUiText } from "../localization"
-import { useState, useCallback, useContext, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, type ButtonHTMLAttributes, type MouseEvent as ReactMouseEvent, type Ref } from "react"
+import { useState, useCallback, useContext, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, type ButtonHTMLAttributes, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type Ref } from "react"
 import { useParams, useNavigate, useLocation } from "react-router-dom"
 import { JournalView } from "../components/journal/journal-view"
 import { JOURNAL_ROUTE, isJournalPath, journalPath } from "../lib/journal"
-import { MasterDetailLayout, PanelHeader, Popover, PopoverContent, PopoverHeader, PopoverTitle, PopoverTrigger, Tabs, TabsList, TabsTrigger, useToast, useUiEnvironment } from "@redbamboo/ui"
-import { useOfflineSessionNodes } from "@redbamboo/chat"
+import { MasterDetailLayout, PanelHeader, Popover, PopoverContent, PopoverHeader, PopoverTitle, PopoverTrigger, Tabs, TabsList, TabsTrigger, useDockController, useDockDragSource, useToast, useUiEnvironment } from "@redbamboo/ui"
+import { useOfflineSessionNodes, type MessageBlock } from "@redbamboo/chat"
 import { useDiscussionToolFields } from "../hooks/use-discussion-tool-fields"
 import { ConversationActionsMenu, EditableTitle, MESSAGE_PARAM, SessionInfoButton, createProviderUsageReset, createSessionNodeSettingsClient, type SessionInferenceSettingsClient, ShareDialog, discussionShareSource, messageDeepLinkStep, useConversationShortcuts, useGoToMessage, useMaintenanceStatus, useShare, useTitleUpdate, withoutMessageParam, usePushToTalkSettings, type ParsedEvent, type ProviderUsageSnapshot, type AccessLevel, type UploadedAttachment, type SessionInfoSkills } from "@redbamboo/chat"
 import { captureVisibleAppContext, useBreadcrumbLabel, getEntityHref, runUiSurfaceAction, useCommand, useUiSurface, VisibleAppContextCaptureError, type UiSurfaceActionResult, type VisibleAppContext } from "@redbamboo/utility"
@@ -66,6 +66,11 @@ import { useVoiceCallSurface } from "../lib/voice-call-surface"
 import { VoiceSessionPanel, voiceSessionPanelProps } from "../components/voice-session-panel"
 import { modelDigestClient } from "../lib/model-digest"
 import { DiscussionPane, attachmentTransport, discussionQueueTransport, resolveImageSrc, useTranscriptPayloadLinks } from "./DiscussionPane"
+import { ANCHOR_ICON, AnchoredPane, type AnchoredPaneShared } from "./AnchoredPane"
+import { useAnchorSlots } from "../hooks/use-anchor-slots"
+import { DISCUSSION_ARCHIVED_EVENT } from "../hooks/use-discussions"
+import { anchorMenuState, anchorPanelId, anchorStillOpen, anchorsOnScreen, firstFreeSlot, focusedPane, paneInputProps, pressOnSurface, routeCentre, slotOf } from "../lib/anchor-slots"
+import type { AgentInfo, DiscussionInfo } from "../lib/types"
 
 const nodeSettingsClient = createSessionNodeSettingsClient(api)
 const resetProviderUsage = createProviderUsageReset(api)
@@ -75,6 +80,7 @@ const inferenceSettingsClient: SessionInferenceSettingsClient = {
 }
 
 const COMPOSER_INPUT = '[data-slot="composer"] textarea'
+const NO_ANCHORED: ReadonlySet<string> = new Set()
 
 function keepComposerFocus(event: ReactMouseEvent<HTMLDivElement>) {
   const row = (event.target as Element).closest?.('[data-discussion-id] [data-slot="item-list-row"]')
@@ -324,6 +330,8 @@ export function ChatView({
     refreshDelegationActivity,
     syncAndRefresh,
     viewOf,
+    openDiscussion,
+    setViewedDiscussionIds,
   } = disc
   // The centre's discussion, as DiscussionPane renders it.
   const activeView = viewOf(activeDiscussionId)
@@ -339,9 +347,26 @@ export function ChatView({
     ? selectedDiscussionId
     : journalOpen ? (journalLive?.id ?? null) : (urlDiscussionId ?? null)
 
-  const defaultDiscussionId = getSidebarDiscussionOrder(discussions, null)[0]?.id ?? null
+  // Anchored panes (standard presentation only): discussions pinned in dock panels beside the centre.
+  // Their panels dock exactly while the dock is on; on narrow screens they unmount and the slots stay.
+  const anchors = useAnchorSlots(!floating)
+  const dockController = useDockController()
+  const anchorsDocked = !floating && (dockController?.enabled ?? false)
+  const anchoredIds = useMemo(() => anchorsOnScreen(anchors.slots, anchorsDocked), [anchors.slots, anchorsDocked])
+  const anchoredSet = useMemo<ReadonlySet<string>>(() => new Set(anchoredIds), [anchoredIds])
+  const [centreCleared, setCentreCleared] = useState(false)
+  // One discussion is on screen at most once: a route to an anchored discussion leaves the centre as it is.
+  // Under the Journal the centre is hidden, so nothing is locked there.
+  const centreRoute = routeCentre({
+    requested: requestedDiscussionId,
+    centre: activeDiscussionId,
+    order: getSidebarDiscussionOrder(discussions, null).map(discussion => discussion.id),
+    anchored: journalOpen ? NO_ANCHORED : anchoredSet,
+    cleared: centreCleared,
+  })
+  const defaultDiscussionId = centreRoute.fallback
   const synchronizedDiscussionId = resolveRequestedDiscussionId(
-    requestedDiscussionId,
+    centreRoute.requested,
     pendingDiscussionId,
     defaultDiscussionId,
   )
@@ -385,6 +410,31 @@ export function ChatView({
     if (!floating) setReadAcknowledgementPaused(false, false)
   }, [floating, setReadAcknowledgementPaused])
 
+  // The pane that owns the keyboard: set by a press or focus inside a pane, the centre by default.
+  const [focusedDiscussionId, setFocusedDiscussionId] = useState<string | null>(null)
+  const focusAnchoredPane = useCallback((id: string) => {
+    setFocusedDiscussionId(id)
+    const pane = [...environment.document.querySelectorAll<HTMLElement>('[data-slot="nova-anchored-pane"]')]
+      .find(element => element.dataset.discussionId === id)
+    pane?.querySelector<HTMLTextAreaElement>(COMPOSER_INPUT)?.focus({ preventScroll: true })
+  }, [environment.document])
+
+  // The centre's own discussion went to a pane: the centre empties (through the clear-selection path below)
+  // and stays empty until something is picked.
+  useLayoutEffect(() => {
+    if (centreRoute.vacated) setCentreCleared(true)
+    else if (centreCleared && requestedDiscussionId && !centreRoute.locked) setCentreCleared(false)
+  }, [centreRoute.vacated, centreRoute.locked, centreCleared, requestedDiscussionId])
+
+  // A route to an anchored discussion (list, search, deep link, back/forward, notification) focuses its pane;
+  // the centre keeps what it had and the URL is put back to the centre's.
+  useLayoutEffect(() => {
+    const locked = centreRoute.locked
+    if (!locked) return
+    focusAnchoredPane(locked)
+    navigate(synchronizedDiscussionId ? `/apps/nova/chat/${synchronizedDiscussionId}` : "/apps/nova/chat", { replace: true })
+  }, [centreRoute.locked, focusAnchoredPane, navigate, synchronizedDiscussionId])
+
   useLayoutEffect(() => {
     if (pendingDiscussionId && requestedDiscussionId === pendingDiscussionId) {
       setPendingDiscussionId(null)
@@ -397,6 +447,32 @@ export function ChatView({
       setMobileTab(0)
     }
   }, [requestedDiscussionId, pendingDiscussionId, synchronizedDiscussionId, activeDiscussionId, selectDiscussion, clearDiscussionSelection])
+
+  // Docked anchored panes are on screen: the runtime keeps them current as it does the centre.
+  useEffect(() => {
+    if (!floating) setViewedDiscussionIds(anchoredIds)
+  }, [anchoredIds, floating, setViewedDiscussionIds])
+  useEffect(() => () => {
+    if (!floating) setViewedDiscussionIds([])
+  }, [floating, setViewedDiscussionIds])
+
+  // Once the list is loaded, a slot whose discussion is gone (deleted, rotated away) or archived frees itself.
+  const releaseAnchors = anchors.keep
+  useEffect(() => {
+    if (floating || discussionListLoadState !== "ready") return
+    const listed = new Map(discussions.map(discussion => [discussion.id, discussion] as const))
+    releaseAnchors(id => anchorStillOpen(listed, id))
+  }, [discussionListLoadState, discussions, floating, releaseAnchors])
+  // A close frees its slot when it commits, after the Undo window.
+  useEffect(() => {
+    if (floating) return
+    const onArchived = (event: Event) => {
+      const id = (event as CustomEvent<{ discussionId?: string }>).detail?.discussionId
+      if (id) releaseAnchors(other => other !== id)
+    }
+    environment.window.addEventListener(DISCUSSION_ARCHIVED_EVENT, onArchived)
+    return () => environment.window.removeEventListener(DISCUSSION_ARCHIVED_EVENT, onArchived)
+  }, [environment.window, floating, releaseAnchors])
 
   // Keep the existing conversation remount, but transfer input focus before paint.
   useLayoutEffect(() => {
@@ -419,6 +495,13 @@ export function ChatView({
   const multiAgent = agents.length > 1
   const settings = useLocalSettings()
   const pushToTalk = usePushToTalkSettings()
+  // Only the focused pane listens for push-to-talk and takes the composer focus on its own.
+  const focusedId = focusedPane(focusedDiscussionId, activeDiscussionId, anchoredIds)
+  const centreFocused = focusedId === activeDiscussionId
+  const centreInput = paneInputProps(centreFocused, pushToTalk.key)
+  // The ring shows which pane owns the keyboard, only when there is more than one chat to choose from.
+  const showFocusRing = (activeDiscussionId && !journalOpen ? 1 : 0) + anchoredIds.length > 1
+  const focusCentre = useCallback(() => setFocusedDiscussionId(activeDiscussionId), [activeDiscussionId])
   const { agentFilter } = settings
   const { grouping, groupSort, groupingMode, collapsedGroups } = useSidebarGrouping()
   const groupingEnabled = groupingMode !== "none"
@@ -485,7 +568,7 @@ export function ChatView({
       .catch(() => setFileRepositories([]))
   }, [])
 
-  const openLocalFile = useCallback(async (filePath: string, opts?: { line?: number }) => {
+  const openFileFor = useCallback(async (agent: AgentInfo | undefined, filePath: string, opts?: { line?: number }) => {
     const normalizedPath = filePath.replace(/\\/g, "/")
     const lowerPath = normalizedPath.toLowerCase()
     const repository = fileRepositories
@@ -504,14 +587,14 @@ export function ChatView({
     try {
       const result = await api.post<{ action: "markdown" | "workspace" | "explorer"; path: string }>(
         "/api/apps/nova/file/open",
-        { path: filePath, agentId: activeAgent?.id ?? null },
+        { path: filePath, agentId: agent?.id ?? null },
       )
-      if (result.action === "markdown" && activeAgent) {
-        setSettings({ agentFilter: activeAgent.id })
+      if (result.action === "markdown" && agent) {
+        setSettings({ agentFilter: agent.id })
         const routePath = result.path.split("/").map(encodeURIComponent).join("/")
         navigate(`/apps/nova/journal/${routePath}`)
-      } else if (result.action === "workspace" && activeAgent?.workspaceId) {
-        navigate(`/workspace/${activeAgent.workspaceId}`)
+      } else if (result.action === "workspace" && agent?.workspaceId) {
+        navigate(`/workspace/${agent.workspaceId}`)
       }
     } catch (error) {
       toast({
@@ -520,11 +603,11 @@ export function ChatView({
         description: error instanceof Error ? error.message : "Unknown error",
       })
     }
-  }, [activeAgent, fileRepositories, navigate, toast])
+  }, [fileRepositories, navigate, toast])
 
   const resolveFileLink = useCallback((filePath: string, opts?: { line?: number }) => (
-    () => { void openLocalFile(filePath, opts) }
-  ), [openLocalFile])
+    () => { void openFileFor(activeAgent, filePath, opts) }
+  ), [activeAgent, openFileFor])
 
   const sessionStatsDiscussion = useMemo(() => activeDiscussion && { ...activeDiscussion, title: activeDisplayTitle },
     [activeDiscussion, activeDisplayTitle])
@@ -783,6 +866,12 @@ export function ChatView({
   }, [activeDiscussionId, retryHistoryLoad])
 
   const handleSelectDiscussion = useCallback((id: string) => {
+    // An anchored discussion already has its pane: focus it and leave the centre alone.
+    if (anchoredSet.has(id)) {
+      focusAnchoredPane(id)
+      return
+    }
+    setCentreCleared(false)
     if (id !== activeDiscussionId && !journalOpen) {
       const pane = discussionPaneRef.current
       const fadeLayer = transcriptFadeRef.current
@@ -798,7 +887,7 @@ export function ChatView({
     if (floating) onSelectDiscussion?.(id)
     else navigate(`/apps/nova/chat/${id}`)
     setMobileTab(1)
-  }, [activeDiscussionId, environment.window, floating, journalOpen, navigate, onSelectDiscussion])
+  }, [activeDiscussionId, anchoredSet, environment.window, floating, focusAnchoredPane, journalOpen, navigate, onSelectDiscussion])
 
   const handleRotateDiscussion = useCallback(async (id: string) => {
     const followReplacement = activeDiscussionId === id
@@ -985,10 +1074,11 @@ export function ChatView({
   // closed, archived or hidden until the close itself runs).
   const [wrapUp, setWrapUp] = useState<{ id: string; phase: WrapUpPhase } | null>(null)
   const [actionBusyFor, setActionBusyFor] = useState<string | null>(null)
-  const handleStateAction = useCallback(async (action: StateAction) => {
-    if (!activeDiscussionId) return
+  // Any pane runs its state action here. One wrap-up is watched at a time: starting another hands the watch over,
+  // and the first discussion stays open and Done with its button, as an interrupted wrap-up does.
+  const runStateAction = useCallback(async (discussionId: string, messages: MessageBlock[], action: StateAction, root?: ParentNode) => {
     switch (action.kind) {
-      case "answer": focusPendingPrompt(); return
+      case "answer": focusPendingPrompt(root); return
       case "open_discussion": handleSelectDiscussion(action.discussionId); return
       case "open_session": {
         const path = delegationSessionPath({ sessionId: action.sessionId })
@@ -997,13 +1087,13 @@ export function ChatView({
       }
       case "retry": {
         // Resends the person's own last message through the composer's send path.
-        const request = lastPersonRequest(activeMessages)
-        if (request) await sendMessage(activeDiscussionId, request)
+        const request = lastPersonRequest(messages)
+        if (request) await sendMessage(discussionId, request)
         return
       }
       case "send":
       case "wrap_up": {
-        const id = activeDiscussionId
+        const id = discussionId
         setActionBusyFor(id)
         if (action.kind === "wrap_up") setWrapUp({ id, phase: "sent" })
         try { await sendMessage(id, action.message) }
@@ -1011,7 +1101,12 @@ export function ChatView({
         finally { setActionBusyFor(current => current === id ? null : current) }
       }
     }
-  }, [activeDiscussionId, activeMessages, handleSelectDiscussion, navigate, sendMessage])
+  }, [handleSelectDiscussion, navigate, sendMessage])
+  const handleStateAction = useCallback(async (action: StateAction) => {
+    if (!activeDiscussionId) return
+    await runStateAction(activeDiscussionId, activeMessages, action)
+  }, [activeDiscussionId, activeMessages, runStateAction])
+  const stateActionBusyFor = (id: string) => actionBusyFor === id || wrapUp?.id === id
   const wrapUpStatus = wrapUp ? discussions.find(d => d.id === wrapUp.id)?.status : undefined
   useEffect(() => {
     if (!wrapUp) return
@@ -1324,8 +1419,46 @@ export function ChatView({
     children: activeDiscussion && <DiscussionBehaviourList items={behaviours} closed={discussionClosed} />,
   }
 
+  // Dragging a list row or the centre's header into the dock anchors that discussion in the first free slot.
+  // With every slot taken (or the discussion already anchored) the press stays a plain click.
+  const anchorDrop = useRef<{ slot: number; id: string } | null>(null)
+  const assignAnchor = anchors.assign
+  const startAnchorDrag = useDockDragSource({
+    onDrop: (panelId) => {
+      const drop = anchorDrop.current
+      anchorDrop.current = null
+      // The centre's own discussion empties the centre through the route rule above.
+      if (drop && anchorPanelId(drop.slot) === panelId) assignAnchor(drop.slot, drop.id)
+    },
+  })
+  const dragToAnchor = useCallback((event: ReactPointerEvent<HTMLElement>, discussion: DiscussionInfo, surface: string) => {
+    const slot = firstFreeSlot(anchors.slots)
+    if (slot === null || slotOf(anchors.slots, discussion.id) !== null) return
+    anchorDrop.current = { slot, id: discussion.id }
+    startAnchorDrag(pressOnSurface(event, surface), {
+      panelId: anchorPanelId(slot), title: titleOf(discussion) || uiText("discussion"), icon: ANCHOR_ICON, tabs: false,
+    })
+  }, [anchors.slots, startAnchorDrag, titleOf, uiText])
+  const handleRowPointerDown = useCallback((event: ReactPointerEvent<HTMLElement>, discussion: DiscussionInfo) => {
+    dragToAnchor(event, discussion, '[data-slot="item-list-row"]')
+  }, [dragToAnchor])
+  const handleHeaderPointerDown = useCallback((event: ReactPointerEvent<HTMLElement>) => {
+    if (activeDiscussion) dragToAnchor(event, activeDiscussion, '[data-slot="editable-title"]')
+  }, [activeDiscussion, dragToAnchor])
+  // The row menu's Anchor item, while panes can dock.
+  const anchorDiscussion = anchors.anchor
+  const anchorFor = useMemo(() => {
+    if (!anchorsDocked) return undefined
+    return (discussion: DiscussionInfo) => {
+      const { reason } = anchorMenuState(anchors.slots, discussion.id)
+      return { label: uiText("anchorDiscussion"), disabledReason: reason && uiText(reason), run: () => { anchorDiscussion(discussion.id) } }
+    }
+  }, [anchorDiscussion, anchors.slots, anchorsDocked, uiText])
+
   const chatHeader = activeDiscussion && (
     <>
+    {/* `contents`: the header lays out as before; the wrapper only hears the press that may drag it out. */}
+    <div data-slot="nova-centre-header" className="contents" onPointerDown={floating ? undefined : handleHeaderPointerDown}>
     <PanelHeader
       leading={
         liveHeartbeatTabs ? <div className="flex flex-1 min-w-0 self-stretch">{liveHeartbeatTabs}</div> : discussionClosed || owningApp ? (
@@ -1400,6 +1533,7 @@ export function ChatView({
         <SessionInfoButton {...sessionInfoProps} {...sessionBehaviourProps} />
       )}
     </PanelHeader>
+    </div>
       <SkillChips
         discussionId={activeDiscussion.id}
         skills={activeDiscussion.skills}
@@ -1692,10 +1826,51 @@ export function ChatView({
       )}
     </div>
   )
+  // What an anchored pane shares with the centre.
+  const anchoredShared: AnchoredPaneShared = {
+    discussions,
+    archivedDiscussions,
+    titleOf,
+    groupingView: grouping.view,
+    projectGrouping,
+    delegationActivity,
+    backgroundTasksByDiscussion,
+    awaitingAnswerByDiscussion,
+    summaryViews: disc.summaryViews,
+    heartbeatAgents,
+    offlineSessionNodes,
+    thumbnails,
+    agents,
+    getAgent,
+    avatarRevision,
+    upstreamConnected,
+    maintenance,
+    providers,
+    pendingContext,
+    sendMessage,
+    sendInput,
+    interruptDiscussion,
+    answerQuestion,
+    decidePermission,
+    stopBackgroundTask,
+    loadEarlierMessages,
+    retryHistoryLoad,
+    rollbackDiscussion,
+    reopenDiscussion,
+    onOpenDiscussion: handleSelectDiscussion,
+    resolveEventLink,
+    speechBackend: voiceSurface?.microphoneReserved ? undefined : speechBackend,
+  }
+  const anchorPlaceholder = (
+    <div role="status" aria-label={uiText("loadingDiscussion2")} className="flex flex-1 min-h-0 items-center justify-center text-text-muted">
+      <i aria-hidden="true" className="ph-bold ph-spinner animate-spin text-2xl opacity-40" />
+    </div>
+  )
+
   const chatArea = (
     <DiscussionPane
       discussionId={activeDiscussionId}
-      focused
+      focused={centreFocused}
       view={activeView}
       ready={!!activeDiscussion && !discussionSelectionPending}
       placeholder={chatPlaceholder}
@@ -1740,7 +1915,8 @@ export function ChatView({
       onFocusMessageResult={handleFocusMessageResult}
       renderAttachmentActions={renderWhatISeeAction}
       speechBackend={voiceSurface?.microphoneReserved ? undefined : speechBackend}
-      pushToTalkKey={pushToTalk.key}
+      pushToTalkKey={centreInput.pushToTalkKey}
+      autoFocusMode={centreInput.autoFocusMode}
       globalPushToTalk={floating && !voiceSurface?.microphoneReserved}
       stateActionBusy={stateActionBusy}
       onStateAction={handleStateAction}
@@ -1844,6 +2020,8 @@ export function ChatView({
                   onUpdateTitle={handleUpdateTitle}
                   onFloat={floatingSurface?.supported && !floating ? handleFloatDiscussion : undefined}
                   onStop={stopDiscussion}
+                  anchorFor={anchorFor}
+                  onRowPointerDown={anchorsDocked ? handleRowPointerDown : undefined}
                   getAgent={getAgent}
                   heartbeatAgents={heartbeatAgents}
                   iconMode={discussionIconMode(settings)}
@@ -1892,6 +2070,9 @@ export function ChatView({
           <div
             ref={discussionPaneRef}
             data-slot="nova-discussion-pane"
+            data-pane-focused={(showFocusRing && centreFocused) || undefined}
+            onPointerDownCapture={focusCentre}
+            onFocusCapture={focusCentre}
             className={`relative flex min-h-0 min-w-0 flex-1 flex-col${journalOpen ? " invisible" : ""}`}
           >
             {chatArea}
@@ -1920,6 +2101,30 @@ export function ChatView({
       resolveFileLink={resolveFileLink}
       onJumpToMessage={jumpToMessage}
     />
+    {!floating && anchors.slots.map((id, slot) => {
+      if (!id) return null
+      const view = viewOf(id)
+      return (
+        <AnchoredPane
+          key={slot}
+          slot={slot}
+          discussionId={id}
+          title={(view.discussion && titleOf(view.discussion)) || uiText("discussion")}
+          view={view}
+          shared={anchoredShared}
+          focused={focusedId === id}
+          showFocusRing={showFocusRing}
+          pushToTalkKey={pushToTalk.key}
+          placeholder={anchorPlaceholder}
+          stateActionBusy={stateActionBusyFor(id)}
+          onClose={anchors.free}
+          onFocusPane={setFocusedDiscussionId}
+          openDiscussion={openDiscussion}
+          openFile={openFileFor}
+          runStateAction={runStateAction}
+        />
+      )
+    })}
     {seekingEarlier && (
       <div
         role="status"

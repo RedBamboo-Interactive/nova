@@ -220,5 +220,8 @@
   "voice": "Stimme",
   "whenItGoesIdleTheHeartbeatPicks": "Wenn es inaktiv wird, übernimmt Heartbeat und entscheidet, was als Nächstes geschieht",
   "workSteps": "Arbeitsschritte",
-  "worktrees": "Worktrees"
+  "worktrees": "Worktrees",
+  "anchorDiscussion": "Daneben anheften",
+  "alreadyAnchored": "Bereits neben dem Chat angeheftet",
+  "anchorSlotsFull": "Alle drei Plätze sind belegt. Schließe einen, um eine weitere Diskussion anzuheften."
 }

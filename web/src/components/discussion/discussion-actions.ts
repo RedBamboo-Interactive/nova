@@ -28,10 +28,15 @@ export interface DiscussionActionHandlers extends Omit<ConversationActionHandler
   onAttachMcpServer?: () => void
   onFloat?: () => void
   onReset?: () => void
+  /**
+   * Pins the discussion in a pane beside the centre. The caller translates the label, and gives the
+   * reason it is unavailable (already anchored, every slot taken) to disable it.
+   */
+  anchor?: { label: string; disabledReason: string | null; run: () => void }
 }
 
 /** One layout for the discussion header, sidebar actions, and context menu. */
-export function discussionActionEntries({ onVoice, voiceDisabled = false, onAttachSkill, onAttachMcpServer, onFloat, onReset, ...handlers }: DiscussionActionHandlers): ContextMenuEntry[] {
+export function discussionActionEntries({ onVoice, voiceDisabled = false, onAttachSkill, onAttachMcpServer, onFloat, onReset, anchor, ...handlers }: DiscussionActionHandlers): ContextMenuEntry[] {
   const shortcut = (keys: string) => conversationShortcut(keys, handlers.showShortcuts)
   const session: ContextMenuEntry[] = []
   if (onVoice) {
@@ -53,6 +58,17 @@ export function discussionActionEntries({ onVoice, voiceDisabled = false, onAtta
     })
   }
   const windowActions: ContextMenuEntry[] = []
+  if (anchor) {
+    windowActions.push({
+      id: "anchor",
+      label: anchor.label,
+      icon: "ph-bold ph-push-pin",
+      disabled: anchor.disabledReason !== null,
+      run: () => anchor.run(),
+      // A menu item has no description: the reason is its tooltip and its accessible description.
+      attributes: anchor.disabledReason !== null ? { title: anchor.disabledReason, "aria-description": anchor.disabledReason } : undefined,
+    })
+  }
   if (onFloat) {
     windowActions.push({
       id: "float",
