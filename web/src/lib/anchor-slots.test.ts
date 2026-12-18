@@ -137,6 +137,9 @@ test("the Anchor menu item: enabled with a free slot, disabled with a reason oth
   assert.deepEqual(anchorMenuState(["A", null, null], "A"), { enabled: false, reason: "alreadyAnchored" })
   assert.deepEqual(anchorMenuState(["A", "B", "C"], "D"), { enabled: false, reason: "anchorSlotsFull" })
   assert.deepEqual(anchorMenuState(["A", "B", "C"], "B"), { enabled: false, reason: "alreadyAnchored" })
+  // A host too old to anchor: always disabled, with that reason first.
+  assert.deepEqual(anchorMenuState(NO_ANCHORS, "A", false), { enabled: false, reason: "anchorsUnavailable" })
+  assert.deepEqual(anchorMenuState(["A", null, null], "A", false), { enabled: false, reason: "anchorsUnavailable" })
 })
 
 test("a press on the row's own button drags it; a press on a control inside it does not move the handle", () => {

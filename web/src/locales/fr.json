@@ -223,5 +223,6 @@
   "worktrees": "Arbres de travail",
   "anchorDiscussion": "Épingler à côté",
   "alreadyAnchored": "Déjà épinglée à côté de la discussion",
-  "anchorSlotsFull": "Les trois emplacements sont occupés. Fermez-en un pour épingler une autre discussion."
+  "anchorSlotsFull": "Les trois emplacements sont occupés. Fermez-en un pour épingler une autre discussion.",
+  "anchorsUnavailable": "L\u2019épinglage nécessite une version plus récente de RedLeaf."
 }

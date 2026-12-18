@@ -223,5 +223,6 @@
   "worktrees": "Worktrees",
   "anchorDiscussion": "Anchor",
   "alreadyAnchored": "Already anchored beside the chat",
-  "anchorSlotsFull": "All three anchors are in use. Close one to anchor another discussion."
+  "anchorSlotsFull": "All three anchors are in use. Close one to anchor another discussion.",
+  "anchorsUnavailable": "Anchoring needs a newer RedLeaf."
 }

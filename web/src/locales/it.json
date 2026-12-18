@@ -223,5 +223,6 @@
   "worktrees": "Worktree",
   "anchorDiscussion": "Ancora a lato",
   "alreadyAnchored": "Già ancorata accanto alla chat",
-  "anchorSlotsFull": "Tutti e tre gli ancoraggi sono in uso. Chiudine uno per ancorare un\u2019altra discussione."
+  "anchorSlotsFull": "Tutti e tre gli ancoraggi sono in uso. Chiudine uno per ancorare un\u2019altra discussione.",
+  "anchorsUnavailable": "Per ancorare serve una versione più recente di RedLeaf."
 }

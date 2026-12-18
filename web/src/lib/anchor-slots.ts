@@ -133,10 +133,12 @@ export interface AnchorMenuState {
   /** Whether the Anchor item is enabled. */
   enabled: boolean
   /** Why it is not, as a message key the caller translates. */
-  reason: "alreadyAnchored" | "anchorSlotsFull" | null
+  reason: "anchorsUnavailable" | "alreadyAnchored" | "anchorSlotsFull" | null
 }
 
-export function anchorMenuState(slots: AnchorSlots, id: string): AnchorMenuState {
+/** `available`: the host can anchor at all (an older host lacks the dock's external drag). */
+export function anchorMenuState(slots: AnchorSlots, id: string, available = true): AnchorMenuState {
+  if (!available) return { enabled: false, reason: "anchorsUnavailable" }
   if (slotOf(slots, id) !== null) return { enabled: false, reason: "alreadyAnchored" }
   if (firstFreeSlot(slots) === null) return { enabled: false, reason: "anchorSlotsFull" }
   return { enabled: true, reason: null }

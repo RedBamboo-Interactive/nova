@@ -223,5 +223,6 @@
   "worktrees": "Worktrees",
   "anchorDiscussion": "Daneben anheften",
   "alreadyAnchored": "Bereits neben dem Chat angeheftet",
-  "anchorSlotsFull": "Alle drei Plätze sind belegt. Schließe einen, um eine weitere Diskussion anzuheften."
+  "anchorSlotsFull": "Alle drei Plätze sind belegt. Schließe einen, um eine weitere Diskussion anzuheften.",
+  "anchorsUnavailable": "Zum Anheften wird eine neuere RedLeaf-Version benötigt."
 }

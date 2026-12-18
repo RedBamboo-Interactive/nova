@@ -69,6 +69,7 @@ import { DiscussionPane, attachmentTransport, discussionQueueTransport, resolveI
 import { ANCHOR_ICON, AnchoredPane, type AnchoredPaneShared } from "./AnchoredPane"
 import { useAnchorSlots } from "../hooks/use-anchor-slots"
 import { DISCUSSION_ARCHIVED_EVENT } from "../hooks/use-discussions"
+import { chooseHook, inertDockDragSource } from "../lib/dock-skew"
 import { anchorMenuState, anchorPanelId, anchorStillOpen, anchorsOnScreen, firstFreeSlot, focusedPane, paneInputProps, pressOnSurface, routeCentre, slotOf } from "../lib/anchor-slots"
 import type { AgentInfo, DiscussionInfo } from "../lib/types"
 
@@ -81,6 +82,11 @@ const inferenceSettingsClient: SessionInferenceSettingsClient = {
 
 const COMPOSER_INPUT = '[data-slot="composer"] textarea'
 const NO_ANCHORED: ReadonlySet<string> = new Set()
+// A host older than Nova's packages lacks the dock's external drag: anchors are then unavailable, not fatal.
+// Chosen once here, so every render calls the same hook.
+const anchorDragSource = chooseHook(useDockDragSource, inertDockDragSource)
+const useAnchorDragSource = anchorDragSource.hook
+const anchorsAvailable = anchorDragSource.available
 
 function keepComposerFocus(event: ReactMouseEvent<HTMLDivElement>) {
   const row = (event.target as Element).closest?.('[data-discussion-id] [data-slot="item-list-row"]')
@@ -351,7 +357,8 @@ export function ChatView({
   // Their panels dock exactly while the dock is on; on narrow screens they unmount and the slots stay.
   const anchors = useAnchorSlots(!floating)
   const dockController = useDockController()
-  const anchorsDocked = !floating && (dockController?.enabled ?? false)
+  const dockEnabled = !floating && (dockController?.enabled ?? false)
+  const anchorsDocked = anchorsAvailable && dockEnabled
   const anchoredIds = useMemo(() => anchorsOnScreen(anchors.slots, anchorsDocked), [anchors.slots, anchorsDocked])
   const anchoredSet = useMemo<ReadonlySet<string>>(() => new Set(anchoredIds), [anchoredIds])
   const [centreCleared, setCentreCleared] = useState(false)
@@ -1423,7 +1430,7 @@ export function ChatView({
   // With every slot taken (or the discussion already anchored) the press stays a plain click.
   const anchorDrop = useRef<{ slot: number; id: string } | null>(null)
   const assignAnchor = anchors.assign
-  const startAnchorDrag = useDockDragSource({
+  const startAnchorDrag = useAnchorDragSource({
     onDrop: (panelId) => {
       const drop = anchorDrop.current
       anchorDrop.current = null
@@ -1445,20 +1452,20 @@ export function ChatView({
   const handleHeaderPointerDown = useCallback((event: ReactPointerEvent<HTMLElement>) => {
     if (activeDiscussion) dragToAnchor(event, activeDiscussion, '[data-slot="editable-title"]')
   }, [activeDiscussion, dragToAnchor])
-  // The row menu's Anchor item, while panes can dock.
+  // The row menu's Anchor item, while panes can dock; on a host too old to anchor, disabled with that reason.
   const anchorDiscussion = anchors.anchor
   const anchorFor = useMemo(() => {
-    if (!anchorsDocked) return undefined
+    if (!dockEnabled) return undefined
     return (discussion: DiscussionInfo) => {
-      const { reason } = anchorMenuState(anchors.slots, discussion.id)
+      const { reason } = anchorMenuState(anchors.slots, discussion.id, anchorsAvailable)
       return { label: uiText("anchorDiscussion"), disabledReason: reason && uiText(reason), run: () => { anchorDiscussion(discussion.id) } }
     }
-  }, [anchorDiscussion, anchors.slots, anchorsDocked, uiText])
+  }, [anchorDiscussion, anchors.slots, dockEnabled, uiText])
 
   const chatHeader = activeDiscussion && (
     <>
     {/* `contents`: the header lays out as before; the wrapper only hears the press that may drag it out. */}
-    <div data-slot="nova-centre-header" className="contents" onPointerDown={floating ? undefined : handleHeaderPointerDown}>
+    <div data-slot="nova-centre-header" className="contents" onPointerDown={anchorsDocked ? handleHeaderPointerDown : undefined}>
     <PanelHeader
       leading={
         liveHeartbeatTabs ? <div className="flex flex-1 min-w-0 self-stretch">{liveHeartbeatTabs}</div> : discussionClosed || owningApp ? (

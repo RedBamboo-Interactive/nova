@@ -9,13 +9,14 @@ const runtime = read("../hooks/use-discussions.ts")
 
 test("anchors exist in the standard presentation only, and count as viewed only while docked", () => {
   assert.match(chatView, /const anchors = useAnchorSlots\(!floating\)/)
-  assert.match(chatView, /const anchorsDocked = !floating && \(dockController\?\.enabled \?\? false\)/)
+  assert.match(chatView, /const dockEnabled = !floating && \(dockController\?\.enabled \?\? false\)\n  const anchorsDocked = anchorsAvailable && dockEnabled/)
   assert.match(chatView, /anchorsOnScreen\(anchors\.slots, anchorsDocked\)/)
   assert.match(chatView, /if \(!floating\) setViewedDiscussionIds\(anchoredIds\)/)
   assert.match(chatView, /\{!floating && anchors\.slots\.map\(/)
-  // The row menu item and the row drag exist only while panes can dock.
-  assert.match(chatView, /if \(!anchorsDocked\) return undefined/)
+  // The row menu item exists while the dock is on (disabled on a host too old to anchor); the drags only while panes can dock.
+  assert.match(chatView, /if \(!dockEnabled\) return undefined/)
   assert.match(chatView, /onRowPointerDown=\{anchorsDocked \? handleRowPointerDown : undefined\}/)
+  assert.match(chatView, /onPointerDown=\{anchorsDocked \? handleHeaderPointerDown : undefined\}/)
 })
 
 test("each slot is a dock panel with its own pane, session stats and file links, opened on mount", () => {
