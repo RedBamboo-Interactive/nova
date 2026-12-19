@@ -1,40 +1,35 @@
-import { translateUi, useUiText } from "../localization"
+import { useUiText } from "../localization"
 import { useState, useCallback, useContext, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, type ButtonHTMLAttributes, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type Ref } from "react"
 import { useParams, useNavigate, useLocation } from "react-router-dom"
 import { JournalView } from "../components/journal/journal-view"
 import { JOURNAL_ROUTE, isJournalPath, journalPath } from "../lib/journal"
-import { MasterDetailLayout, PanelHeader, Popover, PopoverContent, PopoverHeader, PopoverTitle, PopoverTrigger, Tabs, TabsList, TabsTrigger, useDockController, useToast, useUiEnvironment } from "@redbamboo/ui"
+import { MasterDetailLayout, PanelHeader, Tabs, TabsList, TabsTrigger, useDockController, useToast, useUiEnvironment } from "@redbamboo/ui"
 import { shouldAutoFocusComposer, useComposerFocusSettings, useOfflineSessionNodes } from "@redbamboo/chat"
-import { useDiscussionToolFields } from "../hooks/use-discussion-tool-fields"
-import { ConversationActionsMenu, EditableTitle, MESSAGE_PARAM, SessionInfoButton, createProviderUsageReset, createSessionNodeSettingsClient, type SessionInferenceSettingsClient, ShareDialog, discussionShareSource, messageDeepLinkStep, useConversationShortcuts, useGoToMessage, useShare, useTitleUpdate, withoutMessageParam, usePushToTalkSettings, type ProviderUsageSnapshot, type AccessLevel, type UploadedAttachment, type SessionInfoSkills } from "@redbamboo/chat"
-import { captureVisibleAppContext, useBreadcrumbLabel, getEntityHref, runUiSurfaceAction, useCommand, useUiSurface, VisibleAppContextCaptureError, type UiSurfaceActionResult, type VisibleAppContext } from "@redbamboo/utility"
+import { ConversationActionsMenu, EditableTitle, MESSAGE_PARAM, SessionInfoButton, ShareDialog, discussionShareSource, messageDeepLinkStep, useConversationShortcuts, useGoToMessage, useShare, useTitleUpdate, withoutMessageParam, usePushToTalkSettings } from "@redbamboo/chat"
+import { useBreadcrumbLabel, runUiSurfaceAction, useCommand, useUiSurface } from "@redbamboo/utility"
 import { DiscussionSidebar, type DiscussionRowAction } from "../components/discussion/discussion-sidebar"
 import { DiscussionSearchOpenContext, SearchOverlay } from "../components/discussion/search-overlay"
-import { DiscussionThumbnail, DiscussionThumbnailCacheContext } from "../components/discussion/discussion-thumbnail"
-import { discussionGroupingMode, discussionLabel, discussionSections, groupingIcon, moveDiscussionGroup } from "../lib/discussion-grouping"
-import { isMobileClient } from "../components/floating-nova-support"
-import { DISCUSSION_SHORTCUTS, discussionActionEntries } from "../components/discussion/discussion-actions"
+import { DiscussionThumbnailCacheContext } from "../components/discussion/discussion-thumbnail"
+import { discussionGroupingMode, discussionSections, moveDiscussionGroup } from "../lib/discussion-grouping"
+import { DISCUSSION_SHORTCUTS, discussionActionEntries, discussionCapabilities, discussionMenuHandlers } from "../components/discussion/discussion-actions"
+import { useWhatISee } from "../components/discussion/what-i-see"
+import { DiscussionVoicePanel, useVoicePanelShown, voiceCallOrigin } from "../components/discussion-voice-panel"
+import { loadProviderUsage, useDiscussionSessionInfo } from "../hooks/use-discussion-session-info"
+import { useDiscussionSurfaces } from "../hooks/use-discussion-surfaces"
+import { DiscussionSurfacesStore, discussionSurfaces, floatingDiscussionSurfaces, type AttachKind, type SessionInfoTab } from "../lib/discussion-surfaces"
 import { ArtifactsSurface } from "../components/discussion/artifacts-surface"
 import { AgentPicker } from "../components/agent-picker"
 import { TransitioningAgentAvatar } from "../components/transitioning-agent-avatar"
-import { DelegationsInfo } from "../components/delegation-activity"
-import { WorktreeChips } from "../components/discussion/worktree-chips"
-import { DiscussionBehaviourList, OrchestrationStatus, orchestrationAccent, type BehaviourItem } from "../components/discussion/discussion-behaviour"
-import { BEHAVIOUR_ICONS, agentsWithHeartbeat, effectiveBehaviours, hasIntrinsicBehaviours } from "../lib/discussion-behaviours"
+import { agentsWithHeartbeat } from "../lib/discussion-behaviours"
 import { AttachSkillDialog, SkillChips } from "../components/discussion/skill-chips"
-import { capabilityPath, infoAttachments, infoRequests, skillRequestPath } from "../lib/discussion-skills"
 import { useLocalSettings } from "../hooks/use-local-settings"
 import { versionedAvatarSrc } from "../lib/agent-directory-sync"
-import { recordingUsageLoader, resolveLiveProvider, usageKey } from "../lib/provider-usage-store"
-import { LiveQuotaContext, providerUsageStore, type LiveQuotaContextValue } from "../components/discussion/live-quota-ring"
+import { resolveLiveProvider } from "../lib/provider-usage-store"
+import { LiveQuotaContext, type LiveQuotaContextValue } from "../components/discussion/live-quota-ring"
 import { useDisc, useNovaAgents, useNovaPendingContext, useSidebarGrouping } from "../App"
 import { useSessionStats } from "../hooks/use-session-stats"
 import type { StateAction } from "../lib/discussion-state"
-import { useDiscussionUsage } from "../hooks/use-discussion-usage"
-import { useSessionInfoSources } from "../hooks/use-session-info-sources"
-import { DiscussionRunOnSetting, runOnAvailable } from "../components/run-on"
-import { useFullAccessEnabled } from "../hooks/use-full-access-enabled"
-import { FULL_ACCESS_SETTINGS_HREF, changeAccessLevel, openSettingsFromLink, raiseAccessCap } from "../lib/session-access"
+import { openSettingsFromLink } from "../lib/session-access"
 import { DiscussionListMenu } from "../components/discussion/discussion-list-menu"
 import { discussionGroupPreferences, discussionIconMode, getSettings, saveDiscussionGroupPreferences, setSettings } from "../lib/settings-store"
 import { api } from "../lib/api"
@@ -53,12 +48,9 @@ import {
 import { fadeOutgoingTranscript } from "../lib/discussion-transcript-fade"
 import { isDiscussionSelectionCurrent, resolveRequestedDiscussionId } from "../lib/discussion-view-selection"
 import { opensChat } from "../lib/new-discussion-draft"
-import { captureMonitorVisualSource, listMonitorVisualSources, monitorCaptureToContext, type MonitorVisualSource } from "../lib/visual-capture"
 import { formatOwningApp } from "../lib/discussion-owner"
 import { useVoiceCallSurface } from "../lib/voice-call-surface"
-import { VoiceSessionPanel, voiceSessionPanelProps } from "../components/voice-session-panel"
-import { modelDigestClient } from "../lib/model-digest"
-import { DiscussionPane, attachmentTransport, discussionQueueTransport, resolveImageSrc, useTranscriptPayloadLinks } from "./DiscussionPane"
+import { DiscussionPane, resolveImageSrc } from "./DiscussionPane"
 import { PageAnchorPanes } from "../components/nova-anchors"
 import { useAnchorSlots } from "../hooks/use-anchor-slots"
 import { useDiscussionPaneHover } from "../hooks/use-discussion-pane-hover"
@@ -68,13 +60,6 @@ import { focusAnchoredPane as focusPane, focusOwnerStore } from "../lib/focus-ow
 import { anchorsAvailable, useAnchorDragSource } from "../hooks/anchor-drag-source"
 import { ANCHOR_ICON, anchorMenuState, anchorPanelId, anchorsOnScreen, firstFreeSlot, focusedPane, paneInputProps, pressOnSurface, routeCentre, slotOf } from "../lib/anchor-slots"
 import type { DiscussionInfo } from "../lib/types"
-
-const nodeSettingsClient = createSessionNodeSettingsClient(api)
-const resetProviderUsage = createProviderUsageReset(api)
-const inferenceSettingsClient: SessionInferenceSettingsClient = {
-  load: sessionId => api.get(`/ai-session/sessions/${encodeURIComponent(sessionId)}/inference-settings`),
-  set: (sessionId, change) => api.put(`/ai-session/sessions/${encodeURIComponent(sessionId)}/inference-settings`, change),
-}
 
 const COMPOSER_INPUT = '[data-slot="composer"] textarea'
 const NO_ANCHORED: ReadonlySet<string> = new Set()
@@ -89,7 +74,6 @@ function keepComposerFocus(event: ReactMouseEvent<HTMLDivElement>) {
   }
 }
 
-interface QualityTierInfo { slug: string; label: string; color?: string; icon?: string }
 interface DiscussionShortcutsProps {
   discussionId: string
   voiceAvailable: boolean
@@ -226,7 +210,6 @@ export function ChatView({
   const openAppSearch = useContext(DiscussionSearchOpenContext)
   const [floatingSearchOpen, setFloatingSearchOpen] = useState(false)
   const openSearch = openAppSearch ?? (() => setFloatingSearchOpen(true))
-  const mobileClient = isMobileClient(environment.window.navigator)
   const [pendingDiscussionId, setPendingDiscussionId] = useState<string | null>(null)
   const discussionPaneRef = useRef<HTMLDivElement>(null)
   const transcriptFadeRef = useRef<HTMLDivElement>(null)
@@ -289,10 +272,6 @@ export function ChatView({
     dismissDiscussion,
     renameDiscussion,
     updateDiscussionTitle,
-    setConfidential,
-    setLiveTimeline,
-    setOrchestrated,
-    setRunOnNode,
     reopenDiscussion,
     loadEarlierMessages,
     retryHistoryLoad,
@@ -304,7 +283,6 @@ export function ChatView({
     earlierHistoryLoadFailure,
     upstreamConnected,
     delegationActivity,
-    refreshDelegationActivity,
     syncAndRefresh,
     viewOf,
   } = disc
@@ -360,14 +338,11 @@ export function ChatView({
   const voiceSurface = useVoiceCallSurface()
   const voiceSession = voiceSurface?.call
   const voiceSessionTriggerRef = useRef<HTMLButtonElement>(null)
-  const payloadSessionId = activeDiscussion?.sessionId ?? null
-  const toolDetails = useDiscussionToolFields(
-    discussionSelectionPending || historyRenderPending ? null : activeDiscussionId,
-    payloadSessionId,
-    activeToolDetailView?.sessionId === payloadSessionId ? activeToolDetailView.epoch : undefined,
-  )
-  // The voice panel shows the same tool outputs as the chat.
-  const { loadTranscriptPayload, getTranscriptPayloadDownloadUrl } = useTranscriptPayloadLinks(activeDiscussionId)
+  // Session Info, the Skill and MCP pickers and Artifacts, by discussion: shared with the anchored panes.
+  // Float and a secondary Nova window are windows of their own, each with its own surfaces.
+  const [ownSurfaces] = useState(() => new DiscussionSurfacesStore())
+  const surfaces = floating ? floatingDiscussionSurfaces : secondaryWindow ? ownSurfaces : discussionSurfaces
+  const surfaceState = useDiscussionSurfaces(surfaces)
 
   // Search can reselect the already open discussion while its sidebar is visible on a phone.
   useLayoutEffect(() => {
@@ -518,33 +493,16 @@ export function ChatView({
   const offlineSessionNodes = useOfflineSessionNodes(
     [...discussions.map(discussion => discussion.sessionId), activeDiscussion?.sessionId], api.get, upstreamConnected,
   )
-  const { stats: sessionStats, applyAccessSettings, nodeId: sessionNodeId, projectPath: sessionProjectPath } = useSessionStats(activeDiscussion?.sessionId, isStreaming, sessionStatsDiscussion)
-  const loadProviderUsage = useCallback((provider: string, forceRefresh = false) =>
-    api.get<ProviderUsageSnapshot>(
-      `/ai-session/providers/${encodeURIComponent(provider)}/usage${forceRefresh ? "?refresh=true" : ""}`,
-    ), [])
+  const centreSession = useSessionStats(activeDiscussion?.sessionId, isStreaming, sessionStatsDiscussion)
+  const sessionStats = centreSession.stats
   const shareEntityId = activeDiscussion?.entityId
   const shareSource = useMemo(() => shareEntityId ? discussionShareSource(api, shareEntityId) : null, [shareEntityId])
   const share = useShare(shareSource)
   const [shareDialogOpen, setShareDialogOpen] = useState(false)
-  const [sessionInfoTab, setSessionInfoTab] = useState<"overview" | "workspace" | null>(null)
-  const sessionInfoOpen = sessionInfoTab !== null
-  const discussionUsage = useDiscussionUsage(activeDiscussion?.id, activeDiscussion?.sessionId, sessionInfoOpen)
+  // The centre's own surfaces: open while they are open for its discussion.
+  const sessionInfoTab = activeDiscussionId && surfaceState.info?.id === activeDiscussionId ? surfaceState.info.tab : null
+  const attachKind = activeDiscussionId && surfaceState.attach?.id === activeDiscussionId ? surfaceState.attach.kind : null
   const [titleEditing, setTitleEditing] = useState(false)
-  const [attachSkillOpen, setAttachSkillOpen] = useState(false)
-  const [attachMcpOpen, setAttachMcpOpen] = useState(false)
-  const [confidentialityPending, setConfidentialityPending] = useState(false)
-  const [liveTimelinePending, setLiveTimelinePending] = useState(false)
-  const [orchestratedPending, setOrchestratedPending] = useState(false)
-  const [qualityTiers, setQualityTiers] = useState<QualityTierInfo[]>([])
-  const providersRef = useRef(providers)
-  providersRef.current = providers
-  // Session Info's own reads also feed the Live quota ring, so the ring adds no provider calls.
-  const recordedUsageLoader = useMemo(() => recordingUsageLoader(
-    providerUsageStore,
-    loadProviderUsage,
-    provider => usageKey(provider, providersRef.current),
-  ), [loadProviderUsage])
   const liveQuota = useMemo<LiveQuotaContextValue>(() => ({
     providers,
     load: loadProviderUsage,
@@ -553,149 +511,21 @@ export function ChatView({
       getAgent(live.agentId)?.provider,
       live.id === activeDiscussion?.id ? sessionStats?.provider : null,
     ),
-  }), [activeDiscussion?.id, getAgent, loadProviderUsage, providers, sessionStats?.provider])
-  const [capturingContext, setCapturingContext] = useState(false)
-  const capturingContextRef = useRef(false)
-  const [contextPickerOpen, setContextPickerOpen] = useState(false)
-  const [redLeafPreview, setRedLeafPreview] = useState<VisibleAppContext | null>(null)
-  const [monitorSources, setMonitorSources] = useState<MonitorVisualSource[]>([])
-  const [monitorSourcesLoading, setMonitorSourcesLoading] = useState(false)
-  const [monitorSourcesError, setMonitorSourcesError] = useState<string | null>(null)
+  }), [activeDiscussion?.id, getAgent, providers, sessionStats?.provider])
 
+  // When the centre moves on, its Session Info and pickers close and its Artifacts follow it.
+  const centreSurfaceId = useRef(activeDiscussionId)
   useEffect(() => {
-    setSessionInfoTab(null)
     setTitleEditing(false)
-  }, [activeDiscussionId])
+    surfaces.centreMoved(centreSurfaceId.current, activeDiscussionId)
+    centreSurfaceId.current = activeDiscussionId
+  }, [activeDiscussionId, surfaces])
+  // Leaving Nova closes the centre's surfaces, as its own state used to.
+  useEffect(() => () => { if (centreSurfaceId.current) surfaces.release(centreSurfaceId.current) }, [surfaces])
 
-  useEffect(() => {
-    api.get<{ tiers: QualityTierInfo[] }>("/ai-session/quality-modes")
-      .then(data => setQualityTiers(data.tiers ?? []))
-      .catch(() => {})
-  }, [])
-
-  const attachVisibleContext = useCallback(async (
-    discussionId: string,
-    initialContext: VisibleAppContext,
-    filename: string,
-    screenshotAlreadyUnavailable = false,
-  ) => {
-    let context = initialContext
-    let screenshotAttachment: UploadedAttachment | undefined
-    let degraded = screenshotAlreadyUnavailable
-
-    if (context.screenshot) {
-      try {
-        const blob = await fetch(`data:${context.screenshot.mediaType};base64,${context.screenshot.base64}`).then(response => response.blob())
-        screenshotAttachment = await attachmentTransport.upload(new File([blob], filename, { type: context.screenshot.mediaType }))
-      } catch {
-        context = { ...context, screenshot: undefined }
-        degraded = true
-      }
-    }
-
-    pendingContext.set(discussionId, {
-      context,
-      screenshotAttachment,
-      discard: screenshotAttachment
-        ? () => { void attachmentTransport.delete(screenshotAttachment.id).catch(() => {}) }
-        : undefined,
-    })
-
-    if (degraded) {
-      toast({
-        title: translateUi("contextAttachedWithoutScreenshot"),
-        description: translateUi("theSourceDetailsAndMetadataAreReady"),
-        variant: "default",
-      })
-    }
-  }, [attachmentTransport, pendingContext, toast])
-
-  const captureWhatISee = useCallback(async (): Promise<UiSurfaceActionResult> => {
-    const discussionId = activeDiscussionId
-    if (!discussionId || !activeDiscussion) {
-      return { ok: false, state: "open", error: { code: "discussion_required", message: "Select a discussion before attaching foreground context." } }
-    }
-    if (activeDiscussion.type === "heartbeat" || activeDiscussion.ownedBy || activeDiscussion.status === "archived" || activeDiscussion.status === "archiving") {
-      return { ok: false, state: "open", error: { code: "discussion_read_only", message: "This discussion cannot accept a context attachment." } }
-    }
-    if (capturingContextRef.current) {
-      return { ok: false, state: "open", error: { code: "capture_in_progress", message: "Foreground context is already being captured." } }
-    }
-
-    capturingContextRef.current = true
-    setCapturingContext(true)
-    try {
-      const captured = await captureVisibleAppContext({ sourceWindow: window, sourceDocument: document })
-      await attachVisibleContext(discussionId, captured.context, "what-i-see-redleaf.png", captured.screenshotStatus === "unavailable")
-      setContextPickerOpen(false)
-      return { ok: true, state: "open" }
-    } catch (error) {
-      const sourceChanged = error instanceof VisibleAppContextCaptureError && error.code === "source_changed"
-      const message = sourceChanged
-        ? "The foreground app changed during capture. Try once more on the page you want to share."
-        : error instanceof Error ? error.message : "Foreground context could not be captured."
-      toast({ title: sourceChanged ? "Screen changed" : "Context capture failed", description: message, variant: "error" })
-      return {
-        ok: false,
-        state: "open",
-        error: { code: sourceChanged ? "source_changed" : "capture_failed", message },
-      }
-    } finally {
-      capturingContextRef.current = false
-      setCapturingContext(false)
-    }
-  }, [activeDiscussion, activeDiscussionId, attachVisibleContext, toast])
-
-  const captureMonitor = useCallback(async (sourceId: string): Promise<void> => {
-    const discussionId = activeDiscussionId
-    if (!discussionId || !activeDiscussion || capturingContextRef.current) return
-    if (activeDiscussion.type === "heartbeat" || activeDiscussion.ownedBy || activeDiscussion.status === "archived" || activeDiscussion.status === "archiving") return
-
-    capturingContextRef.current = true
-    setCapturingContext(true)
-    try {
-      setContextPickerOpen(false)
-      await new Promise<void>(resolve => {
-        environment.window.requestAnimationFrame(() => environment.window.requestAnimationFrame(() => resolve()))
-      })
-      const capture = await captureMonitorVisualSource(sourceId)
-      await attachVisibleContext(discussionId, monitorCaptureToContext(capture), `what-i-see-${capture.name.toLowerCase().replace(/\s+/g, "-")}.png`)
-    } catch (error) {
-      toast({
-        title: translateUi("monitorCaptureFailed"),
-        description: error instanceof Error ? error.message : "The selected monitor could not be captured.",
-        variant: "error",
-      })
-    } finally {
-      capturingContextRef.current = false
-      setCapturingContext(false)
-    }
-  }, [activeDiscussion, activeDiscussionId, attachVisibleContext, environment.window, toast])
-
-  const refreshContextSources = useCallback(() => {
-    const controller = new AbortController()
-    setRedLeafPreview(null)
-    setMonitorSources([])
-    setMonitorSourcesLoading(true)
-    setMonitorSourcesError(null)
-    void Promise.allSettled([
-      captureVisibleAppContext({ sourceWindow: window, sourceDocument: document })
-        .then(captured => setRedLeafPreview(captured.context)),
-      listMonitorVisualSources(controller.signal)
-        .then(setMonitorSources)
-        .catch(error => {
-          setMonitorSources([])
-          setMonitorSourcesError(error instanceof Error ? error.message : "Physical monitors are unavailable.")
-        }),
-    ]).finally(() => setMonitorSourcesLoading(false))
-    return () => controller.abort()
-  }, [])
-
-  useEffect(() => {
-    if (!contextPickerOpen) return
-    return refreshContextSources()
-  }, [contextPickerOpen, refreshContextSources])
-
+  // "What I see" for the centre's discussion; an anchored pane has its own for its discussion.
+  const whatISee = useWhatISee(activeDiscussion, floating)
+  const captureWhatISee = whatISee.capture
   useEffect(() => {
     if (!floating) return
     const handleCaptureRequest = (event: Event) => {
@@ -706,20 +536,15 @@ export function ChatView({
     return () => environment.document.removeEventListener(FLOATING_NOVA_CAPTURE_CONTEXT_EVENT, handleCaptureRequest)
   }, [captureWhatISee, environment.document, floating])
 
-  // Session Info follows the same queue updates as the chat.
-  const queueTransport = useMemo(() => activeDiscussionId
-    ? discussionQueueTransport(activeDiscussionId, environment.window)
-    : undefined, [activeDiscussionId, environment.window])
-
   const handleLoadEarlier = useCallback(() => {
     if (!activeDiscussionId) return
     return loadEarlierMessages(activeDiscussionId)
   }, [activeDiscussionId, loadEarlierMessages])
 
-  // Artifacts: one panel per view that follows the open discussion. "Go to message" asks the chat
-  // to centre a message and, while it is not loaded, reads earlier history through the same pager
-  // that scrolling up uses.
-  const [artifactsOpen, setArtifactsOpen] = useState(false)
+  // Artifacts: one panel per window, open for one discussion; open for the centre's, it follows the open
+  // discussion. "Go to message" asks the chat to centre a message and, while it is not loaded, reads
+  // earlier history through the same pager that scrolling up uses.
+  const artifactsOpen = !!activeDiscussionId && surfaceState.artifacts === activeDiscussionId
   const goToMessage = useGoToMessage({
     conversationId: activeDiscussionId,
     hasEarlier: hasEarlierMessages && !earlierHistoryLoadFailure,
@@ -755,9 +580,9 @@ export function ChatView({
     )
   }, [activeDiscussionId, goToMessage.go, isLoadingMessages, isResolvingDiscussion, linkedMessage, location.pathname, location.search, location.state, navigate, urlDiscussionId])
   const handleFocusMessageResult = goToMessage.onFocusMessageResult
-  const closeArtifacts = useCallback(() => setArtifactsOpen(false), [])
-  const openArtifacts = useCallback(() => setArtifactsOpen(true), [])
-  const toggleArtifacts = useCallback(() => setArtifactsOpen(open => !open), [])
+  const closeArtifacts = useCallback(() => { if (activeDiscussionId) surfaces.closeArtifacts(activeDiscussionId) }, [activeDiscussionId, surfaces])
+  const openArtifacts = useCallback(() => { if (activeDiscussionId) surfaces.openArtifacts(activeDiscussionId) }, [activeDiscussionId, surfaces])
+  const toggleArtifacts = useCallback(() => { if (activeDiscussionId) surfaces.toggleArtifacts(activeDiscussionId) }, [activeDiscussionId, surfaces])
   const jumpToMessage = goToMessage.go
 
   const handleRetryHistory = useCallback(() => {
@@ -855,71 +680,6 @@ export function ChatView({
     }
   }, [activeDiscussionId, agentFilter, collapsedGroups, discussions, grouping.view, groupSort, environment.document, floating, handleSelectDiscussion, openNewDiscussion])
 
-  const handleConfidentialToggle = useCallback(async (checked: boolean) => {
-    if (!activeDiscussionId || confidentialityPending) return
-    setConfidentialityPending(true)
-    try {
-      await setConfidential(activeDiscussionId, checked)
-    } catch (error) {
-      toast({
-        variant: "error",
-        title: translateUi("couldNotUpdateConfidentiality"),
-        description: error instanceof Error ? error.message : "Unknown error",
-      })
-    } finally {
-      setConfidentialityPending(false)
-    }
-  }, [activeDiscussionId, confidentialityPending, setConfidential, toast])
-
-  const handleLiveTimelineToggle = useCallback(async (checked: boolean) => {
-    if (!activeDiscussionId || liveTimelinePending) return
-    setLiveTimelinePending(true)
-    try {
-      await setLiveTimeline(activeDiscussionId, checked)
-    } catch (error) {
-      toast({
-        variant: "error",
-        title: translateUi("couldNotUpdateTheDailyTimelineSetting"),
-        description: error instanceof Error ? error.message : "Unknown error",
-      })
-    } finally {
-      setLiveTimelinePending(false)
-    }
-  }, [activeDiscussionId, liveTimelinePending, setLiveTimeline, toast])
-
-  const handleOrchestratedToggle = useCallback(async (checked: boolean) => {
-    if (!activeDiscussionId || orchestratedPending) return
-    setOrchestratedPending(true)
-    try {
-      await setOrchestrated(activeDiscussionId, checked)
-    } catch (error) {
-      toast({
-        variant: "error",
-        title: translateUi("couldNotUpdateOrchestrated"),
-        description: error instanceof Error ? error.message : "Unknown error",
-      })
-    } finally {
-      setOrchestratedPending(false)
-    }
-  }, [activeDiscussionId, orchestratedPending, setOrchestrated, toast])
-
-  const [runOnPending, setRunOnPending] = useState(false)
-  const handleRunOnChange = useCallback(async (nodeId: string | null) => {
-    if (!activeDiscussionId || runOnPending) return
-    setRunOnPending(true)
-    try {
-      await setRunOnNode(activeDiscussionId, nodeId)
-    } catch (error) {
-      toast({
-        variant: "error",
-        title: translateUi("couldNotChangeWhereNewSessionsRun"),
-        description: error instanceof Error ? error.message : "Unknown error",
-      })
-    } finally {
-      setRunOnPending(false)
-    }
-  }, [activeDiscussionId, runOnPending, setRunOnNode, toast])
-
   const handleShare = useCallback(() => {
     share.reset()
     share.createShare()
@@ -975,167 +735,47 @@ export function ChatView({
   // Another app owns this discussion (a Storyboard campaign Agent thread): Nova shows
   // its transcript but never writes to it or sends into its session.
   const owningApp = activeDiscussion?.ownedBy ? formatOwningApp(activeDiscussion.ownedBy.app) : null
-  const voiceAvailable = !!voiceSurface && !!activeDiscussion && !discussionClosed && !owningApp
-    && activeDiscussion.status !== "stopped" && !voiceSession?.origin
+  // What the centre's menu, shortcuts and row actions may do: the same rules as an anchored pane's menu.
+  const capabilities = activeDiscussion ? discussionCapabilities(activeDiscussion, { ready: !!voiceSurface, busy: !!voiceSession?.origin }) : null
+  const voiceAvailable = !!capabilities?.voiceAvailable
   const avatarBase = activeAgent ? activeAgent.avatarUrl : "/api/apps/nova/avatar"
   const avatarSrc = versionedAvatarSrc(avatarBase, avatarRevision)
   const openVoice = useCallback(() => {
     if (!activeDiscussion || !voiceAvailable) return
     setMobileTab(1)
-    voiceSurface?.open({
-      discussionId: activeDiscussion.id,
-      aiSessionId: activeDiscussion.sessionId,
-      discussionName: activeDisplayTitle || (activeDiscussion.type === "heartbeat" ? "Heartbeat" : "Untitled discussion"),
-      agentName: activeAgent?.name ?? "Nova",
-      agentId: activeAgent?.id ?? activeDiscussion.agentId ?? undefined,
-      avatarUrl: avatarSrc,
-    })
-  }, [activeAgent?.name, activeAgent?.id, activeDiscussion, activeDisplayTitle, avatarSrc, voiceAvailable, voiceSurface])
-  const openSessionInfo = useCallback((tab: "overview" | "workspace" = "overview") => {
-    void refreshDelegationActivity(true)
-    setSessionInfoTab(tab)
-  }, [refreshDelegationActivity])
+    voiceSurface?.open(voiceCallOrigin(activeDiscussion, activeDisplayTitle, activeAgent, avatarRevision))
+  }, [activeAgent, activeDiscussion, activeDisplayTitle, avatarRevision, voiceAvailable, voiceSurface])
+  const openSessionInfo = useCallback((tab: SessionInfoTab = "overview") => {
+    if (activeDiscussionId) surfaces.openInfo(activeDiscussionId, tab)
+  }, [activeDiscussionId, surfaces])
   // The composer's health pill: its "Session details" opens Info on the overview, as the Info button does.
   // No onStartFresh / onCompact: RedCompute has no route for either, so those buttons stay hidden.
   const openSessionDetails = useCallback(() => openSessionInfo("overview"), [openSessionInfo])
 
-  // Read RedLeaf's policy each time Info opens, so Full turned on in Settings shows next time.
-  const fullAccessEnabled = useFullAccessEnabled(sessionInfoOpen)
-  const activeSessionId = activeDiscussion?.sessionId ?? null
-  // A read-only discussion changes nothing.
-  const accessChangeable = !!activeSessionId && !discussionClosed && !owningApp
-  const handleAccessLevelChange = useCallback(async (requested: AccessLevel) => {
-    if (!activeSessionId) throw new Error("This discussion has no session yet.")
-    // A refusal rejects with RedCompute's message, shown under the Permissions row.
-    const level = await changeAccessLevel(api.post, activeSessionId, requested)
-    applyAccessSettings(activeSessionId, { accessLevel: level })
-  }, [activeSessionId, applyAccessSettings])
-  const handleAccessCapRaise = useCallback(async (requested: AccessLevel) => {
-    if (!activeSessionId) throw new Error("This discussion has no session yet.")
-    const cap = await raiseAccessCap(api.post, activeSessionId, requested)
-    applyAccessSettings(activeSessionId, { maxAccessLevel: cap })
-  }, [activeSessionId, applyAccessSettings])
-  const activeDelegations = activeDiscussion ? delegationActivity[activeDiscussion.id] : undefined
-  // Skills, workspace, memory and node: read ahead with the discussion, and again each time Info opens.
-  const infoSources = useSessionInfoSources({
-    open: sessionInfoOpen,
-    discussionId: activeDiscussion?.id,
-    agentId: activeAgent?.id,
-    workspaceId: activeAgent?.workspaceId,
-    sessionNodeId,
-    folder: sessionProjectPath,
-  })
-  const infoNode = infoSources.node
-  // A Skill for this discussion only: any open discussion a person talks in, LIVE included.
-  const canAttachSkills = !!activeDiscussion && activeDiscussion.type !== "heartbeat" && !discussionClosed && !owningApp
-  // The Capabilities tab: the agent's own, plus what this discussion attaches and the agent asks for. The
-  // attachments come from the discussion itself, so an attach or a decision shows while the modal is open.
-  const infoDiscussionId = activeDiscussion?.id
-  const attachedSkills = activeDiscussion?.skills
-  const attachedServers = activeDiscussion?.mcpServers
-  const skillRequests = activeDiscussion?.skillRequests
-  const serverRequests = activeDiscussion?.mcpServerRequests
-  const infoSkills = useMemo<SessionInfoSkills | null>(() => {
-    const own = infoSources.skills
-    const defaultSkillIds = new Set(own?.items.filter(item => item.kind !== "mcp").map(item => item.id))
-    const attached = infoAttachments(attachedSkills, attachedServers, infoSources.capabilityAbout, activeAgent?.name)
-      .filter(item => item.kind === "mcp" || !defaultSkillIds.has(item.id))
-    if (!infoDiscussionId || (!own && attached.length === 0 && !canAttachSkills)) return own
-    return {
-      items: own?.items ?? [],
-      manageHref: own?.manageHref,
-      manageLabel: own?.manageLabel,
-      collections: own?.collections,
-      attached,
-      requests: canAttachSkills ? infoRequests(skillRequests, serverRequests) : [],
-      onAttach: canAttachSkills ? kind => (kind === "mcp" ? setAttachMcpOpen(true) : setAttachSkillOpen(true)) : undefined,
-      onDetach: canAttachSkills
-        ? async attachment => { await api.delete(`${capabilityPath(infoDiscussionId, attachment.kind)}/${encodeURIComponent(attachment.id)}`) }
-        : undefined,
-      onDecide: canAttachSkills
-        ? async (request, decision) => {
-          await api.post(skillRequestPath(infoDiscussionId, request.id), { decision: decision === "deny" ? "decline" : "approve" })
-        }
-        : undefined,
-    }
-  }, [activeAgent?.name, infoDiscussionId, attachedServers, attachedSkills, canAttachSkills, infoSources.capabilityAbout,
-    infoSources.skills, serverRequests, skillRequests])
-  // Discussion grouping, as the sidebar row uses it: no label (grouping off, confidential, closed or a
-  // stale title) changes nothing in the hero.
-  const groupLabel = activeDiscussion && projectGrouping ? discussionLabel(activeDiscussion, grouping.view) : undefined
-  const groupVisual = groupLabel?.group ? grouping.view?.groups?.find(group => group.name === groupLabel.group) : undefined
-  const sessionInfoProps = {
-    stats: sessionStats,
+  const openAttach = useCallback((kind: AttachKind) => {
+    if (activeDiscussionId) surfaces.openAttach(activeDiscussionId, kind)
+  }, [activeDiscussionId, surfaces])
+  const closeAttach = useCallback((open: boolean) => {
+    if (!open && activeDiscussionId) surfaces.closeAttach(activeDiscussionId)
+  }, [activeDiscussionId, surfaces])
+  const onSessionInfoTab = useCallback((tab: SessionInfoTab | null) => {
+    if (!activeDiscussionId) return
+    if (tab) surfaces.openInfo(activeDiscussionId, tab)
+    else surfaces.closeInfo(activeDiscussionId)
+  }, [activeDiscussionId, surfaces])
+  // Session Info for the centre's discussion: the same hook an anchored pane uses for its own.
+  const { sessionInfoProps, sessionBehaviourProps } = useDiscussionSessionInfo({
+    discussion: activeDiscussion,
     messages: activeMessages,
-    agent: activeAgent ? {
-      id: activeAgent.id,
-      name: activeAgent.name,
-      avatarUrl: activeAgent.avatarUrl,
-      href: getEntityHref("agent", activeAgent.id),
-    } : null,
-    qualityTierOptions: qualityTiers.map(t => ({ value: t.slug, label: t.label, color: t.color, icon: t.icon })),
-    providerOptions: providers.map(p => ({
-      value: p.slug,
-      aliases: [p.backend],
-      label: p.name,
-      color: p.color,
-      icon: p.icon,
-      iconSvgPath: p.iconSvgPath,
-    })),
-    loadProviderUsage: recordedUsageLoader,
-    resetProviderUsage,
-    // Present while there is a discussion, even undefined: the modal reads the key's presence as
-    // "loading" (undefined) or "failed" (null). Without a discussion it shows the session alone.
-    ...(activeDiscussion ? { discussionUsage } : {}),
-    open: sessionInfoOpen,
-    initialTab: sessionInfoTab ?? undefined,
-    onOpenChange: (open: boolean) => setSessionInfoTab(open ? "overview" : null),
-    inferenceSettingsClient: accessChangeable ? inferenceSettingsClient : undefined,
-    nodeSettingsClient: accessChangeable ? nodeSettingsClient : undefined,
-    modelDigestClient,
-    subscribeInferenceSettings: queueTransport?.subscribe,
-    onAccessLevelChange: accessChangeable ? handleAccessLevelChange : undefined,
-    onAccessCapRaise: accessChangeable ? handleAccessCapRaise : undefined,
-    fullAccessEnabled,
-    // The floating window has no RedLeaf shell to open Settings in: the link stays text there.
-    fullAccessSettingsHref: floating ? undefined : FULL_ACCESS_SETTINGS_HREF,
-    subtitle: groupLabel && settings.refineDiscussionTitles && groupLabel.label ? groupLabel.label : undefined,
-    titleLeading: activeDiscussion && groupLabel ? (
-      <DiscussionThumbnail id={activeDiscussion.id} icon={groupingIcon(groupLabel.icon)}
-        target={settings.useDiscussionThumbnails ? groupLabel.thumbnailTarget : undefined} />
-    ) : undefined,
-    group: groupLabel?.group ? { name: groupLabel.group, icon: `ph ph-${groupingIcon(groupVisual?.icon)}` } : undefined,
-    skills: infoSkills,
-    node: infoNode,
-    workspace: infoSources.workspace,
-    memory: infoSources.memory,
-    // The messages loaded so far are all the "used in this discussion" lists can count.
-    historyPartial: hasEarlierMessages,
-    // With a choice of nodes, the discussion's "run on" setting sits under the node. With one node
-    // the node section already says every session runs there.
-    nodeExtra: activeDiscussion && runOnAvailable && !owningApp && infoNode && !infoNode.onlyNode ? (
-      <DiscussionRunOnSetting
-        key={activeDiscussion.id}
-        title={uiText("runNewSessionsOn")}
-        nodeId={activeDiscussion.nodeId ?? null}
-        sessionNodeId={sessionNodeId}
-        hasSession={!!activeDiscussion.sessionId}
-        disabled={runOnPending || discussionClosed}
-        onChange={nodeId => void handleRunOnChange(nodeId)}
-      />
-    ) : undefined,
-    workspaceExtra: activeDiscussion ? (
-      <>
-        {!!activeDiscussion.worktrees?.length && (
-          <div>
-            <h3 className="mb-2 text-xs font-medium text-text-muted">{uiText("worktrees")}</h3>
-            <WorktreeChips worktrees={activeDiscussion.worktrees} />
-          </div>
-        )}
-        <DelegationsInfo activity={activeDelegations} />
-      </>
-    ) : undefined,
-  }
+    hasEarlierMessages,
+    session: centreSession,
+    tab: sessionInfoTab,
+    onTabChange: onSessionInfoTab,
+    onAttach: openAttach,
+    providers,
+    floating,
+  })
+  const canAttachSkills = !!capabilities?.canAttach
 
   const [pendingRowAction, setPendingRowAction] = useState<{ id: string; action: DiscussionRowAction } | null>(null)
   const handleRowAction = useCallback((id: string, action: DiscussionRowAction) => {
@@ -1154,7 +794,7 @@ export function ChatView({
   }, [activeDiscussion?.id, handleShare, openArtifacts, openSessionInfo, openVoice, pendingRowAction])
 
   // Desktop shortcuts for the open discussion; the menus show the same keys.
-  const canManageDiscussion = activeDiscussion?.type === "chat" && !discussionClosed && !owningApp
+  const canManageDiscussion = !!capabilities?.canManage
   const liveViews = findLiveHeartbeatPair(discussions, journalOpen ? journalLive : activeDiscussion)
   // Without the Journal tab, a lone Live has nothing to switch to.
   const liveHeartbeatPair = liveViews && (!floating || liveViews.heartbeat) ? liveViews : null
@@ -1217,53 +857,6 @@ export function ChatView({
       </TabsList>
     </Tabs>
   )
-
-  // The Agent's Heartbeat is what picks an Orchestrated discussion up: without an open one, nothing would.
-  const agentHasHeartbeat = !!activeDiscussion && heartbeatAgents.has(activeDiscussion.agentId)
-  const effective = activeDiscussion ? effectiveBehaviours(activeDiscussion, agentHasHeartbeat) : null
-  const behaviours: BehaviourItem[] = !activeDiscussion || !effective ? [] : [
-    ...(hasIntrinsicBehaviours(activeDiscussion) ? [] : [{
-      key: "orchestrated",
-      icon: BEHAVIOUR_ICONS.orchestrated,
-      title: uiText("orchestrated"),
-      accent: orchestrationAccent(activeDiscussion),
-      description: uiText("whenItGoesIdleTheHeartbeatPicks"),
-      checked: effective.orchestrated,
-      pending: orchestratedPending,
-      blocked: activeDiscussion.confidential ? "Not while Confidential: the Heartbeat would read it"
-        : !agentHasHeartbeat ? "Its Agent has no Heartbeat, so nothing would pick it up"
-        : null,
-      status: <OrchestrationStatus discussion={activeDiscussion} />,
-      settingPath: "discussion.orchestrated",
-      onChange: handleOrchestratedToggle,
-    }]),
-    {
-      key: "liveTimeline",
-      icon: BEHAVIOUR_ICONS.liveTimeline,
-      title: uiText("dailyTimeline"),
-      accent: "var(--color-accent-teal)",
-      description: uiText("includeRecentEventsFromTheDailyDiscussion"),
-      checked: effective.liveTimeline,
-      pending: liveTimelinePending,
-      settingPath: "discussion.liveTimeline",
-      onChange: handleLiveTimelineToggle,
-    },
-    {
-      key: "confidential",
-      icon: BEHAVIOUR_ICONS.confidential,
-      title: uiText("confidential"),
-      accent: "var(--color-accent-gold)",
-      description: uiText("keptOutOfTheDailyDiscussionThe"),
-      checked: effective.confidential,
-      pending: confidentialityPending,
-      settingPath: "discussion.confidential",
-      onChange: handleConfidentialToggle,
-    },
-  ]
-  const sessionBehaviourProps = {
-    behaviourSummary: behaviours,
-    children: activeDiscussion && <DiscussionBehaviourList items={behaviours} closed={discussionClosed} />,
-  }
 
   // Dragging a list row or the centre's header into the dock anchors that discussion in the first free slot.
   // With every slot taken (or the discussion already anchored) the press stays a plain click.
@@ -1355,23 +948,21 @@ export function ChatView({
           </div>
           <ConversationActionsMenu
             triggerRef={voiceSessionTriggerRef}
-            entries={discussionActionEntries({
+            entries={discussionActionEntries(discussionMenuHandlers(activeDiscussion, capabilities, {
               showShortcuts: true,
-              onVoice: owningApp ? undefined : openVoice,
-              voiceDisabled: !voiceAvailable,
-              onAttachSkill: canAttachSkills ? () => setAttachSkillOpen(true) : undefined,
-              onAttachMcpServer: canAttachSkills ? () => setAttachMcpOpen(true) : undefined,
-              onInfo: openSessionInfo,
-              onArtifacts: openArtifacts,
-              onRename: canManageDiscussion ? () => setTitleEditing(true) : undefined,
-              onUpdateTitle: canManageDiscussion ? () => void handleUpdateTitle(activeDiscussion.id) : undefined,
+              voice: openVoice,
+              attach: openAttach,
+              info: openSessionInfo,
+              artifacts: openArtifacts,
+              rename: () => setTitleEditing(true),
+              updateTitle: () => void handleUpdateTitle(activeDiscussion.id),
               updateTitlePending: titleUpdatePending,
-              onShare: !discussionClosed && !owningApp && !activeDiscussion.confidential ? handleShare : undefined,
-              onFloat: floatingSurface?.supported ? () => handleFloatDiscussion(activeDiscussion.id) : undefined,
-              onReset: activeDiscussion.type === "live" ? () => void handleRotateDiscussion(activeDiscussion.id) : undefined,
-              onStop: canManageDiscussion && activeDiscussion.sessionId && activeDiscussion.status !== "stopped" ? () => void stopDiscussion(activeDiscussion.id) : undefined,
-              onClose: canManageDiscussion ? () => handleCloseDiscussion(activeDiscussion.id) : undefined,
-            })}
+              share: handleShare,
+              float: floatingSurface?.supported ? () => handleFloatDiscussion(activeDiscussion.id) : undefined,
+              reset: () => void handleRotateDiscussion(activeDiscussion.id),
+              stop: () => void stopDiscussion(activeDiscussion.id),
+              close: () => handleCloseDiscussion(activeDiscussion.id),
+            }))}
           />
         </>
       )}
@@ -1403,8 +994,8 @@ export function ChatView({
         <AttachSkillDialog
           discussionId={activeDiscussion.id}
           agentName={activeAgent?.name}
-          open={attachSkillOpen}
-          onOpenChange={setAttachSkillOpen}
+          open={attachKind === "skill"}
+          onOpenChange={closeAttach}
           onError={message => toast({ variant: "error", title: uiText("skillNotAttached"), description: message })}
         />
       )}
@@ -1413,8 +1004,8 @@ export function ChatView({
           discussionId={activeDiscussion.id}
           kind="mcp"
           agentName={activeAgent?.name}
-          open={attachMcpOpen}
-          onOpenChange={setAttachMcpOpen}
+          open={attachKind === "mcp"}
+          onOpenChange={closeAttach}
           onError={message => toast({ variant: "error", title: uiText("mcpServerNotAttached"), description: message })}
         />
       )}
@@ -1518,143 +1109,21 @@ export function ChatView({
 
   const stateActionBusy = !!activeDiscussion && stateActionBusyFor(activeDiscussion.id)
 
-  const renderWhatISeeAction = useCallback(({ disabled }: { disabled: boolean }) => {
-    if (mobileClient) {
-      return (
-        <button
-          type="button"
-          onClick={() => { void captureWhatISee() }}
-          disabled={disabled || capturingContext}
-          className="w-7 h-7 flex items-center justify-center rounded text-muted-a50 hover:text-text-muted hover:bg-overlay-6 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
-          title={translateUi("attachWhatISee")}
-          aria-label={translateUi("attachWhatISee")}
-          data-slot="what-i-see-trigger"
-          data-mobile-direct-capture="true"
-        >
-          <i className={`ph-bold ${capturingContext ? "ph-spinner animate-spin" : "ph-eye"} text-xs`} aria-hidden="true" />
-        </button>
-      )
-    }
-
-    return (
-      <Popover open={contextPickerOpen} onOpenChange={setContextPickerOpen}>
-        <PopoverTrigger
-          disabled={disabled || capturingContext}
-          className="w-7 h-7 flex items-center justify-center rounded text-muted-a50 hover:text-text-muted hover:bg-overlay-6 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
-          title={translateUi("attachWhatISee")}
-          aria-label={translateUi("attachWhatISee")}
-          data-slot="what-i-see-trigger"
-          data-ui-surface={floating ? "nova:floating-chat" : undefined}
-          data-ui-action="capture-context"
-        >
-          <i className={`ph-bold ${capturingContext ? "ph-spinner animate-spin" : "ph-eye"} text-xs`} aria-hidden="true" />
-        </PopoverTrigger>
-        <PopoverContent
-          side="top"
-          align="end"
-          className="w-[min(22rem,calc(100vw-1rem))] gap-2 p-3"
-          data-slot="what-i-see-source-picker"
-        >
-          <PopoverHeader>
-            <PopoverTitle>{translateUi("shareWhatISee")}</PopoverTitle>
-            <p className="text-[11px] leading-snug text-text-muted">{translateUi("chooseExactlyWhatNovaCanSeeIn")}</p>
-          </PopoverHeader>
-
-          <div className="grid max-h-[22rem] grid-cols-2 gap-2 overflow-y-auto pr-0.5">
-            <button
-              type="button"
-              onClick={() => { void captureWhatISee() }}
-              disabled={capturingContext}
-              className="group overflow-hidden rounded-lg border border-overlay-10 bg-overlay-4 text-left transition-colors hover:border-accent-a40 hover:bg-overlay-6 disabled:opacity-50"
-              data-slot="what-i-see-source-option"
-              data-source-kind="redleaf"
-            >
-              <div className="aspect-video overflow-hidden bg-overlay-8">
-                {redLeafPreview?.screenshot ? (
-                  <img
-                    src={`data:${redLeafPreview.screenshot.mediaType};base64,${redLeafPreview.screenshot.base64}`}
-                    alt={translateUi("currentRedleafView")}
-                    className="h-full w-full object-cover object-top"
-                  />
-                ) : (
-                  <div className="flex h-full items-center justify-center"><i className="ph-bold ph-leaf text-lg text-accent" aria-hidden="true" /></div>
-                )}
-              </div>
-              <div className="px-2 py-1.5">
-                <div className="truncate text-xs font-medium text-text-secondary">RedLeaf</div>
-                <div className="truncate text-[10px] text-text-muted">{translateUi("currentPageOnly")}</div>
-              </div>
-            </button>
-
-            {monitorSources.map(source => (
-              <button
-                key={source.id}
-                type="button"
-                onClick={() => { void captureMonitor(source.id) }}
-                disabled={capturingContext}
-                className="group overflow-hidden rounded-lg border border-overlay-10 bg-overlay-4 text-left transition-colors hover:border-accent-a40 hover:bg-overlay-6 disabled:opacity-50"
-                data-slot="what-i-see-source-option"
-                data-source-kind="monitor"
-                data-source-id={source.id}
-              >
-                <div className="relative aspect-video overflow-hidden bg-overlay-8">
-                  <img
-                    src={`data:${source.previewMediaType};base64,${source.previewBase64}`}
-                    alt={translateUi("previewOf", { v0: source.name })}
-                    className="h-full w-full object-cover"
-                  />
-                  {source.primary && <span className="absolute right-1 top-1 rounded bg-background/80 px-1 py-0.5 text-[8px] font-medium text-text-secondary">{translateUi("primary")}</span>}
-                </div>
-                <div className="px-2 py-1.5">
-                  <div className="truncate text-xs font-medium text-text-secondary">{source.name}</div>
-                  <div className="truncate text-[10px] text-text-muted">
-                    {source.bounds.width}×{source.bounds.height}
-                    {source.applications.length > 0 ? ` · ${source.applications.join(", ")}` : ""}
-                  </div>
-                </div>
-              </button>
-            ))}
-
-            {monitorSourcesLoading && monitorSources.length === 0 && (
-              <div className="flex aspect-video items-center justify-center rounded-lg border border-overlay-10 bg-overlay-4 text-[10px] text-text-muted" data-slot="what-i-see-sources-loading">
-                <i className="ph-bold ph-spinner mr-1.5 animate-spin" aria-hidden="true" /> {translateUi("loadingMonitors")}
-              </div>
-            )}
-          </div>
-
-          {monitorSourcesError && (
-            <p className="text-[10px] leading-snug text-text-muted" data-slot="what-i-see-monitors-unavailable">
-              {translateUi("physicalMonitorsAreAvailableOnlyInThe")}
-            </p>
-          )}
-        </PopoverContent>
-      </Popover>
-    )
-  }, [captureMonitor, captureWhatISee, capturingContext, contextPickerOpen, floating, mobileClient, monitorSources, monitorSourcesError, monitorSourcesLoading, redLeafPreview])
-
   const { opacity: avatarOpacity } = useAvatarStyle()
   const { showAvatar: avatarEnabled } = settings
   const showAvatar = !floating && avatarEnabled && !!activeDiscussion
   const showFloatingTabAvatar = floating && avatarEnabled && !!activeDiscussion
-  const voiceOrigin = voiceSession?.origin
-  const mountVoicePanel = voiceSurface?.mountPanel
-  const showVoicePanel = Boolean(!floating && voiceSurface?.showPanel && voiceOrigin
-    && activeDiscussion?.id === voiceOrigin.discussionId && !discussionSelectionPending && !journalOpen)
-  useLayoutEffect(() => {
-    if (!showVoicePanel) return
-    setMobileTab(1)
-    return mountVoicePanel?.()
-  }, [mountVoicePanel, showVoicePanel])
-
-  const voicePane = showVoicePanel && voiceSurface && voiceSession && voiceOrigin && (
-    <VoiceSessionPanel
-      {...voiceSessionPanelProps(voiceSession)}
-      toolDetails={toolDetails}
-      loadTranscriptPayload={loadTranscriptPayload}
-      getTranscriptPayloadDownloadUrl={getTranscriptPayloadDownloadUrl}
+  // The call's panel, beside the centre's chat while the call is the centre's discussion's; an anchored
+  // pane shows the panel for a call on its own discussion.
+  const showVoicePanel = useVoicePanelShown(activeDiscussionId, !floating && !discussionSelectionPending && !journalOpen)
+  const showChatTab = useCallback(() => setMobileTab(1), [])
+  const voicePane = showVoicePanel && activeDiscussionId && (
+    <DiscussionVoicePanel
+      discussionId={activeDiscussionId}
+      sessionId={activeDiscussion?.sessionId ?? null}
+      toolDetailView={historyRenderPending ? undefined : activeToolDetailView}
       returnFocusRef={voiceSessionTriggerRef}
-      onMinimize={voiceSession.phase === "ready" || voiceSession.phase === "closing" ? undefined : voiceSurface.minimize}
-      onFloat={voiceSurface.canFloat ? voiceSurface.popOut : undefined}
+      onMount={showChatTab}
     />
   )
   const chatPlaceholder = (
@@ -1734,7 +1203,7 @@ export function ChatView({
       resolveFileLink={resolveFileLink}
       focusMessageRequest={focusRequest}
       onFocusMessageResult={handleFocusMessageResult}
-      renderAttachmentActions={renderWhatISeeAction}
+      renderAttachmentActions={whatISee.renderAction}
       speechBackend={paneSpeechBackend}
       pushToTalkKey={centreInput.pushToTalkKey}
       autoFocusMode={centreInput.autoFocusMode}
@@ -1766,8 +1235,8 @@ export function ChatView({
           discussionId={activeDiscussion.id}
           voiceAvailable={voiceAvailable}
           canManage={canManageDiscussion}
-          canShare={!discussionClosed && !owningApp && !activeDiscussion.confidential}
-          isLive={activeDiscussion.type === "live"}
+          canShare={!!capabilities?.canShare}
+          isLive={!!capabilities?.isLive}
           openVoice={openVoice}
           openSessionInfo={openSessionInfo}
           toggleArtifacts={toggleArtifacts}

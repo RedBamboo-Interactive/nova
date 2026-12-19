@@ -122,41 +122,96 @@ export function discussionActionEntries({ onVoice, voiceDisabled = false, onAtta
   return entries
 }
 
-/** The discussion fields an anchored pane's menu reads to decide which actions apply. */
-export type PaneActionDiscussion = Pick<DiscussionInfo, "type" | "status" | "sessionId" | "confidential" | "ownedBy">
+/** The discussion fields the header menu reads to decide which actions apply. */
+export type MenuDiscussion = Pick<DiscussionInfo, "type" | "status" | "sessionId" | "confidential" | "ownedBy">
 
-/** What an anchored pane can do to its own discussion; every handler acts on that discussion. */
-export interface PaneActionCallbacks {
-  startRename: () => void
+export interface DiscussionCapabilities {
+  closed: boolean
+  /** Another app owns it: Nova shows it read-only. */
+  owned: boolean
+  /** Rename, Update title, Stop and Close: an open chat discussion Nova owns. */
+  canManage: boolean
+  canShare: boolean
+  /** A Skill or MCP server for this discussion only: any open discussion a person talks in, LIVE included. */
+  canAttach: boolean
+  /** Voice is offered (not for an owned discussion). */
+  offersVoice: boolean
+  /** Voice can start now: one call at a time, never for a closed or stopped discussion. */
+  voiceAvailable: boolean
+  canStop: boolean
+  isLive: boolean
+}
+
+/**
+ * What the header menu, the shortcuts and the row actions may do with a discussion. One rule set for the
+ * centre and every anchored pane. `voice.ready`: the voice surface is up; `voice.busy`: a call is open.
+ */
+export function discussionCapabilities(discussion: MenuDiscussion, voice: { ready: boolean; busy: boolean }): DiscussionCapabilities {
+  const closed = discussion.status === "archived" || discussion.status === "archiving"
+  const owned = !!discussion.ownedBy
+  const canManage = discussion.type === "chat" && !closed && !owned
+  return {
+    closed,
+    owned,
+    canManage,
+    canShare: !closed && !owned && !discussion.confidential,
+    canAttach: discussion.type !== "heartbeat" && !closed && !owned,
+    offersVoice: !owned,
+    voiceAvailable: voice.ready && !closed && !owned && discussion.status !== "stopped" && !voice.busy,
+    canStop: canManage && !!discussion.sessionId && discussion.status !== "stopped",
+    isLive: discussion.type === "live",
+  }
+}
+
+/** What a header menu runs; every callback acts on the menu's own discussion. */
+export interface DiscussionMenuCallbacks {
+  info: () => void
+  artifacts: () => void
+  voice: () => void
+  attach: (kind: "skill" | "mcp") => void
+  rename: () => void
   updateTitle: () => void
   updateTitlePending: boolean
   share: () => void
   /** Present while the floating chat can open. */
   float?: () => void
+  /** Reset timeline, for a LIVE discussion. */
+  reset: () => void
   stop: () => void
   close: () => void
-  openInCentre: { label: string; run: () => void }
-  unanchor: { label: string; run: () => void }
+  /** An anchored pane's own items; the caller translates the labels. */
+  openInCentre?: { label: string; run: () => void }
+  unanchor?: { label: string; run: () => void }
+  showShortcuts?: boolean
 }
 
 /**
- * The handlers for an anchored pane's menu: the centre header's own rules applied to the pane's discussion.
- * Session Info, Artifacts, the Skill and MCP pickers, Voice and Reset timeline read the centre's state, so
- * they stay with the centre. Until the discussion has loaded only the window actions are offered.
+ * The header menu's handlers for one discussion: the same call for the centre and for every anchored pane,
+ * so the two menus cannot drift. A pane adds Open in main chat and Unpin. Before its discussion has loaded a
+ * pane offers only its window actions.
  */
-export function anchoredPaneActionHandlers(discussion: PaneActionDiscussion | null | undefined, actions: PaneActionCallbacks): DiscussionActionHandlers {
-  const paneWindow = { openInCentre: actions.openInCentre, unanchor: actions.unanchor, onFloat: actions.float }
-  if (!discussion) return paneWindow
-  const closed = discussion.status === "archived" || discussion.status === "archiving"
-  const owned = !!discussion.ownedBy
-  const canManage = discussion.type === "chat" && !closed && !owned
+export function discussionMenuHandlers(
+  discussion: MenuDiscussion | null | undefined,
+  capabilities: DiscussionCapabilities | null,
+  callbacks: DiscussionMenuCallbacks,
+): DiscussionActionHandlers {
+  const windowItems = { openInCentre: callbacks.openInCentre, unanchor: callbacks.unanchor, onFloat: callbacks.float, showShortcuts: callbacks.showShortcuts }
+  if (!discussion || !capabilities) return windowItems
+  const can = capabilities
   return {
-    ...paneWindow,
-    onRename: canManage ? actions.startRename : undefined,
-    onUpdateTitle: canManage ? actions.updateTitle : undefined,
-    updateTitlePending: actions.updateTitlePending,
-    onShare: !closed && !owned && !discussion.confidential ? actions.share : undefined,
-    onStop: canManage && discussion.sessionId && discussion.status !== "stopped" ? actions.stop : undefined,
-    onClose: canManage ? actions.close : undefined,
+    ...windowItems,
+    onVoice: can.offersVoice ? callbacks.voice : undefined,
+    voiceDisabled: !can.voiceAvailable,
+    onAttachSkill: can.canAttach ? () => callbacks.attach("skill") : undefined,
+    onAttachMcpServer: can.canAttach ? () => callbacks.attach("mcp") : undefined,
+    onInfo: callbacks.info,
+    onArtifacts: callbacks.artifacts,
+    onRename: can.canManage ? callbacks.rename : undefined,
+    onUpdateTitle: can.canManage ? callbacks.updateTitle : undefined,
+    updateTitlePending: callbacks.updateTitlePending,
+    onShare: can.canShare ? callbacks.share : undefined,
+    onReset: can.isLive ? callbacks.reset : undefined,
+    onStop: can.canStop ? callbacks.stop : undefined,
+    onClose: can.canManage ? callbacks.close : undefined,
   }
 }

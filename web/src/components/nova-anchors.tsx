@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useSyncExternalStore } from "react"
+import { useCallback, useEffect, useLayoutEffect, useMemo, useSyncExternalStore } from "react"
 import { useNavigate } from "react-router-dom"
 import { usePushToTalkSettings } from "@redbamboo/chat"
 import { useDockController, useUiEnvironment } from "@redbamboo/ui"
@@ -11,7 +11,8 @@ import { useFocusOwner, useReleaseFocusOutsidePanes } from "../hooks/use-focus-o
 import { useAnchoredShared } from "../hooks/use-anchored-shared"
 import { useDiscussionTitleOf, usePaneActions, usePaneEnvironment } from "../hooks/use-pane-services"
 import { DISCUSSION_ARCHIVED_EVENT } from "../hooks/use-discussions"
-import { anchorStillOpen, anchorsOnScreen, focusedPane } from "../lib/anchor-slots"
+import { anchorStillOpen, anchorsOnScreen, focusedPane, slotOf } from "../lib/anchor-slots"
+import { anchorSlotStore } from "../lib/anchor-slot-store"
 import { agentsWithHeartbeat } from "../lib/discussion-behaviours"
 import { focusAnchoredPane, focusOwnerStore } from "../lib/focus-owner"
 import { anchorsHostStore, AnchorsHostStore } from "../lib/anchors-host"
@@ -19,6 +20,12 @@ import { OPEN_CHAT_STATE } from "../lib/new-discussion-draft"
 import { useOfflineSessionNodes } from "@redbamboo/chat"
 import { runUiSurfaceAction, useUiSurface } from "@redbamboo/utility"
 import { api } from "../lib/api"
+import { ArtifactsSurface, ANCHORED_ARTIFACTS_DOCK_ID } from "./discussion/artifacts-surface"
+import { resolveImageSrc } from "../panels/DiscussionPane"
+import { useDiscussionSurfaces } from "../hooks/use-discussion-surfaces"
+import { discussionSurfaces, messageJumps } from "../lib/discussion-surfaces"
+import type { DiscussionView } from "../hooks/use-discussions"
+import type { AgentInfo } from "../lib/types"
 
 /**
  * Nova's shell service for anchored panes. Where the shell renders its services inside the dock host it
@@ -67,7 +74,7 @@ function AnchoredPanes({ anchoredIds }: { anchoredIds: string[] }) {
     awaitingAnswerByDiscussion, summaryViews, upstreamConnected, viewOf, openDiscussion, setViewedDiscussionIds,
     sendMessage, sendInput, interruptDiscussion, answerQuestion, decidePermission, stopBackgroundTask,
     loadEarlierMessages, retryHistoryLoad, rollbackDiscussion, reopenDiscussion, archiveDiscussion,
-    renameDiscussion, updateDiscussionTitle, stopDiscussion,
+    renameDiscussion, updateDiscussionTitle, stopDiscussion, rotateDiscussion,
   } = disc
   const { agents, getAgent, avatarRevision } = useNovaAgents()
   const { grouping, groupingMode } = useSidebarGrouping()
@@ -115,17 +122,28 @@ function AnchoredPanes({ anchoredIds }: { anchoredIds: string[] }) {
   // The header menu's actions, by discussion id: the runtime's handlers the centre header runs too. Closing
   // archives (the slot frees itself when the close commits); Open in main chat takes the keyboard with it.
   const floatSupported = useUiSurface("nova:floating-chat")?.supported ?? false
+  const { free: freeSlot, assign: assignSlot } = anchors
   const paneActions = useMemo<AnchoredPaneActions>(() => ({
     rename: renameDiscussion,
     updateTitle: updateDiscussionTitle,
     stop: (id) => { void stopDiscussion(id) },
     close: closeDiscussion,
+    // Reset timeline: the slot moves on to the new day's discussion, as the centre does.
+    reset: (id) => {
+      // The slot is read first: the old discussion leaving the list may free it before the rotation answers.
+      const slot = slotOf(anchorSlotStore.read(), id)
+      void rotateDiscussion(id).then(next => {
+        if (!next || slot === null) return
+        freeSlot(slot)
+        assignSlot(slot, next)
+      })
+    },
     float: floatSupported ? (id) => { void runUiSurfaceAction("nova:floating-chat", "open", { discussionId: id }) } : undefined,
     openInCentre: (id) => {
       focusOwnerStore.claim(id)
       void navigate(`/apps/nova/chat/${id}`, { state: OPEN_CHAT_STATE })
     },
-  }), [closeDiscussion, floatSupported, navigate, renameDiscussion, stopDiscussion, updateDiscussionTitle])
+  }), [assignSlot, closeDiscussion, floatSupported, freeSlot, navigate, renameDiscussion, rotateDiscussion, stopDiscussion, updateDiscussionTitle])
 
   const shared = useAnchoredShared({
     discussions,
@@ -162,6 +180,10 @@ function AnchoredPanes({ anchoredIds }: { anchoredIds: string[] }) {
     speechBackend: environmentServices.speechBackend,
   })
 
+  // Artifacts open for a pane's discussion: one panel beside the panes, sending Go to message to that pane.
+  const surfaceState = useDiscussionSurfaces(discussionSurfaces)
+  const artifactsFor = surfaceState.artifacts !== null && anchoredIds.includes(surfaceState.artifacts) ? surfaceState.artifacts : null
+
   // One chat listens: the pane last pressed or focused; in Nova the centre otherwise, away from Nova none.
   const focusedId = focusedPane(owner, centreId, anchoredIds, !centreMounted)
   const showFocusRing = (centreOnScreen ? 1 : 0) + anchoredIds.length > 1
@@ -191,7 +213,41 @@ function AnchoredPanes({ anchoredIds }: { anchoredIds: string[] }) {
           />
         )
       })}
+      {artifactsFor && (
+        <PaneArtifacts
+          discussionId={artifactsFor}
+          view={viewOf(artifactsFor)}
+          getAgent={getAgent}
+          openFile={environmentServices.openFile}
+        />
+      )}
     </>
+  )
+}
+
+function PaneArtifacts({ discussionId, view, getAgent, openFile }: {
+  discussionId: string
+  view: DiscussionView
+  getAgent: (id: string | null) => AgentInfo | undefined
+  openFile: (agent: AgentInfo | undefined, filePath: string, opts?: { line?: number }) => Promise<void> | void
+}) {
+  const agent = view.discussion ? getAgent(view.discussion.agentId) : undefined
+  const resolveFileLink = useCallback((filePath: string, opts?: { line?: number }) => (
+    () => { void openFile(agent, filePath, opts) }
+  ), [agent, openFile])
+  const close = useCallback(() => discussionSurfaces.closeArtifacts(discussionId), [discussionId])
+  const jump = useCallback((uid: string) => { messageJumps.jump(discussionId, uid) }, [discussionId])
+  return (
+    <ArtifactsSurface
+      dockId={ANCHORED_ARTIFACTS_DOCK_ID}
+      discussionId={discussionId}
+      open
+      onClose={close}
+      isStreaming={view.isStreaming}
+      resolveImageSrc={resolveImageSrc}
+      resolveFileLink={resolveFileLink}
+      onJumpToMessage={jump}
+    />
   )
 }
 

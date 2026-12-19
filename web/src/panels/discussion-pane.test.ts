@@ -21,7 +21,8 @@ test("the centre renders through the pane with its own view from the runtime", (
 
 test("voice, Journal, avatar, title editing and shortcuts stay with ChatView", () => {
   assert.doesNotMatch(pane, /VoiceSessionPanel|JournalView|TransitioningAgentAvatar|EditableTitle|useCommand|useConversationShortcuts|DiscussionSidebar/)
-  assert.match(chatView, /<VoiceSessionPanel/)
+  // The Voice panel sits beside the chat (the centre's, or an anchored pane's), never inside DiscussionPane.
+  assert.match(chatView, /<DiscussionVoicePanel/)
   assert.match(chatView, /<JournalView/)
   assert.match(chatView, /<EditableTitle/)
 })

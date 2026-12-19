@@ -94,12 +94,13 @@ test("no pane draws a focus ring: the keyboard owner is a state hook, not a fram
   assert.match(anchored, /data-pane-focused=\{\(showFocusRing && focused\) \|\| undefined\}/)
 })
 
-test("an anchored pane's health pill has no Session Info button rather than a dead one", () => {
-  // Session Info is the centre's: the pane passes no opener, and the badge renders its details button only with one.
-  assert.doesNotMatch(anchored, /openSessionDetails=/)
-  assert.match(read("./DiscussionPane.tsx"), /openSessionDetails\?: \(\) => void/)
-  assert.match(read("../hooks/use-session-health.ts"), /onOpenDetails: \(\(\) => void\) \| undefined,/)
+test("an anchored pane's health pill opens Session Info for the pane's own discussion", () => {
+  // 19 Dec: Session Info was built from the centre's state, so panes passed no opener. It is now built per
+  // discussion (useDiscussionSessionInfo) and opened through the shared surfaces with the pane's id.
+  assert.match(anchored, /const openSessionDetails = useCallback\(\(\) => discussionSurfaces\.openInfo\(discussionId\), \[discussionId\]\)/)
+  assert.match(anchored, /openSessionDetails=\{openSessionDetails\}/)
   assert.match(chatView, /openSessionDetails=\{openSessionDetails\}/)
+  assert.doesNotMatch(anchored, /noAttachmentActions/)
 })
 
 test("an anchored pane and its body are memoised, so a render of the host for another discussion leaves them alone", () => {
@@ -133,16 +134,22 @@ test("each runtime acknowledges reads only for what it has on screen", () => {
 
 test("an anchored pane brings its own header: pin, title, the discussion's menu and the unpin X", () => {
   // Regression (19 Dec): a pinned pane showed only the dock's default header, with no ⋮ menu.
-  const header = anchored.slice(anchored.indexOf("function AnchoredPaneHeader("), anchored.indexOf("const AnchoredPaneBody = memo("))
+  const header = anchored.slice(anchored.indexOf("function AnchoredPaneHeader("), anchored.indexOf("function PaneDialogs("))
   assert.match(header, /<PanelHeader\s+leading=/)
   assert.match(header, /className=\{`\$\{ANCHOR_ICON\} /)
-  assert.match(header, /<ConversationActionsMenu entries=\{discussionActionEntries\(handlers\)\} \/>/)
-  assert.match(header, /anchoredPaneActionHandlers\(discussion, \{/)
+  // The centre's menu builder, with this pane's discussion and capabilities.
+  assert.match(header, /<ConversationActionsMenu triggerRef=\{menuTriggerRef\} entries=\{discussionActionEntries\(handlers\)\} \/>/)
+  assert.match(header, /discussionMenuHandlers\(discussion, capabilities, \{/)
+  assert.match(chatView, /discussionActionEntries\(discussionMenuHandlers\(activeDiscussion, capabilities, \{/)
   // The X unpins (frees the slot); closing the discussion is the menu's Close, which archives.
   assert.match(header, /onClick=\{onUnpin\}\s+aria-label=\{uiText\("unanchorDiscussion"\)\}/)
   assert.match(header, /close: \(\) => actions\.close\(discussionId\)/)
   assert.match(header, /run: \(\) => \{ onUnpin\(\); openInCentre\(discussionId\) \}/)
-  // Every handler is given this pane's discussion id, never the centre's.
+  // Session Info, the pickers and Artifacts open for this pane's discussion id, never the centre's.
+  assert.match(header, /info: \(\) => discussionSurfaces\.openInfo\(discussionId\)/)
+  assert.match(header, /attach: \(kind\) => discussionSurfaces\.openAttach\(discussionId, kind\)/)
+  assert.match(header, /artifacts: \(\) => discussionSurfaces\.openArtifacts\(discussionId\)/)
+  assert.match(header, /voiceSurface\?\.open\(voiceCallOrigin\(discussion, title, /)
   assert.doesNotMatch(header, /activeDiscussion/)
   // The title stays plain text (a press on it drags the panel) until Rename or a double-click edits it.
   assert.match(header, /editing && startRename \? \(\s+<EditableTitle/)
@@ -150,6 +157,30 @@ test("an anchored pane brings its own header: pin, title, the discussion's menu 
   // Inside the body, so a press on the header claims the pane like any press in it.
   assert.match(anchored, /onFocusCapture=\{claimFocus\}\s+>\s+<AnchoredPaneHeader /)
   assert.match(anchored, /title=\{title\} onUnpin=\{close\}/)
+})
+
+test("a pane's Session Info, pickers, Voice, What I see and Go to message are its own discussion's", () => {
+  // The same hook as the centre, fed by the pane's view and session, mounted only while open for this pane.
+  assert.match(anchored, /useDiscussionSessionInfo\(\{\s+discussion,\s+messages: view\.messages,/)
+  assert.match(chatView, /useDiscussionSessionInfo\(\{\s+discussion: activeDiscussion,/)
+  assert.match(anchored, /const tab = state\.info\?\.id === id \? state\.info\.tab : null/)
+  assert.match(anchored, /<AttachSkillDialog\s+discussionId=\{discussionId\}\s+kind=\{kind\}/)
+  assert.match(anchored, /const whatISee = useWhatISee\(discussion, false\)/)
+  assert.match(anchored, /renderAttachmentActions=\{whatISee\.renderAction\}/)
+  assert.match(anchored, /useEffect\(\(\) => messageJumps\.register\(discussionId, jump\), \[discussionId, jump\]\)/)
+  assert.match(anchored, /focusMessageRequest=\{goToMessage\.focusRequest\}/)
+  assert.match(anchored, /const shown = useVoicePanelShown\(discussionId, true\)/)
+  // The pane is too narrow for the side stage: its call fills the pane over the chat, which stays mounted.
+  assert.match(anchored, /returnFocusRef=\{returnFocusRef\} fill \/>/)
+  // The centre's surfaces close when the centre moves on or Nova's page goes; a pane's when the pane goes.
+  assert.match(chatView, /surfaces\.centreMoved\(centreSurfaceId\.current, activeDiscussionId\)/)
+  assert.match(chatView, /useEffect\(\(\) => \(\) => \{ if \(centreSurfaceId\.current\) surfaces\.release\(centreSurfaceId\.current\) \}, \[surfaces\]\)/)
+  // A pane that goes closes what was open for it.
+  assert.match(anchored, /useEffect\(\(\) => \(\) => discussionSurfaces\.release\(discussionId\), \[discussionId\]\)/)
+  // Artifacts cannot dock from inside the pane's own panel: the panes service mounts it, under its own id.
+  assert.doesNotMatch(anchored, /<ArtifactsSurface/)
+  assert.match(service, /<ArtifactsSurface\s+dockId=\{ANCHORED_ARTIFACTS_DOCK_ID\}/)
+  assert.match(service, /messageJumps\.jump\(discussionId, uid\)/)
 })
 
 test("the panes service hands every pane one actions object, built from the runtime's handlers", () => {

@@ -6,6 +6,11 @@ import { api } from "../../lib/api"
 import { NOVA_HIDDEN_ARTIFACT_ORIGINS, createNovaArtifactsLoader, resolveNovaArtifactTarget } from "../../lib/artifacts-api"
 
 export const ARTIFACTS_DOCK_ID = "nova-artifacts"
+/**
+ * Artifacts for an anchored pane's discussion: its own dock panel, mounted by the panes service (a panel
+ * cannot dock from inside another, and the pane is one). Its own id, so it never contends with the centre's.
+ */
+export const ANCHORED_ARTIFACTS_DOCK_ID = "nova-artifacts-anchored"
 
 /** The shell's own tool panels (Inspector, History) open at this share of the dock frame. */
 const TOOL_PANEL_SHARE = "26.3259%"
@@ -22,6 +27,8 @@ interface ArtifactsSurfaceProps {
   resolveImageSrc: (src: string) => string | undefined
   resolveFileLink: ArtifactsPanelProps["resolveFileLink"]
   onJumpToMessage: (messageUid: string) => void
+  /** The dock panel's id: the centre's by default. */
+  dockId?: string
 }
 
 /**
@@ -38,6 +45,7 @@ export function ArtifactsSurface({
   resolveImageSrc,
   resolveFileLink,
   onJumpToMessage,
+  dockId = ARTIFACTS_DOCK_ID,
 }: ArtifactsSurfaceProps) {
   const load = useMemo(
     () => createNovaArtifactsLoader(discussionId ?? "", api.get),
@@ -114,7 +122,7 @@ export function ArtifactsSurface({
     </div>
   )
 
-  const dock = useDockPanel(ARTIFACTS_DOCK_ID, {
+  const dock = useDockPanel(dockId, {
     title: "Artifacts",
     icon: "ph-bold ph-squares-four",
     defaultZone: "right",

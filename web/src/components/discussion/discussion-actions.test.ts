@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { DISCUSSION_SHORTCUTS, anchoredPaneActionHandlers, discussionActionEntries, type PaneActionCallbacks, type PaneActionDiscussion } from "./discussion-actions.ts"
+import { DISCUSSION_SHORTCUTS, discussionActionEntries, discussionCapabilities, discussionMenuHandlers, type DiscussionMenuCallbacks, type MenuDiscussion } from "./discussion-actions.ts"
 
 const noop = () => {}
 type Entries = ReturnType<typeof discussionActionEntries>
@@ -109,58 +109,81 @@ test("Anchor sits with Float, runs its handler, and carries its reason when disa
   assert.ok(!ids(actions(discussionActionEntries({ onInfo: noop, onFloat: noop }))).includes("anchor"))
 })
 
-// An anchored pane's header menu (19 Dec: pinned discussions had no menu at all).
-const paneCallbacks = (ran: string[] = []): PaneActionCallbacks => ({
-  startRename: () => { ran.push("rename") },
+// One menu for the centre and every anchored pane (19 Dec: pinned discussions had no menu, then a partial one).
+const ran: string[] = []
+const callbacks = (overrides: Partial<DiscussionMenuCallbacks> = {}): DiscussionMenuCallbacks => ({
+  info: () => { ran.push("info") },
+  artifacts: () => { ran.push("artifacts") },
+  voice: () => { ran.push("voice") },
+  attach: (kind) => { ran.push(`attach-${kind}`) },
+  rename: () => { ran.push("rename") },
   updateTitle: () => { ran.push("update-title") },
   updateTitlePending: false,
   share: () => { ran.push("share") },
   float: () => { ran.push("float") },
+  reset: () => { ran.push("reset") },
   stop: () => { ran.push("stop") },
   close: () => { ran.push("close") },
-  openInCentre: { label: "Open in main chat", run: () => { ran.push("open-in-centre") } },
-  unanchor: { label: "Unpin", run: () => { ran.push("unanchor") } },
+  ...overrides,
 })
-const chat: PaneActionDiscussion = { type: "chat", status: "idle", sessionId: "s1", confidential: false, ownedBy: null }
-const paneEntries = (discussion: PaneActionDiscussion | null, callbacks = paneCallbacks()) =>
-  discussionActionEntries(anchoredPaneActionHandlers(discussion, callbacks))
+const pane = { openInCentre: { label: "Open in main chat", run: () => { ran.push("open-in-centre") } }, unanchor: { label: "Unpin", run: () => { ran.push("unanchor") } } }
+const chat: MenuDiscussion = { type: "chat", status: "idle", sessionId: "s1", confidential: false, ownedBy: null }
+const voiceUp = { ready: true, busy: false }
+const menu = (discussion: MenuDiscussion | null, overrides: Partial<DiscussionMenuCallbacks> = {}, voice = voiceUp) =>
+  discussionActionEntries(discussionMenuHandlers(discussion, discussion && discussionCapabilities(discussion, voice), callbacks(overrides)))
+const strip = (entries: Entries) => JSON.parse(JSON.stringify(entries)) as unknown
 
-test("an anchored pane's menu acts on its own discussion and leaves the centre's dialogs out", () => {
-  const ran: string[] = []
-  const entries = paneEntries(chat, paneCallbacks(ran))
-  assert.deepEqual(ids(entries), [
-    "discussion-actions", "window-separator", "open-in-centre", "unanchor", "float", "footer-separator", "stop", "close",
-  ])
-  assert.deepEqual(ids(actions(entries)), ["share", "rename", "update-title", "open-in-centre", "unanchor", "float", "stop", "close"])
-  // Session Info, Artifacts, Voice, the Skill and MCP pickers and Reset timeline read the centre's state.
-  for (const id of ["info", "artifacts", "voice", "attach-skill", "attach-mcp-server", "reset"]) assert.ok(!ids(actions(entries)).includes(id), id)
-  for (const entry of actions(entries)) entry.run?.({} as never)
-  assert.deepEqual(ran, ["share", "rename", "update-title", "open-in-centre", "unanchor", "float", "stop", "close"])
-  const labels = Object.fromEntries(actions(entries).map((entry) => [entry.id, entry.label]))
+test("an anchored pane's menu is the centre's menu plus Open in main chat and Unpin", () => {
+  const centre = menu(chat)
+  const pinned = menu(chat, pane)
+  assert.deepEqual(ids(actions(centre)), ["info", "artifacts", "share", "rename", "update-title", "voice", "attach-skill", "attach-mcp-server", "float", "stop", "close"])
+  assert.deepEqual(ids(actions(pinned)), ["info", "artifacts", "share", "rename", "update-title", "voice", "attach-skill", "attach-mcp-server", "open-in-centre", "unanchor", "float", "stop", "close"])
+  // Nothing else differs: same groups, labels, icons and order.
+  const withoutPaneItems = pinned.filter((entry) => entry.id !== "open-in-centre" && entry.id !== "unanchor")
+  assert.deepEqual(strip(withoutPaneItems), strip(centre))
+  ran.length = 0
+  for (const entry of actions(pinned)) entry.run?.({} as never)
+  assert.deepEqual(ran, ["info", "artifacts", "share", "rename", "update-title", "voice", "attach-skill", "attach-mcp", "open-in-centre", "unanchor", "float", "stop", "close"])
+  const labels = Object.fromEntries(actions(pinned).map((entry) => [entry.id, entry.label]))
   assert.equal(labels["unanchor"], "Unpin")
   assert.equal(labels["open-in-centre"], "Open in main chat")
-  assert.deepEqual(actions(entries).filter((entry) => entry.danger).map((entry) => entry.id), ["close"])
 })
 
-test("the pane's menu follows the centre's rules for who may manage, share and stop", () => {
-  const present = (discussion: PaneActionDiscussion | null, callbacks?: PaneActionCallbacks) => ids(actions(paneEntries(discussion, callbacks)))
-  // Stopped or session-less: no Stop.
+test("the menu's rules: who may manage, share, attach, stop, reset and start Voice", () => {
+  const present = (discussion: MenuDiscussion, voice = voiceUp) => ids(actions(menu(discussion, {}, voice)))
   assert.ok(!present({ ...chat, status: "stopped" }).includes("stop"))
   assert.ok(!present({ ...chat, sessionId: null }).includes("stop"))
-  // Confidential: no Share; the rest stays.
-  assert.deepEqual(present({ ...chat, confidential: true }), ["rename", "update-title", "open-in-centre", "unanchor", "float", "stop", "close"])
-  // Live and Heartbeat discussions are not renamed, stopped or closed from a menu, but can be shared.
-  assert.deepEqual(present({ ...chat, type: "live" }), ["share", "open-in-centre", "unanchor", "float"])
-  // Owned by another app or closing: read-only, only the window actions.
-  assert.deepEqual(present({ ...chat, ownedBy: { app: "storyboard" } }), ["open-in-centre", "unanchor", "float"])
-  assert.deepEqual(present({ ...chat, status: "archiving" }), ["open-in-centre", "unanchor", "float"])
-  // Not loaded yet: only the window actions, with no empty Discussion group or leading separator.
-  assert.deepEqual(ids(paneEntries(null)), ["open-in-centre", "unanchor", "float"])
+  assert.ok(!present({ ...chat, confidential: true }).includes("share"))
+  // LIVE: Reset timeline, Skills, Voice and Share; no Rename, Stop or Close.
+  assert.deepEqual(present({ ...chat, type: "live" }), ["info", "artifacts", "share", "voice", "attach-skill", "attach-mcp-server", "float", "reset"])
+  // Heartbeat: no Skills.
+  assert.ok(!present({ ...chat, type: "heartbeat" }).includes("attach-skill"))
+  // Another app's: read-only, no Voice.
+  assert.deepEqual(present({ ...chat, ownedBy: { app: "storyboard" } }), ["info", "artifacts", "float"])
+  // Voice is listed but disabled while another call is open, or for a closed or stopped discussion.
+  const voiceItem = (discussion: MenuDiscussion, voice = voiceUp) => actions(menu(discussion, {}, voice)).find((entry) => entry.id === "voice")
+  assert.equal(voiceItem(chat)?.disabled, false)
+  assert.equal(voiceItem(chat, { ready: true, busy: true })?.disabled, true)
+  assert.equal(voiceItem(chat, { ready: false, busy: false })?.disabled, true)
+  assert.equal(voiceItem({ ...chat, status: "stopped" })?.disabled, true)
   // No floating chat: no Float.
-  assert.ok(!present(chat, { ...paneCallbacks(), float: undefined }).includes("float"))
+  assert.ok(!present(chat).includes("open-in-centre"))
+  assert.ok(!ids(actions(menu(chat, { float: undefined }))).includes("float"))
 })
 
-test("a pending title update in a pane disables its item", () => {
-  const [item] = actions(paneEntries(chat, { ...paneCallbacks(), updateTitlePending: true })).filter((entry) => entry.id === "update-title")
+test("a pane whose discussion has not loaded offers only its window actions, with no empty group", () => {
+  assert.deepEqual(ids(discussionActionEntries(discussionMenuHandlers(null, null, callbacks(pane)))), ["open-in-centre", "unanchor", "float"])
+})
+
+test("capabilities match the rules the centre always had", () => {
+  const can = discussionCapabilities(chat, voiceUp)
+  assert.deepEqual(can, { closed: false, owned: false, canManage: true, canShare: true, canAttach: true, offersVoice: true, voiceAvailable: true, canStop: true, isLive: false })
+  const archived = discussionCapabilities({ ...chat, status: "archiving" }, voiceUp)
+  assert.equal(archived.closed, true)
+  assert.equal(archived.canManage || archived.canShare || archived.canAttach || archived.voiceAvailable || archived.canStop, false)
+})
+
+test("a pending title update disables the item in either header", () => {
+  const [item] = actions(menu(chat, { ...pane, updateTitlePending: true })).filter((entry) => entry.id === "update-title")
   assert.equal(item.disabled, true)
 })

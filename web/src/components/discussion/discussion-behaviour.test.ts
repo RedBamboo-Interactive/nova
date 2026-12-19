@@ -5,7 +5,8 @@ import { fileURLToPath } from "node:url"
 import type { DiscussionInfo } from "../../lib/types.ts"
 
 const behaviourSource = readFileSync(new URL("./discussion-behaviour.tsx", import.meta.url), "utf8")
-const chatViewSource = readFileSync(new URL("../../panels/ChatView.tsx", import.meta.url), "utf8")
+// Session Info (behaviours included) is built by one hook, for the centre and for every anchored pane.
+const sessionInfoSource = readFileSync(new URL("../../hooks/use-discussion-session-info.tsx", import.meta.url), "utf8")
 const webRoot = fileURLToPath(new URL("../../../", import.meta.url))
 
 function discussion(overrides: Partial<DiscussionInfo> = {}): DiscussionInfo {
@@ -79,5 +80,5 @@ test("the Info modal's Orchestrated row says the same thing in words", async () 
 test("no red remains on the Orchestrated status or its Info row, which keeps its magenta and grey icon", () => {
   assert.doesNotMatch(behaviourSource, /accent-red|checks in soon|Heartbeat check due/)
   assert.match(behaviourSource, /export const ORCHESTRATION_ONGOING_COLOR = STATE_COLOURS\.magenta/)
-  assert.match(chatViewSource, /key: "orchestrated",[\s\S]{0,200}accent: orchestrationAccent\(activeDiscussion\)/)
+  assert.match(sessionInfoSource, /key: "orchestrated",[\s\S]{0,200}accent: orchestrationAccent\(discussion\)/)
 })

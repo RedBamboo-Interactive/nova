@@ -1,31 +1,44 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { Button, DockPanel, PanelHeader } from "@redbamboo/ui"
-import { ConversationActionsMenu, EditableTitle, ShareDialog, discussionShareSource, useShare, useTitleUpdate, type MessageBlock } from "@redbamboo/chat"
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react"
+import { Button, DockPanel, PanelHeader, useToast } from "@redbamboo/ui"
+import { ConversationActionsMenu, EditableTitle, SessionInfoButton, ShareDialog, discussionShareSource, useGoToMessage, useShare, useTitleUpdate, type MessageBlock } from "@redbamboo/chat"
 import { useUiText } from "../localization"
 import { DiscussionPane, type DiscussionPaneProps } from "./DiscussionPane"
-import { useSessionStats } from "../hooks/use-session-stats"
+import { useSessionStats, type SessionStatsState } from "../hooks/use-session-stats"
+import { useDiscussionSessionInfo } from "../hooks/use-discussion-session-info"
+import { useDiscussionSurfaces } from "../hooks/use-discussion-surfaces"
 import { ANCHOR_ICON, anchorPanelId, paneInputProps } from "../lib/anchor-slots"
+import { discussionSurfaces, messageJumps, type AttachKind, type SessionInfoTab } from "../lib/discussion-surfaces"
+import { openSettingsFromLink } from "../lib/session-access"
+import { useVoiceCallSurface } from "../lib/voice-call-surface"
 import type { DiscussionView } from "../hooks/use-discussions"
+import type { ProviderInfo } from "../hooks/use-pane-services"
 import type { AgentInfo, DiscussionInfo } from "../lib/types"
 import type { StateAction } from "../lib/discussion-state"
-import { anchoredPaneActionHandlers, discussionActionEntries } from "../components/discussion/discussion-actions"
+import { discussionActionEntries, discussionCapabilities, discussionMenuHandlers } from "../components/discussion/discussion-actions"
+import { AttachSkillDialog, SkillChips } from "../components/discussion/skill-chips"
+import { useWhatISee } from "../components/discussion/what-i-see"
+import { DiscussionVoicePanel, useVoicePanelShown, voiceCallOrigin } from "../components/discussion-voice-panel"
 import { api } from "../lib/api"
 
 /** The share of the dock frame an anchored pane takes when it first sizes its zone, as Artifacts does. */
 const ANCHOR_PANEL_SHARE = "26.3259%"
 
-/** What an anchored pane shares with the centre: the list, its live state, the actions and the app-level links. */
-export type AnchoredPaneShared = Pick<DiscussionPaneProps,
+/**
+ * What an anchored pane shares with the centre: the list, its live state, the actions and the app-level links.
+ * The providers are the full records, as Session Info lists them.
+ */
+export type AnchoredPaneShared = { providers: readonly ProviderInfo[] } & Pick<DiscussionPaneProps,
   | "discussions" | "archivedDiscussions" | "titleOf" | "groupingView" | "projectGrouping" | "delegationActivity"
   | "backgroundTasksByDiscussion" | "awaitingAnswerByDiscussion" | "summaryViews" | "heartbeatAgents" | "offlineSessionNodes"
-  | "thumbnails" | "agents" | "getAgent" | "avatarRevision" | "upstreamConnected" | "maintenance" | "providers" | "pendingContext"
+  | "thumbnails" | "agents" | "getAgent" | "avatarRevision" | "upstreamConnected" | "maintenance" | "pendingContext"
   | "sendMessage" | "sendInput" | "interruptDiscussion" | "answerQuestion" | "decidePermission" | "stopBackgroundTask"
   | "loadEarlierMessages" | "retryHistoryLoad" | "rollbackDiscussion" | "reopenDiscussion"
   | "onOpenDiscussion" | "resolveEventLink" | "speechBackend">
 
 /**
- * What a pane's header menu does, each to the discussion id it is given: the runtime's own handlers, the
- * same the centre header runs, held in one object that keeps its identity so the memoised panes stay put.
+ * What a pane's header menu does that needs the panes runtime, each to the discussion id it is given: the
+ * runtime's own handlers, the same the centre header runs, held in one object that keeps its identity so the
+ * memoised panes stay put. Session Info, the pickers, Artifacts and Voice go through the shared surfaces.
  */
 export interface AnchoredPaneActions {
   rename: (id: string, title: string) => Promise<void> | void
@@ -33,6 +46,8 @@ export interface AnchoredPaneActions {
   stop: (id: string) => void
   /** Closes (archives) the discussion; its slot frees itself when the close commits. */
   close: (id: string) => void
+  /** Reset timeline (LIVE): the pane follows the new day's discussion. */
+  reset: (id: string) => void
   /** Absent while the floating chat cannot open. */
   float?: (id: string) => void
   /** Shows the discussion in Nova's centre. The pane frees its slot first. */
@@ -95,24 +110,20 @@ function AnchorPlaceholder() {
 const ANCHOR_PLACEHOLDER = <AnchorPlaceholder />
 
 /**
- * What I see, go-to-message and the Session Info dialog stay with the centre. Session Info is built from the
- * centre's state (cost, sharing, Skills, access), so an anchored pane passes no opener: its health pill keeps
- * its signals and shows no details button, rather than one that does nothing.
- */
-const noAttachmentActions = () => null
-
-/**
  * The pane's own header, which the dock shows as the panel's header row (after its grip): the pin, the title,
- * the discussion's menu and the unpin X. The menu acts on this pane's discussion only; see
- * `anchoredPaneActionHandlers` for what stays with the centre. The title is plain text so a press on it still
- * drags the panel; Rename in the menu, or a double-click, turns it into the input.
+ * the discussion's menu and the unpin X. The menu is the centre's (`discussionMenuHandlers`, same rules, same
+ * order) for this pane's discussion, plus Open in main chat and Unpin. The title is plain text so a press on it
+ * still drags the panel; Rename in the menu, or a double-click, turns it into the input.
  */
-function AnchoredPaneHeader({ discussionId, discussion, title, actions, onUnpin }: {
+function AnchoredPaneHeader({ discussionId, discussion, title, actions, onUnpin, getAgent, avatarRevision, menuTriggerRef }: {
   discussionId: string
   discussion: DiscussionInfo | null | undefined
   title: string
   actions: AnchoredPaneActions
   onUnpin: () => void
+  getAgent: AnchoredPaneShared["getAgent"]
+  avatarRevision: number
+  menuTriggerRef: RefObject<HTMLButtonElement | null>
 }) {
   const { t: uiText } = useUiText()
   const [editing, setEditing] = useState(false)
@@ -121,10 +132,19 @@ function AnchoredPaneHeader({ discussionId, discussion, title, actions, onUnpin 
   const shareSource = useMemo(() => entityId ? discussionShareSource(api, entityId) : null, [entityId])
   const share = useShare(shareSource)
   const [shareOpen, setShareOpen] = useState(false)
+  const voiceSurface = useVoiceCallSurface()
 
+  const capabilities = discussion ? discussionCapabilities(discussion, { ready: !!voiceSurface, busy: !!voiceSurface?.call.origin }) : null
   const { float, openInCentre } = actions
-  const handlers = anchoredPaneActionHandlers(discussion, {
-    startRename: () => setEditing(true),
+  const handlers = discussionMenuHandlers(discussion, capabilities, {
+    voice: () => {
+      if (!discussion || !capabilities?.voiceAvailable) return
+      voiceSurface?.open(voiceCallOrigin(discussion, title, getAgent(discussion.agentId), avatarRevision))
+    },
+    attach: (kind) => discussionSurfaces.openAttach(discussionId, kind),
+    info: () => discussionSurfaces.openInfo(discussionId),
+    artifacts: () => discussionSurfaces.openArtifacts(discussionId),
+    rename: () => setEditing(true),
     updateTitle: () => void titleUpdate.run(discussionId),
     updateTitlePending: titleUpdate.pending,
     share: () => {
@@ -133,6 +153,7 @@ function AnchoredPaneHeader({ discussionId, discussion, title, actions, onUnpin 
       setShareOpen(true)
     },
     float: float && (() => float(discussionId)),
+    reset: () => actions.reset(discussionId),
     stop: () => actions.stop(discussionId),
     close: () => actions.close(discussionId),
     openInCentre: { label: uiText("openAnchoredInMain"), run: () => { onUnpin(); openInCentre(discussionId) } },
@@ -168,7 +189,7 @@ function AnchoredPaneHeader({ discussionId, discussion, title, actions, onUnpin 
           </>
         }
       >
-        <ConversationActionsMenu entries={discussionActionEntries(handlers)} />
+        <ConversationActionsMenu triggerRef={menuTriggerRef} entries={discussionActionEntries(handlers)} />
         <Button
           variant="ghost"
           size="icon-xs"
@@ -185,19 +206,111 @@ function AnchoredPaneHeader({ discussionId, discussion, title, actions, onUnpin 
   )
 }
 
+/**
+ * Session Info and the Skill and MCP pickers for the pane's discussion, mounted while they are open for it:
+ * the same hook and dialogs as the centre's, fed by this pane's runtime, messages and session.
+ */
+function PaneDialogs({ discussion, view, session, providers, agentName }: {
+  discussion: DiscussionInfo
+  view: DiscussionView
+  session: SessionStatsState
+  providers: AnchoredPaneShared["providers"]
+  agentName: string | undefined
+}) {
+  const state = useDiscussionSurfaces(discussionSurfaces)
+  const id = discussion.id
+  const tab = state.info?.id === id ? state.info.tab : null
+  const attachKind = state.attach?.id === id ? state.attach.kind : null
+  return (
+    <>
+      {tab && <PaneSessionInfo discussion={discussion} view={view} session={session} providers={providers} tab={tab} />}
+      {attachKind && <PaneAttachDialog discussionId={id} kind={attachKind} agentName={agentName} />}
+    </>
+  )
+}
+
+function PaneSessionInfo({ discussion, view, session, providers, tab }: {
+  discussion: DiscussionInfo
+  view: DiscussionView
+  session: SessionStatsState
+  providers: AnchoredPaneShared["providers"]
+  tab: SessionInfoTab
+}) {
+  const id = discussion.id
+  const onTabChange = useCallback((next: SessionInfoTab | null) => {
+    if (next) discussionSurfaces.openInfo(id, next)
+    else discussionSurfaces.closeInfo(id)
+  }, [id])
+  const onAttach = useCallback((kind: AttachKind) => discussionSurfaces.openAttach(id, kind), [id])
+  const { sessionInfoProps, sessionBehaviourProps } = useDiscussionSessionInfo({
+    discussion,
+    messages: view.messages,
+    hasEarlierMessages: view.hasEarlierMessages,
+    session,
+    tab,
+    onTabChange,
+    onAttach,
+    providers,
+    floating: false,
+  })
+  // The modal portals outside this hidden trigger, as the centre's does; capture sees its Settings links.
+  return (
+    <div className="hidden" onClickCapture={openSettingsFromLink} data-slot="nova-anchored-session-info">
+      <SessionInfoButton {...sessionInfoProps} {...sessionBehaviourProps} />
+    </div>
+  )
+}
+
+function PaneAttachDialog({ discussionId, kind, agentName }: { discussionId: string; kind: AttachKind; agentName: string | undefined }) {
+  const { t: uiText } = useUiText()
+  const { toast } = useToast()
+  const onOpenChange = useCallback((open: boolean) => { if (!open) discussionSurfaces.closeAttach(discussionId) }, [discussionId])
+  return (
+    <AttachSkillDialog
+      discussionId={discussionId}
+      kind={kind}
+      agentName={agentName}
+      open
+      onOpenChange={onOpenChange}
+      onError={message => toast({ variant: "error", title: uiText(kind === "mcp" ? "mcpServerNotAttached" : "skillNotAttached"), description: message })}
+    />
+  )
+}
+
+/** The Voice panel over the pane's chat while a call on its discussion shows here: the pane is too narrow for the side stage. */
+function PaneVoicePanel({ discussionId, sessionId, toolDetailView, returnFocusRef }: {
+  discussionId: string
+  sessionId: string | null
+  toolDetailView: DiscussionView["toolDetailView"]
+  returnFocusRef: RefObject<HTMLButtonElement | null>
+}) {
+  const shown = useVoicePanelShown(discussionId, true)
+  if (!shown) return null
+  return (
+    <div className="absolute inset-0 z-20 flex min-h-0 min-w-0 bg-background" data-slot="nova-anchored-voice">
+      <DiscussionVoicePanel discussionId={discussionId} sessionId={sessionId} toolDetailView={toolDetailView} returnFocusRef={returnFocusRef} fill />
+    </div>
+  )
+}
+
 const AnchoredPaneBody = memo(function AnchoredPaneBody({
   discussionId, title, view, shared, focused, showFocusRing, pushToTalkKey, stateActionBusy, actions,
   onUnpin, onFocusPane, openDiscussion, openFile, runStateAction,
 }: Omit<AnchoredPaneProps, "slot" | "onClose"> & { onUnpin: () => void }) {
+  const { t: uiText } = useUiText()
+  const { toast } = useToast()
   const rootRef = useRef<HTMLDivElement>(null)
+  const menuTriggerRef = useRef<HTMLButtonElement>(null)
 
   // Mounting is opening: the runtime loads it, keeps it current and acknowledges it like the centre.
   useEffect(() => { openDiscussion(discussionId) }, [discussionId, openDiscussion])
+  // A pane that goes (unpinned, closed, narrow screen) takes the surfaces open for its discussion with it.
+  useEffect(() => () => discussionSurfaces.release(discussionId), [discussionId])
 
   const discussion = view.discussion
-  const { titleOf, getAgent } = shared
+  const { titleOf, getAgent, loadEarlierMessages } = shared
   const statsDiscussion = useMemo(() => discussion && { ...discussion, title: titleOf(discussion) }, [discussion, titleOf])
-  const { stats: sessionStats } = useSessionStats(discussion?.sessionId, view.isStreaming, statsDiscussion)
+  const session = useSessionStats(discussion?.sessionId, view.isStreaming, statsDiscussion)
 
   const agent = discussion ? getAgent(discussion.agentId) : undefined
   const resolveFileLink = useCallback((filePath: string, opts?: { line?: number }) => (
@@ -209,6 +322,23 @@ const AnchoredPaneBody = memo(function AnchoredPaneBody({
   const onStateAction = useCallback((action: StateAction) => (
     runStateAction(discussionId, messagesRef.current, action, rootRef.current ?? document)
   ), [discussionId, runStateAction])
+
+  // Go to message, for this pane's chat: Artifacts for this discussion (in the dock beside the pane) sends it here.
+  const loadEarlier = useCallback(() => loadEarlierMessages(discussionId), [discussionId, loadEarlierMessages])
+  const goToMessage = useGoToMessage({
+    conversationId: discussionId,
+    hasEarlier: view.hasEarlierMessages && !view.earlierHistoryLoadFailure,
+    isLoadingEarlier: view.isLoadingEarlier,
+    loadEarlier,
+    onMissing: () => toast({ variant: "error", title: uiText("thatMessageIsNoLongerInThis") }),
+  })
+  const jump = goToMessage.go
+  useEffect(() => messageJumps.register(discussionId, jump), [discussionId, jump])
+
+  // The composer's health pill opens this discussion's Session Info, as the centre's opens its own.
+  const openSessionDetails = useCallback(() => discussionSurfaces.openInfo(discussionId), [discussionId])
+  // What I see attaches to this pane's discussion.
+  const whatISee = useWhatISee(discussion, false)
 
   const claimFocus = useCallback(() => onFocusPane(discussionId), [discussionId, onFocusPane])
   const input = paneInputProps(focused, pushToTalkKey)
@@ -223,27 +353,46 @@ const AnchoredPaneBody = memo(function AnchoredPaneBody({
       onPointerDownCapture={claimFocus}
       onFocusCapture={claimFocus}
     >
-      <AnchoredPaneHeader discussionId={discussionId} discussion={discussion} title={title} actions={actions} onUnpin={onUnpin} />
-      <DiscussionPane
-        discussionId={discussionId}
-        focused={focused}
-        view={view}
-        ready={!!discussion}
-        placeholder={ANCHOR_PLACEHOLDER}
-        historyRenderPending={false}
-        coveredByJournal={false}
-        {...shared}
-        sessionStats={sessionStats}
-        resolveFileLink={resolveFileLink}
-        focusMessageRequest={null}
-        onFocusMessageResult={undefined}
-        renderAttachmentActions={noAttachmentActions}
-        pushToTalkKey={input.pushToTalkKey}
-        autoFocusMode={input.autoFocusMode}
-        globalPushToTalk={false}
-        stateActionBusy={stateActionBusy}
-        onStateAction={onStateAction}
-      />
+      <AnchoredPaneHeader discussionId={discussionId} discussion={discussion} title={title} actions={actions} onUnpin={onUnpin}
+        getAgent={getAgent} avatarRevision={shared.avatarRevision} menuTriggerRef={menuTriggerRef} />
+      {discussion && (
+        <SkillChips
+          discussionId={discussionId}
+          skills={discussion.skills}
+          requests={discussion.skillRequests}
+          mcpServers={discussion.mcpServers}
+          mcpRequests={discussion.mcpServerRequests}
+          agentName={agent?.name}
+          disabled={!discussionCapabilities(discussion, { ready: false, busy: false }).canAttach}
+        />
+      )}
+      <div className="relative flex min-h-0 min-w-0 flex-1">
+        <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+          <DiscussionPane
+            discussionId={discussionId}
+            focused={focused}
+            view={view}
+            ready={!!discussion}
+            placeholder={ANCHOR_PLACEHOLDER}
+            historyRenderPending={false}
+            coveredByJournal={false}
+            {...shared}
+            sessionStats={session.stats}
+            openSessionDetails={openSessionDetails}
+            resolveFileLink={resolveFileLink}
+            focusMessageRequest={goToMessage.focusRequest}
+            onFocusMessageResult={goToMessage.onFocusMessageResult}
+            renderAttachmentActions={whatISee.renderAction}
+            pushToTalkKey={input.pushToTalkKey}
+            autoFocusMode={input.autoFocusMode}
+            globalPushToTalk={false}
+            stateActionBusy={stateActionBusy}
+            onStateAction={onStateAction}
+          />
+        </div>
+        <PaneVoicePanel discussionId={discussionId} sessionId={discussion?.sessionId ?? null} toolDetailView={view.toolDetailView} returnFocusRef={menuTriggerRef} />
+      </div>
+      {discussion && <PaneDialogs discussion={discussion} view={view} session={session} providers={shared.providers} agentName={agent?.name} />}
     </div>
   )
 })
