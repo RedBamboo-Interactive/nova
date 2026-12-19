@@ -118,8 +118,12 @@ export function routeCentre({ requested, centre, order, anchored, cleared }: Cen
   }
 }
 
-/** The pane that owns the keyboard: the one last pressed or focused, else the centre, else the first anchor. */
-export function focusedPane(focused: string | null, centre: string | null, anchored: readonly string[]): string | null {
+/**
+ * The pane that owns the keyboard: the one last pressed or focused, else the centre, else the first anchor.
+ * Away from Nova (no centre mounted) nothing falls back: only a pane that was pressed or typed in owns it.
+ */
+export function focusedPane(focused: string | null, centre: string | null, anchored: readonly string[], awayFromNova = false): string | null {
+  if (awayFromNova) return focused !== null && anchored.includes(focused) ? focused : null
   if (focused !== null && (focused === centre || anchored.includes(focused))) return focused
   return centre ?? anchored[0] ?? null
 }

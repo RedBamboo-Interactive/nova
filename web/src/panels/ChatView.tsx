@@ -68,6 +68,8 @@ import { modelDigestClient } from "../lib/model-digest"
 import { DiscussionPane, attachmentTransport, discussionQueueTransport, resolveImageSrc, useTranscriptPayloadLinks } from "./DiscussionPane"
 import { ANCHOR_ICON, AnchoredPane, type AnchoredPaneShared } from "./AnchoredPane"
 import { useAnchorSlots } from "../hooks/use-anchor-slots"
+import { useCentreMounted, useFocusOwner } from "../hooks/use-focus-owner"
+import { focusOwnerStore } from "../lib/focus-owner"
 import { DISCUSSION_ARCHIVED_EVENT } from "../hooks/use-discussions"
 import { chooseHook, inertDockDragSource } from "../lib/dock-skew"
 import { anchorMenuState, anchorPanelId, anchorStillOpen, anchorsOnScreen, firstFreeSlot, focusedPane, paneInputProps, pressOnSurface, routeCentre, slotOf } from "../lib/anchor-slots"
@@ -418,7 +420,12 @@ export function ChatView({
   }, [floating, setReadAcknowledgementPaused])
 
   // The pane that owns the keyboard: set by a press or focus inside a pane, the centre by default.
-  const [focusedDiscussionId, setFocusedDiscussionId] = useState<string | null>(null)
+  // Shared with the panes service through the focus store; Float is a window of its own and keeps its own.
+  const [floatFocusedId, setFloatFocusedId] = useState<string | null>(null)
+  const { owner: ownerId } = useFocusOwner()
+  useCentreMounted(!floating)
+  const focusedDiscussionId = floating ? floatFocusedId : ownerId
+  const setFocusedDiscussionId = floating ? setFloatFocusedId : focusOwnerStore.claim
   const focusAnchoredPane = useCallback((id: string) => {
     setFocusedDiscussionId(id)
     const pane = [...environment.document.querySelectorAll<HTMLElement>('[data-slot="nova-anchored-pane"]')]

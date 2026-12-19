@@ -1,16 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react"
-import { useUiEnvironment } from "@redbamboo/ui"
-import {
-  ANCHOR_STORAGE_KEY,
-  NO_ANCHORS,
-  assignSlot,
-  firstFreeSlot,
-  freeSlot,
-  keepAnchors,
-  parseAnchors,
-  serializeAnchors,
-  type AnchorSlots,
-} from "../lib/anchor-slots"
+import { useMemo, useSyncExternalStore } from "react"
+import { anchorSlotStore } from "../lib/anchor-slot-store"
+import { NO_ANCHORS, type AnchorSlots } from "../lib/anchor-slots"
 
 export interface AnchorSlotsState {
   slots: AnchorSlots
@@ -23,49 +13,23 @@ export interface AnchorSlotsState {
   keep: (keep: (id: string) => boolean) => void
 }
 
+const noSubscribe = () => () => {}
+const noSlots = () => NO_ANCHORS
+const refuse = () => false
+const nothing = () => {}
+
+const ON = { assign: anchorSlotStore.assign, anchor: anchorSlotStore.anchor, free: anchorSlotStore.free, keep: anchorSlotStore.keep }
+const OFF = { assign: refuse, anchor: refuse, free: nothing, keep: nothing }
+
 /**
- * The anchor slots of this device, kept in local storage under one versioned
- * key. Off (Float), nothing is read or written and no slot is ever assigned.
+ * The anchor slots of this device: one module-level store, so the page and the panes service read and write
+ * the same slots. Off (Float), nothing is read or written and no slot is ever assigned.
  */
 export function useAnchorSlots(enabled: boolean): AnchorSlotsState {
-  const environment = useUiEnvironment()
-  const storage = enabled ? safeStorage(environment.window) : null
-  const [slots, setSlots] = useState<AnchorSlots>(() => (storage ? parseAnchors(read(storage)) : NO_ANCHORS))
-  const slotsRef = useRef(slots)
-  slotsRef.current = slots
-  const written = useRef(slots)
-
-  useEffect(() => {
-    if (!storage || written.current === slots) return
-    written.current = slots
-    try { storage.setItem(ANCHOR_STORAGE_KEY, serializeAnchors(slots)) } catch { /* storage full or blocked: the slots stay for this session */ }
-  }, [slots, storage])
-
-  const change = useCallback((next: (current: AnchorSlots) => AnchorSlots) => {
-    const current = slotsRef.current
-    const updated = enabled ? next(current) : current
-    if (updated === current) return false
-    slotsRef.current = updated
-    setSlots(updated)
-    return true
-  }, [enabled])
-
-  return {
-    slots,
-    assign: useCallback((slot, id) => change(current => assignSlot(current, slot, id)), [change]),
-    anchor: useCallback(id => change(current => {
-      const slot = firstFreeSlot(current)
-      return slot === null ? current : assignSlot(current, slot, id)
-    }), [change]),
-    free: useCallback(slot => { change(current => freeSlot(current, slot)) }, [change]),
-    keep: useCallback(keep => { change(current => keepAnchors(current, keep)) }, [change]),
-  }
-}
-
-function safeStorage(window: Window): Storage | null {
-  try { return window.localStorage } catch { return null }
-}
-
-function read(storage: Storage): string | null {
-  try { return storage.getItem(ANCHOR_STORAGE_KEY) } catch { return null }
+  const slots = useSyncExternalStore(
+    enabled ? anchorSlotStore.subscribe : noSubscribe,
+    enabled ? anchorSlotStore.read : noSlots,
+    noSlots,
+  )
+  return useMemo(() => ({ slots, ...(enabled ? ON : OFF) }), [slots, enabled])
 }
