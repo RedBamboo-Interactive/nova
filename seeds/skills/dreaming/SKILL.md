@@ -40,6 +40,11 @@ ownership, eligibility, or an empty range. A transient source failure, unknown s
 readable material leaves the interval incomplete. An incomplete Journal artifact section can be
 receipted only when independent enumeration has established which records are in scope.
 
+A quarantined automation passes validation when it writes and reads back new contiguous coverage
+with all required checks satisfied. Return `"success": true` for a verified `reviewed_with_gaps`
+interval. Report deferred material separately and keep it queued for backfill. Return
+`"success": false` if validation does not advance the watermark or fails to verify the saved result.
+
 After one bounded pass, save progress, including the oldest remaining review range and any deferred
 receipts. A healthy partial pass can checkpoint without reaching the newest day. In the run log,
 report the coverage watermark, gaps and backlog separately from the job outcome. On the next run
