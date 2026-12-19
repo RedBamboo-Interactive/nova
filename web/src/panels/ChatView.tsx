@@ -770,6 +770,9 @@ export function ChatView({
       return
     }
     setCentreCleared(false)
+    // Picking a discussion for the centre hands it the keyboard: a pane that last owned it would otherwise
+    // keep the centre's composer from taking the focus its autofocus setting asks for.
+    setFocusedDiscussionId(id)
     if (id !== activeDiscussionId && !journalOpen) {
       const pane = discussionPaneRef.current
       const fadeLayer = transcriptFadeRef.current
@@ -785,7 +788,7 @@ export function ChatView({
     if (floating) onSelectDiscussion?.(id)
     else navigate(`/apps/nova/chat/${id}`)
     setMobileTab(1)
-  }, [activeDiscussionId, anchoredSet, environment.window, floating, focusAnchoredPane, journalOpen, navigate, onSelectDiscussion])
+  }, [activeDiscussionId, anchoredSet, environment.window, floating, focusAnchoredPane, journalOpen, navigate, onSelectDiscussion, setFocusedDiscussionId])
 
   const handleRotateDiscussion = useCallback(async (id: string) => {
     const followReplacement = activeDiscussionId === id

@@ -70,6 +70,15 @@ test("routes to an anchored discussion focus its pane and keep the centre", () =
   assert.ok(select.indexOf("if (anchoredSet.has(id))") < select.indexOf("setPendingDiscussionId(id)"))
 })
 
+test("picking a discussion for the centre takes the keyboard back from a pane", () => {
+  // Regression (19 Dec): after typing in an anchored pane, a list pick left the pane owning the keyboard, so the
+  // centre's composer got autoFocusMode "never" and the caret stayed on the list row.
+  const select = chatView.slice(chatView.indexOf("const handleSelectDiscussion = useCallback("), chatView.indexOf("const handleRotateDiscussion"))
+  assert.ok(select.includes("setFocusedDiscussionId(id)"))
+  assert.ok(select.indexOf("if (anchoredSet.has(id))") < select.indexOf("setFocusedDiscussionId(id)"))
+  assert.ok(select.indexOf("setFocusedDiscussionId(id)") < select.indexOf("navigate("))
+})
+
 test("no pane draws a focus ring: the keyboard owner is a state hook, not a frame", () => {
   // Laurent found any ring around the focused chat weird (19 Dec, twice). The attribute stays for focus logic and tests.
   const css = read("../plugin.css")
