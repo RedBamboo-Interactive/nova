@@ -17,6 +17,38 @@
   font-family: var(--leaf-discussion-font, var(--font-serif));
 }
 
+/* Terminal draws a row's icon at 16px, where the state marker sized for the
+   32px corner would cover it. The marker steps out into the gap beside the
+   icon's foot instead: flat, about 6px, no glow. The icon keeps 6px of margin
+   so the marker never reaches the title. Unlayered, so it outranks the
+   corner's position and scale utilities. */
+:scope[data-theme="terminal"] [data-slot="item-list-icon"]:has([data-slot="discussion-state-corner"]) {
+  margin-inline-end: 6px;
+}
+:scope[data-theme="terminal"] [data-slot="discussion-state-corner"] {
+  scale: none;
+  right: auto;
+  left: calc(100% + 2px);
+  bottom: 0;
+  display: flex;
+}
+:scope[data-theme="terminal"] [data-slot="discussion-state-corner"] [data-slot="discussion-state-square"] {
+  width: 6px;
+  height: 6px;
+}
+:scope[data-theme="terminal"] [data-slot="discussion-state-corner"] [data-slot="discussion-state-check"] {
+  font-size: 8px !important;
+}
+:scope[data-theme="terminal"] [data-slot="discussion-state-corner"] .morph-spinner-wrap {
+  width: 7px;
+  height: 7px;
+}
+:scope[data-theme="terminal"] [data-slot="discussion-state-corner"] .morph-spinner {
+  width: 7px;
+  height: 7px;
+  box-shadow: none;
+}
+
 /* The circle carries the identity change: a restrained lift, a fast upward
    replacement at the apex, then a small landing. The outgoing portrait stays
    fully painted beneath the incoming layer, avoiding paired-fade muddiness. */

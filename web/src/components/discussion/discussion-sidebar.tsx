@@ -70,7 +70,7 @@ function DiscussionRowVisual({ state, icon, mode, agent, preview, dimmed }: {
       ) : (
         <i aria-hidden="true" className={`ph ph-${icon} text-base text-text-muted`} />
       )}
-      <div className="absolute -bottom-1 right-0 origin-bottom-right scale-75">
+      <div data-slot="discussion-state-corner" className="absolute -bottom-1 right-0 origin-bottom-right scale-75">
         <DiscussionStateSquare state={state} />
       </div>
     </div>
