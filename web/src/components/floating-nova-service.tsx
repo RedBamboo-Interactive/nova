@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { useNavigate } from "react-router-dom"
 import { dispatchGlobalPushToTalk, fetchTranscriptPayload, usePushToTalkSettings, type TranscriptPayloadLoader, type TranscriptPayloadRef } from "@redbamboo/chat"
-import { ContextMenuHost, Toaster, UiEnvironmentProvider } from "@redbamboo/ui"
+import { ContextMenuHost, DockHost, Toaster, UiEnvironmentProvider } from "@redbamboo/ui"
 import {
   notifyUiSurfaceChanged,
   registerUiSurface,
@@ -511,31 +511,34 @@ export function FloatingNovaService() {
       <ContextMenuHost pageActions={false} />
       {/* Likewise its own toast stack: useToast() in this window addresses this document. */}
       <Toaster />
-      <div
-        className="relative isolate h-full min-h-0 overflow-hidden bg-background text-foreground"
-        data-slot="floating-nova-content"
-      >
-        <ShellLayerOutlet position="background" targetAppId="nova" />
-        {showCall && voiceSurface ? (
-          <FloatingVoiceCall call={voiceSurface.call}
-            onOpenDiscussion={() => {
-              const discussionId = voiceSurface.call.origin?.discussionId
-              if (!discussionId) return
-              window.focus()
-              void navigate("/apps/nova/chat/" + encodeURIComponent(discussionId), { state: OPEN_CHAT_STATE })
-            }} />
-        ) : (
-          <NovaRuntimeProvider>
-            <FloatingNovaContent
-              selectedDiscussionId={selectedDiscussionId}
-              globalInputState={globalInputState}
-              pushToTalkKey={pushToTalkKey}
-              onSelectedDiscussionChange={updateSelectedDiscussion}
-              onDock={dockSurface}
-            />
-          </NovaRuntimeProvider>
-        )}
-      </div>
+      {/* Float keeps its own dock, off: its master-detail list and Artifacts surface must never register into the main window's dock. */}
+      <DockHost layoutId="nova-float" enabled={false}>
+        <div
+          className="relative isolate h-full min-h-0 overflow-hidden bg-background text-foreground"
+          data-slot="floating-nova-content"
+        >
+          <ShellLayerOutlet position="background" targetAppId="nova" />
+          {showCall && voiceSurface ? (
+            <FloatingVoiceCall call={voiceSurface.call}
+              onOpenDiscussion={() => {
+                const discussionId = voiceSurface.call.origin?.discussionId
+                if (!discussionId) return
+                window.focus()
+                void navigate("/apps/nova/chat/" + encodeURIComponent(discussionId), { state: OPEN_CHAT_STATE })
+              }} />
+          ) : (
+            <NovaRuntimeProvider>
+              <FloatingNovaContent
+                selectedDiscussionId={selectedDiscussionId}
+                globalInputState={globalInputState}
+                pushToTalkKey={pushToTalkKey}
+                onSelectedDiscussionChange={updateSelectedDiscussion}
+                onDock={dockSurface}
+              />
+            </NovaRuntimeProvider>
+          )}
+        </div>
+      </DockHost>
     </UiEnvironmentProvider>,
     portalRoot,
   )
