@@ -123,6 +123,26 @@ public static class CallbackEndpoints
         // Background turns RedCompute absorbed since its last report (at most one report per window).
         var coalescedTurns = body.TryGetProperty("coalescedTurns", out var coalesced)
             && coalesced.ValueKind == JsonValueKind.Number && coalesced.TryGetInt32(out var absorbed) && absorbed > 0 ? absorbed : 0;
+        // A turn a person started by typing into the delegated session directly (Code UI), and RedCompute's one
+        // report per background stretch that made no progress for a long while. Both are things the delegating
+        // discussion must hear now, unlike an ordinary background turn. Absent from older senders.
+        var personTurn = triggerValue.ValueKind == JsonValueKind.String && triggerValue.GetString() == "person";
+        var stalled = triggerValue.ValueKind == JsonValueKind.String && triggerValue.GetString() == "background-stalled";
+        var stalledForSeconds = body.TryGetProperty("stalledForSeconds", out var stalledFor)
+            && stalledFor.ValueKind == JsonValueKind.Number && stalledFor.TryGetInt64(out var stalledSeconds) && stalledSeconds > 0
+                ? stalledSeconds : (long?)null;
+        var stalledTasks = ReadBackgroundTasks(body);
+        // The reported turn's final answer, as RedCompute assembled it from the canonical transcript (worker-written:
+        // rendered inert and bounded below; the metadata keeps it as sent, within the contract's bound).
+        var rawFinalText = Text(body, "finalText") is { Length: > 0 } sentFinal && !string.IsNullOrWhiteSpace(sentFinal) ? sentFinal : null;
+        var finalTextTruncated = body.TryGetProperty("finalTextTruncated", out var finalCut) && finalCut.ValueKind == JsonValueKind.True;
+        if (rawFinalText is { Length: > MaxFinalText })
+        {
+            rawFinalText = rawFinalText[..(char.IsHighSurrogate(rawFinalText[MaxFinalText - 1]) ? MaxFinalText - 1 : MaxFinalText)];
+            finalTextTruncated = true;
+        }
+        if (rawFinalText is null) finalTextTruncated = false;
+        var finalMessageUid = Text(body, "finalMessageUid") is { Length: > 0 and <= MaxIdentity } finalUid ? finalUid : null;
         var pauseSuffix = !resumablePause ? ""
             : idleParking ? " — parked; resumes on the next message"
             : autoContinue ? " — RedCompute resumes it after the restart"
@@ -147,11 +167,13 @@ public static class CallbackEndpoints
             : status == "Ended" ? "ended"
             : status == "Stopped" ? "stopped" : "status";
         var unpromptedTurn = unprompted && outcome == "completed";
+        var personCompleted = personTurn && outcome == "completed";
         // "Completed" alone reads as "all done" while the session still has prompts to run.
         var queuedNext = outcome == "completed" && pendingInputs > 0;
 
         var summary = (status, stopReason) switch
         {
+            _ when stalled => $"Session {shownSession}{(title != null ? $" ({title})" : "")} has made no progress for {StalledFor(stalledForSeconds)} with {(stalledTasks.Count > 0 ? StalledTaskList(stalledTasks) : BackgroundTasks(Math.Max(backgroundTasksRunning, 1)))} still running. It may be stuck; check it",
             _ when idleParking => $"Session {shownSession} parked after inactivity; it will resume on the next message",
             _ when autoContinue => $"Session {shownSession} paused for restart; RedCompute resumes it with a continuation once it is back, and its completion will follow. Don't send a continuation yourself",
             _ when resumablePause => $"Session {shownSession} paused for restart; awaiting recovery, completion has not been reported",
@@ -166,6 +188,9 @@ public static class CallbackEndpoints
                 + (transientRetry ? $". RedCompute had already retried it after a transient network or provider failure; check what it got done before continuing it" : "")
                 + (pendingInputs > 0 ? $"; it has {QueuedPrompts(pendingInputs)}, which it will run next" : ""),
             _ when backgroundTurn => $"Session {shownSession} ended its turn{(title != null ? $" ({title})" : "")} with {BackgroundTasks(backgroundTasksRunning)} still running; it is not finished and will report again when that work wakes it",
+            _ when personCompleted => $"A person spoke to session {shownSession}{(title != null ? $" ({title})" : "")} directly"
+                + (pendingInputs > 0 ? $"; it has {QueuedPrompts(pendingInputs)}, which it will run next" : "")
+                + (rawFinalText != null ? "; it answered:" : "; it gave no final answer"),
             _ when unpromptedTurn => $"Session {shownSession} finished a turn it started on its own{(title != null ? $" ({title})" : "")}"
                 + (pendingInputs > 0 ? $"; it has {QueuedPrompts(pendingInputs)}, which it will run next" : ""),
             _ when queuedNext => $"Session {shownSession} completed this turn{(title != null ? $" ({title})" : "")} and has {QueuedPrompts(pendingInputs)}, which it will run next",
@@ -180,15 +205,27 @@ public static class CallbackEndpoints
             _ => $"Session {shownSession} status: {NovaEventText.Field(status, MaxIdentity)}",
         };
         if (unprompted && !unpromptedTurn) summary += " (in a turn it started on its own)";
+        if (personTurn && !personCompleted && !stalled) summary += " (in a turn a person started by typing into it directly)";
         if (restartContinuation) summary += " (after RedCompute resumed it from a restart)";
         if (transientRetry && !failedTurn) summary += " (after RedCompute retried it following a transient network or provider failure)";
         if (coalescedTurns > 0) summary += $" ({coalescedTurns} more background {(coalescedTurns == 1 ? "turn" : "turns")} since the last report)";
 
-        var eventKind = unpromptedTurn ? "unprompted-turn"
+        var eventKind = stalled ? "stalled"
+            : personCompleted ? "person-turn"
+            : unpromptedTurn ? "unprompted-turn"
             : outcome switch { "paused" => "paused", "background" => "turn-ended", "interrupted" => "interrupted", "failed" => "failed", _ => "complete" };
+        // The worker's own words, quoted line by line so they cannot pass for the event's layout or close its frame.
+        if (FinalTextSection(rawFinalText, finalTextTruncated, personCompleted) is { } finalSection)
+            summary += "\n" + finalSection;
         var eventContent = interruptedTurn
             ? $"""
             <nova-event source="callback:session-{eventKind}" type="session-{eventKind}" stopReason="{NovaEventText.Attribute(stopReason ?? "unknown")}" interruptSource="{NovaEventText.Attribute(interruptSource ?? "unknown")}">
+            {summary}
+            </nova-event>
+            """
+            : stalled
+            ? $"""
+            <nova-event source="callback:session-{eventKind}" type="session-{eventKind}" stopReason="{NovaEventText.Attribute(stopReason ?? "unknown")}" backgroundTasksRunning="{Math.Max(backgroundTasksRunning, stalledTasks.Count)}" stalledForSeconds="{stalledForSeconds?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "unknown"}">
             {summary}
             </nova-event>
             """
@@ -234,32 +271,48 @@ public static class CallbackEndpoints
         if (key is not null && outcome == "paused") key += $":paused:{stopReason}";
         // Each turn reported under one registration carries its own sequence; retries repeat it.
         if (key is not null && deliverySequence > 1) key += $":turn:{deliverySequence}";
+        // A stall report describes the stretch after that turn, never the turn itself: its own key, so it neither
+        // swallows nor is swallowed by the turn's report. One per stretch: a stretch only resets when a turn runs,
+        // and that turn reports under a new turn key or sequence.
+        if (key is not null && stalled) key += ":stalled:";
+        // A person's turn is keyed by its own turn; without a turn identity, keep it apart from the prompt's report.
+        else if (key is not null && personTurn && !turnIdentity) key += ":person:";
         var metadata = JsonSerializer.SerializeToElement(new {
             sessionId, callbackId, promptMessageUid, status, stopReason, reason, deliveredMessageUid, executionObserved, outcome,
             backgroundTasksRunning, deliverySequence, workState, pendingInputs, title = rawTitle,
-            trigger = unprompted ? "unprompted" : restartContinuation ? "restart-continuation" : transientRetry ? "transient-retry" : null,
+            trigger = unprompted ? "unprompted" : restartContinuation ? "restart-continuation" : transientRetry ? "transient-retry"
+                : personTurn ? "person" : stalled ? "background-stalled" : null,
             autoContinue = autoContinue ? true : (bool?)null,
             coalescedTurns = coalescedTurns > 0 ? coalescedTurns : (int?)null,
             turnId, turnOutcome, turnError = rawTurnError, turnErrorKind,
             interruptedBy = interruptSource is null && interruptedByMessageUid is null ? null
                 : new { source = interruptSource, messageUid = interruptedByMessageUid },
-        });
+            finalText = rawFinalText,
+            finalTextTruncated = finalTextTruncated ? true : (bool?)null,
+            finalMessageUid = rawFinalText is null ? null : finalMessageUid,
+            stalledForSeconds = stalled ? stalledForSeconds : null,
+            backgroundTasks = stalled && stalledTasks.Count > 0 ? stalledTasks : null,
+        }, MetadataJson);
         // A turn that ended with its background work still running, and a pause RedCompute continues
         // by itself, both say there is nothing to do yet: they wait for the supervisor's next turn
         // instead of starting one (17 such turns in one discussion on 2026-11-25).
         var nothingToDoYet = outcome == "background" || autoContinue;
+        // A stall and a person's turn are the exceptions: the supervisor must hear them now (2026-12-19: a worker
+        // blocked 90 minutes behind a dead lock and told only the person who typed into it).
+        var wakeNow = stalled || personTurn || !nothingToDoYet;
         var forwarded = await injector.InjectAsync(discussion, eventContent, null, $"delegate:{sessionId}",
             metadata: metadata,
             idempotencyKey: key, redeliverOnReuse: key is not null,
             deliveryIdempotencyKey: key, ct: ctx.RequestAborted, framed: true,
-            delivery: nothingToDoYet ? DelegateEndpoints.WithNext : DelegateEndpoints.SteerCurrent);
+            delivery: wakeNow ? DelegateEndpoints.SteerCurrent : DelegateEndpoints.WithNext);
         // Do not introduce extra unkeyed retries from an older sender. Recovery
         // is safe only when the callback carries its stable delivery identity.
         if (key is not null && !forwarded && discussion.SessionId is not null)
             return Results.Json(new { error = "event_delivery_failed" }, statusCode: 502);
 
         // An Orchestrated discussion waiting on this delegation can move on.
-        if (!nothingToDoYet && outcome != "paused")
+        // A stall is no completion: nothing waiting on this delegation moves on.
+        if (!nothingToDoYet && !stalled && outcome != "paused")
             await DiscussionOrchestration.WakeWaitersSafelyAsync(store, store.Entities, DiscussionOrchestration.DelegationPrefix + sessionId,
                 "completed", DateTimeOffset.UtcNow, null, ctx.RequestAborted);
 
@@ -272,7 +325,11 @@ public static class CallbackEndpoints
                     discussion.Confidential ? null : title ?? shownSession), ctx.RequestAborted);
         }
         else if (!discussion.Confidential)
-            await live.PostForOwnerAsync(discussion, "callback", failedTurn
+            await live.PostForOwnerAsync(discussion, "callback", stalled
+                    ? $"Delegated session may be stuck: no progress for {StalledFor(stalledForSeconds)} with background work still running{(title != null ? $": {title}" : "")}"
+                    : personCompleted
+                    ? $"Delegated session answered a message typed into it directly{(title != null ? $": {title}" : "")}"
+                    : failedTurn
                     ? $"Delegated session failed{(title != null ? $": {title}" : "")}{(turnError != null ? $" ({NovaEventText.Field(rawTurnError, MaxLiveSummary)})" : "")}"
                     : interruptedTurn
                     ? $"Delegated session turn was interrupted{InterruptedBy(interruptSource, interruptedByMessageUid)}{(title != null ? $": {title}" : "")}"
@@ -290,6 +347,71 @@ public static class CallbackEndpoints
     }
 
     private static string BackgroundTasks(int count) => count == 1 ? "1 background task" : $"{count} background tasks";
+
+    private static readonly JsonSerializerOptions MetadataJson = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+
+    /// <summary>A background task RedCompute listed in a stall report, bounded as the contract bounds it.</summary>
+    internal sealed record StalledTask(string? Id, string? Description, string? Command, string? StartedAt);
+
+    /// <summary>The <c>backgroundTasks</c> of a stall report: at most <see cref="MaxStalledTasks"/>, each field bounded.</summary>
+    internal static IReadOnlyList<StalledTask> ReadBackgroundTasks(JsonElement body)
+    {
+        if (!body.TryGetProperty("backgroundTasks", out var tasks) || tasks.ValueKind != JsonValueKind.Array) return [];
+        var read = new List<StalledTask>();
+        foreach (var task in tasks.EnumerateArray())
+        {
+            if (task.ValueKind != JsonValueKind.Object) continue;
+            if (read.Count == MaxStalledTasks) break;
+            read.Add(new(Bound(Text(task, "id"), MaxIdentity), Bound(Text(task, "description"), MaxDescription),
+                Bound(Text(task, "command"), MaxTaskCommand), Bound(Text(task, "startedAt"), MaxIdentity)));
+        }
+        return read;
+
+        static string? Bound(string? value, int max)
+            => string.IsNullOrWhiteSpace(value) ? null : value.Length <= max ? value : value[..(char.IsHighSurrogate(value[max - 1]) ? max - 1 : max)];
+    }
+
+    private static string StalledFor(long? seconds)
+        => seconds is not { } s ? "a long while"
+            : s < 120 ? $"{s} s"
+            : s < 7200 ? $"{s / 60} min"
+            : $"{s / 3600} h {s % 3600 / 60} min";
+
+    /// <summary>"2 background tasks: gpu lock wait (`python gpu_lock.py --wait`, since 15:17:02Z); ..." with every value inert.</summary>
+    internal static string StalledTaskList(IReadOnlyList<StalledTask> tasks)
+    {
+        var section = new NovaEventText.Bounded(MaxStalledSection);
+        section.Append(BackgroundTasks(tasks.Count) + ": ");
+        for (var index = 0; index < tasks.Count; index++)
+        {
+            var task = tasks[index];
+            var description = NovaEventText.Field(task.Description, MaxDescription);
+            var command = NovaEventText.Field(task.Command, MaxTaskCommand)?.Replace("`", "'");
+            var details = new List<string>();
+            if (command != null) details.Add($"`{command}`");
+            if (NovaEventText.Field(task.StartedAt, MaxIdentity) is { } started) details.Add($"since {started}");
+            if (description is null && details.Count == 0 && NovaEventText.Field(task.Id, MaxIdentity) is { } id) description = $"task {id}";
+            section.Append((index > 0 ? "; " : "") + (description ?? "a task") + (details.Count > 0 ? $" ({string.Join(", ", details)})" : ""));
+        }
+        return section.ToString();
+    }
+
+    /// <summary>
+    /// The worker's final message, quoted: frame tags neutralized, every line prefixed with "> " so nothing it wrote can
+    /// pass for the event's own text, bounded, and "(truncated)" when RedCompute (or this bound) cut it. Null without text.
+    /// </summary>
+    internal static string? FinalTextSection(string? finalText, bool truncated, bool introduced)
+    {
+        if (string.IsNullOrWhiteSpace(finalText)) return null;
+        var text = NovaEventText.Neutralize(finalText).Replace("\r\n", "\n").Replace('\r', '\n').Trim('\n');
+        if (text.Length > MaxFinalText)
+        {
+            text = text[..(char.IsHighSurrogate(text[MaxFinalText - 1]) ? MaxFinalText - 1 : MaxFinalText)];
+            truncated = true;
+        }
+        var quoted = string.Join("\n", text.Split('\n').Select(line => line.Length == 0 ? ">" : "> " + line));
+        return (introduced ? "" : "Its final message:\n") + quoted + (truncated ? "\n(truncated)" : "");
+    }
 
     /// <summary>Who interrupted the turn, in the words of the event; the message UID is rendered inert.</summary>
     internal static string InterruptedBy(string? source, string? messageUid)
@@ -317,6 +439,11 @@ public static class CallbackEndpoints
     internal const int MaxSummary = 1000;
     internal const int MaxLiveSummary = 160;
     internal const int MaxTurnError = 500;
+    /// <summary>RedCompute's bound on <c>finalText</c> (the shared callback contract).</summary>
+    internal const int MaxFinalText = 6000;
+    internal const int MaxTaskCommand = 300;
+    internal const int MaxStalledTasks = 20;
+    internal const int MaxStalledSection = 3000;
 
     /// <summary>
     /// A delegated session parked on a structured question (Claude AskUserQuestion, Codex

@@ -86,7 +86,8 @@ public sealed class DelegateDeliveryTests
         Assert.True(body.GetProperty("promptSent").GetBoolean());
         var message = Assert.Single(compute.Messages);
         Assert.Equal(delivery ?? "after-current", message.Body.GetProperty("delivery").GetString());
-        Assert.Equal("stop touching that repo", message.Body.GetProperty("content").GetString());
+        // The prompt as written, then its parent link (DelegationParentLinkTests).
+        Assert.StartsWith("stop touching that repo\n\n---\n[Delegated by Nova discussion target]\n", message.Body.GetProperty("content").GetString());
         var uid = message.Body.GetProperty("messageUid").GetString();
         Assert.Equal($"nova-delegate:worker:{uid}", message.IdempotencyKey);
         Assert.Equal(delivery ?? "after-current", body.GetProperty("delivery").GetProperty("requested").GetString());

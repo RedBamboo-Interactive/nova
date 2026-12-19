@@ -271,6 +271,9 @@ public sealed class WorktreeBranchTests : IDisposable
         var marker = Assert.Single(f.TargetMessages, m => m.Content.StartsWith("Delegated to Code session"));
         Assert.DoesNotContain("worktree", marker.Content);
         Assert.Equal(JsonValueKind.Null, MarkerData(marker).GetProperty("worktreePath").ValueKind);
+        // A new session gets its parent link too (DelegationParentLinkTests), naming the session RedCompute created.
+        var content = Assert.Single(compute.Messages).GetProperty("content").GetString()!;
+        Assert.StartsWith("go\n\n---\n[Delegated by Nova discussion target]\n- You are Code session new-session, delegated by Nova discussion target", content);
     }
 
     // ── discussion attachments ─────────────────────────────────────
@@ -626,6 +629,7 @@ public sealed class WorktreeBranchTests : IDisposable
     {
         public List<(string Method, string Path)> Requests { get; } = [];
         public List<JsonElement> Creates { get; } = [];
+        public List<JsonElement> Messages { get; } = [];
 
         public async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,
             ComputeProvenance? provenance = null, CancellationToken ct = default)
@@ -640,7 +644,11 @@ public sealed class WorktreeBranchTests : IDisposable
             }
             if (path.EndsWith("/callback")) return Json("""{"registered":true}""");
             if (path.EndsWith("/supervisor")) return Json(raw);
-            if (path.EndsWith("/message")) return Json("""{"accepted":true}""");
+            if (path.EndsWith("/message"))
+            {
+                Messages.Add(JsonSerializer.Deserialize<JsonElement>(raw));
+                return Json("""{"accepted":true}""");
+            }
             throw new InvalidOperationException($"Unexpected RedCompute call {request.Method} {path}");
         }
 

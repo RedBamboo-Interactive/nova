@@ -10,12 +10,16 @@ internal sealed record DelegationExchangeView(
     string? Title, string? Repository, IReadOnlyList<DelegationExchangeEntry> Entries);
 
 // The discussion supplies membership and event identity. Only the authorized worker
-// transcript supplies brief and reply text. No provider tools or commentary leave it.
+// transcript supplies brief and reply text: read from it here, or carried by the callback as
+// the final answer RedCompute assembled from it (finalText, by message identity). No provider
+// tools or commentary leave it.
 internal static class DelegationExchange
 {
     internal sealed record Event(
         string Uid, string Kind, string Content, DateTimeOffset Timestamp,
-        string? PromptUid, string? Repository, bool CompletedOwnTurn);
+        string? PromptUid, string? Repository, bool CompletedOwnTurn,
+        string? FinalText = null, string? FinalMessageUid = null, bool FinalTextTruncated = false,
+        bool PlainCompletion = false);
 
     public static async Task<DelegationExchangeView?> ReadAsync(
         IDiscussions discussions, RedComputeClient compute, DiscussionRead current, string sessionId,
@@ -115,7 +119,15 @@ internal static class DelegationExchange
                     && (!data.TryGetProperty("deliverySequence", out var sequence) || sequence.ValueKind == JsonValueKind.Null
                         || sequence.ValueKind == JsonValueKind.Number && sequence.TryGetInt32(out var number) && number <= 1);
                 var content = callback ? RemoveCallbackFrame(row.Content) : row.Content;
-                return new(uid, kind, content, row.CreatedAt, prompt, launch ? Text(data, "repository") : null, complete);
+                // RedCompute's final answer for the reported turn (newer senders), whatever started that turn.
+                var finalText = callback && Text(data, "finalText") is { } final && !string.IsNullOrWhiteSpace(final) ? final : null;
+                var finalUid = finalText is null ? null : Text(data, "finalMessageUid");
+                var plain = Text(data, "outcome") == "completed" && Text(data, "trigger") is null;
+                // The event's summary is its first line; the quoted final message below it is the reply's.
+                if (finalText is not null && content.IndexOf('\n') is var lineEnd and > 0) content = content[..lineEnd].TrimEnd();
+                return new(uid, kind, content, row.CreatedAt, prompt, launch ? Text(data, "repository") : null, complete,
+                    finalText, string.IsNullOrWhiteSpace(finalUid) ? null : finalUid, finalText is not null && Flag(data, "finalTextTruncated"),
+                    plain);
             }
         }
         catch (JsonException) { }
@@ -134,7 +146,31 @@ internal static class DelegationExchange
         var dispatches = events.Where(item => item.PromptUid is not null && item.Kind is ("brief" or "follow-up"))
             .Select(item => item.PromptUid!).ToHashSet(StringComparer.Ordinal);
 
-        return events.Select(item =>
+        return events.SelectMany(item =>
+        {
+            if (item.Kind == "update" && item.FinalText is { } finalText)
+            {
+                // A cut final answer reads whole from the transcript when the own-turn proof finds the same message.
+                var whole = item.FinalTextTruncated && item.CompletedOwnTurn && item.PromptUid is { } own
+                    && dispatches.Contains(own) && prompts.TryGetValue(own, out var ownIndex)
+                    && ReadReply(transcript, ownIndex, item.Timestamp) is { } read
+                    && (item.FinalMessageUid is null || read.Uid == item.FinalMessageUid) ? read : ((string Uid, string Content)?)null;
+                var text = whole?.Content ?? (item.FinalTextTruncated ? finalText.TrimEnd() + "\n\n(truncated)" : finalText);
+                var replyUid = whole?.Uid ?? item.FinalMessageUid;
+                // A plain completion is its reply, as from the transcript; anything else (a person's turn, a failure,
+                // an interruption, background work) keeps its update, and the reply follows it.
+                return item.PlainCompletion
+                    ? new[] { new DelegationExchangeEntry(item.Uid, "reply", text, item.Timestamp, replyUid) }
+                    : new[]
+                    {
+                        new DelegationExchangeEntry(item.Uid, item.Kind, item.Content, item.Timestamp),
+                        new DelegationExchangeEntry(item.Uid + ":reply", "reply", text, item.Timestamp, replyUid),
+                    };
+            }
+            return new[] { Project(item) };
+        }).ToArray();
+
+        DelegationExchangeEntry Project(Event item)
         {
             if (item.PromptUid is not { } uid || !prompts.TryGetValue(uid, out var index))
                 return new DelegationExchangeEntry(item.Uid, item.Kind, item.Content, item.Timestamp,
@@ -145,7 +181,7 @@ internal static class DelegationExchange
                 && ReadReply(transcript, index, item.Timestamp) is { } reply)
                 return new(item.Uid, "reply", reply.Content, item.Timestamp, reply.Uid);
             return new(item.Uid, item.Kind, item.Content, item.Timestamp);
-        }).ToArray();
+        }
     }
 
     private static (string Uid, string Content)? ReadReply(

@@ -337,9 +337,10 @@ public static class DelegateEndpoints
         var promptIdempotencyKey = $"nova-delegate:{sessionId}:{promptMessageUid}";
         // Every attempt sends this same body under the same key, so a retry is an idempotent
         // replay: RedCompute interrupts or steers only on a fresh admission, never on a replay.
+        // Built once, before the first attempt: every retry carries the same bytes under the same key.
         var promptBody = new Dictionary<string, object?>
         {
-            ["content"] = request.Prompt,
+            ["content"] = discussion is null ? request.Prompt : WithParentLink(request.Prompt, discussion, sessionId),
             ["messageUid"] = promptMessageUid,
             ["delivery"] = delivery,
         };
@@ -507,6 +508,39 @@ public static class DelegateEndpoints
     }
 
     /// <summary>
+    /// The first line of the parent link; a prompt that already carries it for this discussion gets no second copy.
+    /// </summary>
+    internal static string ParentLinkHeader(string discussionId) => $"[Delegated by Nova discussion {discussionId}]";
+
+    /// <summary>
+    /// The prompt with its parent link appended: which discussion delegated this session, that the session's final
+    /// message each turn reaches that discussion by itself, and how to raise a blocker there mid-task with its own
+    /// execution token (the event route reads the delegating discussion from that token, so the note lands there and
+    /// nowhere else). 2026-12-19: a worker with no named parent guessed one through ListAgents and its note landed in
+    /// the wrong discussion. Deterministic from its inputs, so a retry under the same admission key sends the same
+    /// bytes. A confidential discussion's title stays out of the worker's transcript; its id is already in the token.
+    /// </summary>
+    internal static string WithParentLink(string prompt, DiscussionRead discussion, string sessionId)
+    {
+        var header = ParentLinkHeader(discussion.Id);
+        if (prompt.Contains(header, StringComparison.Ordinal)) return prompt;
+        var title = discussion.Confidential ? null : NovaEventText.Field(DiscussionDisplayTitle.For(discussion), 120);
+        var eventUrl = $"http://127.0.0.1:18804/api/apps/nova/discussions/{Uri.EscapeDataString(discussion.Id)}/event";
+        var note = JsonSerializer.Serialize(new { content = $"Session {sessionId}: <your blocker or question>", delivery = SteerCurrent }, ParentLinkJson);
+        return prompt.TrimEnd() + $"""
+
+
+            ---
+            {header}
+            - You are Code session {sessionId}, delegated by Nova discussion {discussion.Id}{(title is null ? "" : $" (“{title}”)")}.
+            - Your final message at the end of each turn is relayed to that discussion automatically: you don't need to send it yourself.
+            - To raise a blocker or a question mid-task (or while you wait on background work), POST {eventUrl}
+              with the header `Authorization: Bearer $REDLEAF_EXECUTION_TOKEN` and the JSON body {note}
+            - Never use ListAgents or SendMessage, and never guess a session, to find your delegator: it is that discussion.
+            """.ReplaceLineEndings("\n");
+    }
+
+    /// <summary>
     /// Whether the worker starts unattended (its permission asks are denied, never parked), decided
     /// from the caller's verified token only. RedCompute already inherits the level, the cap and
     /// <c>unattended</c> from a parent session named in the token, so this covers the callers that
@@ -646,6 +680,8 @@ public static class DelegateEndpoints
     /// next turn (see <see cref="HeldEventDeliveries"/>).</summary>
     internal const string WithNext = "with-next";
     private static readonly JsonSerializerOptions ReportJson = new(JsonSerializerDefaults.Web);
+    // Readable in a prompt: "<" stays "<" (quotes and control characters are still escaped).
+    private static readonly JsonSerializerOptions ParentLinkJson = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
     /// <summary>
     /// Null when the delivery is acceptable. Values are RedCompute's own vocabulary and are never
