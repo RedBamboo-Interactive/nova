@@ -23,8 +23,10 @@ test("the stand-in never starts a drag", () => {
 test("ChatView chooses the drag source once at module scope and turns anchors off without it", () => {
   const source = readFileSync(new URL("../panels/ChatView.tsx", import.meta.url), "utf8").replace(/\r\n/g, "\n")
   const component = source.indexOf("export function ChatView(")
-  const choice = source.indexOf("const anchorDragSource = chooseHook(useDockDragSource, inertDockDragSource)")
-  assert.ok(choice !== -1 && choice < component, "chosen before the component, once")
+  // Chosen once, at module scope, in the module the page and the panes service both import.
+  const choice = readFileSync(new URL("../hooks/anchor-drag-source.ts", import.meta.url), "utf8").replace(/\r\n/g, "\n")
+  assert.match(choice, /const anchorDragSource = chooseHook\(useDockDragSource, inertDockDragSource\)/)
+  assert.match(source, /import \{ anchorsAvailable, useAnchorDragSource \} from "\.\.\/hooks\/anchor-drag-source"/)
   assert.match(source.slice(component), /= useAnchorDragSource\(\{/)
   assert.doesNotMatch(source.slice(component), /\buseDockDragSource\(/)
   assert.match(source, /const anchorsDocked = anchorsAvailable && dockEnabled/)

@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { useMaintenanceStatus, type MessageBlock, type ParsedEvent } from "@redbamboo/chat"
 import { useToast } from "@redbamboo/ui"
-import { translateUi } from "../localization"
+import { translateUi, useUiText } from "../localization"
 import { api, novaExecution } from "../lib/api"
 import { setSettings } from "../lib/settings-store"
 import { createNovaSpeechBackend } from "../lib/speech"
@@ -13,6 +13,8 @@ import { delegationEventPath, delegationSessionPath } from "../lib/delegation-se
 import { WRAP_UP_START_TIMEOUT_MS, focusPendingPrompt, wrapUpStep, type WrapUpPhase } from "../lib/discussion-state-action"
 import type { StateAction } from "../lib/discussion-state"
 import { lastPersonRequest } from "../lib/last-person-request"
+import { createDiscussionTitleResolver } from "../lib/discussion-display-title"
+import { useDiscussionDisplayDay } from "../components/discussion/discussion-display-day"
 import type { AgentInfo, DiscussionInfo } from "../lib/types"
 
 /**
@@ -191,4 +193,14 @@ export function usePaneActions({ discussions, sendMessage, selectDiscussion, clo
   }, [wrapUp, wrapUpStatus, closeDiscussion])
 
   return { resolveEventLink, runStateAction, stateActionBusyFor }
+}
+
+/** Resolves a discussion's title the way the list does, for every pane of a host. */
+export function useDiscussionTitleOf(discussions: DiscussionInfo[], archivedDiscussions: DiscussionInfo[]) {
+  const { language, t } = useUiText()
+  const now = useDiscussionDisplayDay()
+  const dailyLabel = t("dailyDiscussion")
+  const titleOf = useMemo(() => createDiscussionTitleResolver([...discussions, ...archivedDiscussions], { now, locale: language, dailyLabel }),
+    [discussions, archivedDiscussions, now, language, dailyLabel])
+  return { titleOf, dailyLabel }
 }

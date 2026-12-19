@@ -166,3 +166,41 @@ test("actions read the list through its ref, so their identity survives every ar
     assert.doesNotMatch(deps, /\bdiscussions\b/, action)
   }
 })
+
+import { pageViewedSet, panesViewedSet } from "./discussion-viewed-set.ts"
+
+test("the page's runtime views the centre and nothing else, so it does no on-screen work for an anchored discussion", () => {
+  const page = pageViewedSet("A")
+  assert.deepEqual(viewedDiscussionIds(page), ["A"])
+  for (const anchored of ["B", "C"]) {
+    assert.equal(isViewedDiscussion(page, anchored), false)
+    assert.equal(invalidationAction(isViewedDiscussion(page, anchored)), "mark-stale")
+  }
+  assert.deepEqual(viewedDiscussionIds(pageViewedSet(null)), [])
+})
+
+test("the panes runtime has no centre and views exactly the anchored discussions", () => {
+  const panes = panesViewedSet(["B", "C"])
+  assert.equal(panes.centreId, null)
+  assert.deepEqual(viewedDiscussionIds(panes), ["B", "C"])
+  assert.equal(isViewedDiscussion(panes, "A"), false)
+  assert.equal(invalidationAction(isViewedDiscussion(panes, "B")), "catch-up")
+  assert.deepEqual(viewedDiscussionIds(panesViewedSet([])), [])
+  // The same anchors give the same set, so setting them again changes nothing.
+  assert.equal(panesViewedSet(["B", "C"]).viewedIds === panes.viewedIds, false)
+  assert.equal(nextViewedIds(panes.viewedIds, ["C", "B"]), panes.viewedIds)
+})
+
+test("no discussion is viewed by both runtimes while the centre is not anchored, and only the viewing runtime acknowledges", () => {
+  const anchored = ["B", "C"]
+  const page = pageViewedSet("A")
+  const panes = panesViewedSet(anchored)
+  for (const id of ["A", "B", "C", "D"]) {
+    const viewers = [isViewedDiscussion(page, id), isViewedDiscussion(panes, id)].filter(Boolean).length
+    assert.ok(viewers <= 1, id)
+  }
+  // The Journal's read pause is the page's centre alone: the panes runtime never pauses.
+  assert.equal(readAcknowledgementBlocked(true, page, "A"), true)
+  assert.equal(readAcknowledgementBlocked(false, panes, "B"), false)
+  assert.equal(readAcknowledgementBlocked(true, panes, "B"), false)
+})

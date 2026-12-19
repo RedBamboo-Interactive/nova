@@ -5,6 +5,10 @@ export interface FocusOwnerState {
   owner: string | null
   /** The page's centre chat is mounted: Nova's own page is on screen. */
   centreMounted: boolean
+  /** The discussion in the centre, when the page shows one: the default owner while it is mounted. */
+  centreId: string | null
+  /** The centre's chat is visible (a discussion is open and the Journal is not covering it). */
+  centreOnScreen: boolean
 }
 
 const PANE_SELECTOR = '[data-slot="nova-anchored-pane"]'
@@ -19,9 +23,11 @@ const PANE_SELECTOR = '[data-slot="nova-anchored-pane"]'
  */
 export class FocusOwnerStore extends ExternalStore<FocusOwnerState> {
   private centres = 0
+  private centre: string | null = null
+  private centreVisible = false
 
   constructor() {
-    super({ owner: null, centreMounted: false })
+    super({ owner: null, centreMounted: false, centreId: null, centreOnScreen: false })
   }
 
   readonly claim = (id: string | null): void => {
@@ -63,11 +69,30 @@ export class FocusOwnerStore extends ExternalStore<FocusOwnerState> {
     }
   }
 
+  /** The page's centre now shows this discussion (or none). */
+  readonly setCentre = (id: string | null, onScreen = id !== null): void => {
+    this.centre = id
+    this.centreVisible = id !== null && onScreen
+    this.sync()
+  }
+
   private sync() {
     const state = this.getSnapshot()
     const centreMounted = this.centres > 0
-    if (state.centreMounted !== centreMounted) this.set({ ...state, centreMounted })
+    const centreId = centreMounted ? this.centre : null
+    const centreOnScreen = centreMounted && this.centreVisible
+    if (state.centreMounted !== centreMounted || state.centreId !== centreId || state.centreOnScreen !== centreOnScreen)
+      this.set({ ...state, centreMounted, centreId, centreOnScreen })
   }
 }
 
 export const focusOwnerStore = new FocusOwnerStore()
+
+const COMPOSER_INPUT = '[data-slot="composer"] textarea'
+
+/** Gives an anchored pane the keyboard: it owns focus and its composer takes the caret. */
+export function focusAnchoredPane(document: Document, id: string): void {
+  focusOwnerStore.claim(id)
+  const pane = [...document.querySelectorAll<HTMLElement>(PANE_SELECTOR)].find(element => element.dataset.discussionId === id)
+  pane?.querySelector<HTMLTextAreaElement>(COMPOSER_INPUT)?.focus({ preventScroll: true })
+}

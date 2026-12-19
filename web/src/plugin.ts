@@ -1,6 +1,7 @@
 import { createElement, Fragment } from "react"
 import type { LeafAppPlugin } from "@redbamboo/utility"
 import { NovaApp } from "./App"
+import { NovaAnchorsService } from "./components/nova-anchors"
 import { VoiceCallService } from "./components/voice-call-service"
 import { VoiceSessionSettingsPanel } from "./components/voice-call-settings"
 import { NovaSettingsPanel } from "./components/NovaSettingsPanel"
@@ -14,8 +15,10 @@ import { getFloatingNovaSupport } from "./components/floating-nova-support"
 import { runUiSurfaceAction } from "@redbamboo/utility"
 import { ASK_NOVA_PROVIDERS } from "./lib/ask-nova-actions"
 
+// Anchored panes render here, so they live where the shell mounts its services: in every app on a shell that
+// mounts them inside the dock host, in Nova only (rendered by the page) on one that does not.
 function NovaShellServices() {
-  return createElement(Fragment, null, createElement(VoiceCallService), createElement(FloatingNovaService))
+  return createElement(Fragment, null, createElement(VoiceCallService), createElement(FloatingNovaService), createElement(NovaAnchorsService))
 }
 
 export const plugin: LeafAppPlugin = {

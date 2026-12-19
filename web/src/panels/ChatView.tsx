@@ -3,7 +3,7 @@ import { useState, useCallback, useContext, useDeferredValue, useEffect, useLayo
 import { useParams, useNavigate, useLocation } from "react-router-dom"
 import { JournalView } from "../components/journal/journal-view"
 import { JOURNAL_ROUTE, isJournalPath, journalPath } from "../lib/journal"
-import { MasterDetailLayout, PanelHeader, Popover, PopoverContent, PopoverHeader, PopoverTitle, PopoverTrigger, Tabs, TabsList, TabsTrigger, useDockController, useDockDragSource, useToast, useUiEnvironment } from "@redbamboo/ui"
+import { MasterDetailLayout, PanelHeader, Popover, PopoverContent, PopoverHeader, PopoverTitle, PopoverTrigger, Tabs, TabsList, TabsTrigger, useDockController, useToast, useUiEnvironment } from "@redbamboo/ui"
 import { useOfflineSessionNodes } from "@redbamboo/chat"
 import { useDiscussionToolFields } from "../hooks/use-discussion-tool-fields"
 import { ConversationActionsMenu, EditableTitle, MESSAGE_PARAM, SessionInfoButton, createProviderUsageReset, createSessionNodeSettingsClient, type SessionInferenceSettingsClient, ShareDialog, discussionShareSource, messageDeepLinkStep, useConversationShortcuts, useGoToMessage, useShare, useTitleUpdate, withoutMessageParam, usePushToTalkSettings, type ProviderUsageSnapshot, type AccessLevel, type UploadedAttachment, type SessionInfoSkills } from "@redbamboo/chat"
@@ -40,8 +40,6 @@ import { discussionGroupPreferences, discussionIconMode, getSettings, saveDiscus
 import { api } from "../lib/api"
 import { findCurrentLive, findLiveHeartbeatPair } from "../lib/live-heartbeat"
 import { getAdjacentSidebarDiscussion, getSidebarDiscussionOrder } from "../lib/discussion-navigation"
-import { createDiscussionTitleResolver } from "../lib/discussion-display-title"
-import { useDiscussionDisplayDay } from "../components/discussion/discussion-display-day"
 import {
   FLOATING_NOVA_NAVIGATION_EVENT,
   FLOATING_NOVA_SHORTCUT_LIST,
@@ -61,15 +59,14 @@ import { useVoiceCallSurface } from "../lib/voice-call-surface"
 import { VoiceSessionPanel, voiceSessionPanelProps } from "../components/voice-session-panel"
 import { modelDigestClient } from "../lib/model-digest"
 import { DiscussionPane, attachmentTransport, discussionQueueTransport, resolveImageSrc, useTranscriptPayloadLinks } from "./DiscussionPane"
-import { ANCHOR_ICON, AnchoredPane } from "./AnchoredPane"
-import { useAnchoredShared } from "../hooks/use-anchored-shared"
+import { ANCHOR_ICON } from "./AnchoredPane"
+import { PageAnchorPanes } from "../components/nova-anchors"
 import { useAnchorSlots } from "../hooks/use-anchor-slots"
-import { navigateCodeRed, usePaneActions, usePaneEnvironment } from "../hooks/use-pane-services"
+import { navigateCodeRed, useDiscussionTitleOf, usePaneActions, usePaneEnvironment } from "../hooks/use-pane-services"
 import { useCentreMounted, useFocusOwner } from "../hooks/use-focus-owner"
-import { focusOwnerStore } from "../lib/focus-owner"
-import { DISCUSSION_ARCHIVED_EVENT } from "../hooks/use-discussions"
-import { chooseHook, inertDockDragSource } from "../lib/dock-skew"
-import { anchorMenuState, anchorPanelId, anchorStillOpen, anchorsOnScreen, firstFreeSlot, focusedPane, paneInputProps, pressOnSurface, routeCentre, slotOf } from "../lib/anchor-slots"
+import { focusAnchoredPane as focusPane, focusOwnerStore } from "../lib/focus-owner"
+import { anchorsAvailable, useAnchorDragSource } from "../hooks/anchor-drag-source"
+import { anchorMenuState, anchorPanelId, anchorsOnScreen, firstFreeSlot, focusedPane, paneInputProps, pressOnSurface, routeCentre, slotOf } from "../lib/anchor-slots"
 import type { DiscussionInfo } from "../lib/types"
 
 const nodeSettingsClient = createSessionNodeSettingsClient(api)
@@ -81,11 +78,6 @@ const inferenceSettingsClient: SessionInferenceSettingsClient = {
 
 const COMPOSER_INPUT = '[data-slot="composer"] textarea'
 const NO_ANCHORED: ReadonlySet<string> = new Set()
-// A host older than Nova's packages lacks the dock's external drag: anchors are then unavailable, not fatal.
-// Chosen once here, so every render calls the same hook.
-const anchorDragSource = chooseHook(useDockDragSource, inertDockDragSource)
-const useAnchorDragSource = anchorDragSource.hook
-const anchorsAvailable = anchorDragSource.available
 
 function keepComposerFocus(event: ReactMouseEvent<HTMLDivElement>) {
   const row = (event.target as Element).closest?.('[data-discussion-id] [data-slot="item-list-row"]')
@@ -314,8 +306,6 @@ export function ChatView({
     refreshDelegationActivity,
     syncAndRefresh,
     viewOf,
-    openDiscussion,
-    setViewedDiscussionIds,
   } = disc
   // The centre's discussion, as DiscussionPane renders it.
   const activeView = viewOf(activeDiscussionId)
@@ -396,15 +386,10 @@ export function ChatView({
   // Shared with the panes service through the focus store; Float is a window of its own and keeps its own.
   const [floatFocusedId, setFloatFocusedId] = useState<string | null>(null)
   const { owner: ownerId } = useFocusOwner()
-  useCentreMounted(!floating)
+  useCentreMounted(!floating, activeDiscussionId, !journalOpen)
   const focusedDiscussionId = floating ? floatFocusedId : ownerId
   const setFocusedDiscussionId = floating ? setFloatFocusedId : focusOwnerStore.claim
-  const focusAnchoredPane = useCallback((id: string) => {
-    setFocusedDiscussionId(id)
-    const pane = [...environment.document.querySelectorAll<HTMLElement>('[data-slot="nova-anchored-pane"]')]
-      .find(element => element.dataset.discussionId === id)
-    pane?.querySelector<HTMLTextAreaElement>(COMPOSER_INPUT)?.focus({ preventScroll: true })
-  }, [environment.document])
+  const focusAnchoredPane = useCallback((id: string) => focusPane(environment.document, id), [environment.document])
 
   // The centre's own discussion went to a pane: the centre empties (through the clear-selection path below)
   // and stays empty until something is picked.
@@ -435,32 +420,6 @@ export function ChatView({
     }
   }, [requestedDiscussionId, pendingDiscussionId, synchronizedDiscussionId, activeDiscussionId, selectDiscussion, clearDiscussionSelection])
 
-  // Docked anchored panes are on screen: the runtime keeps them current as it does the centre.
-  useEffect(() => {
-    if (!floating) setViewedDiscussionIds(anchoredIds)
-  }, [anchoredIds, floating, setViewedDiscussionIds])
-  useEffect(() => () => {
-    if (!floating) setViewedDiscussionIds([])
-  }, [floating, setViewedDiscussionIds])
-
-  // Once the list is loaded, a slot whose discussion is gone (deleted, rotated away) or archived frees itself.
-  const releaseAnchors = anchors.keep
-  useEffect(() => {
-    if (floating || discussionListLoadState !== "ready") return
-    const listed = new Map(discussions.map(discussion => [discussion.id, discussion] as const))
-    releaseAnchors(id => anchorStillOpen(listed, id))
-  }, [discussionListLoadState, discussions, floating, releaseAnchors])
-  // A close frees its slot when it commits, after the Undo window.
-  useEffect(() => {
-    if (floating) return
-    const onArchived = (event: Event) => {
-      const id = (event as CustomEvent<{ discussionId?: string }>).detail?.discussionId
-      if (id) releaseAnchors(other => other !== id)
-    }
-    environment.window.addEventListener(DISCUSSION_ARCHIVED_EVENT, onArchived)
-    return () => environment.window.removeEventListener(DISCUSSION_ARCHIVED_EVENT, onArchived)
-  }, [environment.window, floating, releaseAnchors])
-
   // Keep the existing conversation remount, but transfer input focus before paint.
   useLayoutEffect(() => {
     if (!activeDiscussion || discussionSelectionPending || restoreComposerFocusRef.current !== activeDiscussion.id) return
@@ -468,11 +427,7 @@ export function ChatView({
     discussionPaneRef.current?.querySelector<HTMLTextAreaElement>(COMPOSER_INPUT)?.focus({ preventScroll: true })
   }, [activeDiscussion, discussionSelectionPending])
 
-  const { language } = useUiText()
-  const now = useDiscussionDisplayDay()
-  const dailyLabel = uiText("dailyDiscussion")
-  const titleOf = useMemo(() => createDiscussionTitleResolver([...discussions, ...archivedDiscussions], { now, locale: language, dailyLabel }),
-    [discussions, archivedDiscussions, now, language, dailyLabel])
+  const { titleOf, dailyLabel } = useDiscussionTitleOf(discussions, archivedDiscussions)
   const activeDisplayTitle = activeDiscussion ? titleOf(activeDiscussion) : null
   const discussionClosed = activeDiscussion?.status === "archived" || activeDiscussion?.status === "archiving"
 
@@ -1703,41 +1658,6 @@ export function ChatView({
       )}
     </div>
   )
-  // What an anchored pane shares with the centre.
-  const anchoredShared = useAnchoredShared({
-    discussions,
-    archivedDiscussions,
-    titleOf,
-    groupingView: grouping.view,
-    projectGrouping,
-    delegationActivity,
-    backgroundTasksByDiscussion,
-    awaitingAnswerByDiscussion,
-    summaryViews: disc.summaryViews,
-    heartbeatAgents,
-    offlineSessionNodes,
-    thumbnails,
-    agents,
-    getAgent,
-    avatarRevision,
-    upstreamConnected,
-    maintenance,
-    providers,
-    pendingContext,
-    sendMessage,
-    sendInput,
-    interruptDiscussion,
-    answerQuestion,
-    decidePermission,
-    stopBackgroundTask,
-    loadEarlierMessages,
-    retryHistoryLoad,
-    rollbackDiscussion,
-    reopenDiscussion,
-    onOpenDiscussion: handleSelectDiscussion,
-    resolveEventLink,
-    speechBackend: paneSpeechBackend,
-  })
 
   const chatArea = (
     <DiscussionPane
@@ -1973,29 +1893,7 @@ export function ChatView({
       resolveFileLink={resolveFileLink}
       onJumpToMessage={jumpToMessage}
     />
-    {!floating && anchors.slots.map((id, slot) => {
-      if (!id) return null
-      const view = viewOf(id)
-      return (
-        <AnchoredPane
-          key={slot}
-          slot={slot}
-          discussionId={id}
-          title={(view.discussion && titleOf(view.discussion)) || uiText("discussion")}
-          view={view}
-          shared={anchoredShared}
-          focused={focusedId === id}
-          showFocusRing={showFocusRing}
-          pushToTalkKey={pushToTalk.key}
-          stateActionBusy={stateActionBusyFor(id)}
-          onClose={anchors.free}
-          onFocusPane={setFocusedDiscussionId}
-          openDiscussion={openDiscussion}
-          openFile={openFileFor}
-          runStateAction={runStateAction}
-        />
-      )
-    })}
+    {!floating && <PageAnchorPanes />}
     {seekingEarlier && (
       <div
         role="status"

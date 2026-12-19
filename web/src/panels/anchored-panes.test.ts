@@ -6,13 +6,18 @@ const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf
 const chatView = read("./ChatView.tsx")
 const anchored = read("./AnchoredPane.tsx")
 const runtime = read("../hooks/use-discussions.ts")
+const service = read("../components/nova-anchors.tsx")
+const plugin = read("../plugin.ts")
 
 test("anchors exist in the standard presentation only, and count as viewed only while docked", () => {
   assert.match(chatView, /const anchors = useAnchorSlots\(!floating\)/)
   assert.match(chatView, /const dockEnabled = !floating && \(dockController\?\.enabled \?\? false\)\n  const anchorsDocked = anchorsAvailable && dockEnabled/)
   assert.match(chatView, /anchorsOnScreen\(anchors\.slots, anchorsDocked\)/)
-  assert.match(chatView, /if \(!floating\) setViewedDiscussionIds\(anchoredIds\)/)
-  assert.match(chatView, /\{!floating && anchors\.slots\.map\(/)
+  assert.match(service, /const docked = anchorsAvailable && \(dock\?\.enabled \?\? false\)\n  const anchoredIds = useMemo\(\(\) => anchorsOnScreen\(slots, docked\), \[slots, docked\]\)/)
+  // The panes are the panes runtime's, not the page's: the page views its centre only and renders no pane itself.
+  assert.doesNotMatch(chatView, /setViewedDiscussionIds/)
+  assert.doesNotMatch(chatView, /<AnchoredPane\b/)
+  assert.match(chatView, /\{!floating && <PageAnchorPanes \/>\}/)
   // The row menu item exists while the dock is on (disabled on a host too old to anchor); the drags only while panes can dock.
   assert.match(chatView, /if \(!dockEnabled\) return undefined/)
   assert.match(chatView, /onRowPointerDown=\{anchorsDocked \? handleRowPointerDown : undefined\}/)
@@ -35,22 +40,24 @@ test("each slot is a dock panel with its own pane, session stats and file links,
 test("anchored panes render outside the centre's wrapper, so a press in one never focuses the centre", () => {
   const centre = chatView.indexOf('data-slot="nova-discussion-pane"')
   const centreEnd = chatView.indexOf("{voicePane}", centre)
-  const panes = chatView.indexOf("{!floating && anchors.slots.map(")
+  const panes = chatView.indexOf("{!floating && <PageAnchorPanes />}")
   assert.ok(centre !== -1 && centreEnd !== -1 && panes !== -1)
   assert.ok(panes < centre || panes > centreEnd)
   assert.match(chatView.slice(centre, centreEnd), /onPointerDownCapture=\{focusCentre\}\s+onFocusCapture=\{focusCentre\}/)
   assert.match(anchored, /onPointerDownCapture=\{claimFocus\}\s+onFocusCapture=\{claimFocus\}/)
 })
 
-test("a slot frees itself when its discussion's close commits or it leaves the loaded list", () => {
+test("a slot frees itself when its discussion's close commits or it leaves the loaded list: in the panes service", () => {
   const commit = runtime.slice(runtime.indexOf("const commitArchive = useCallback("), runtime.indexOf("} catch (err) {", runtime.indexOf("const commitArchive = useCallback(")))
   assert.match(commit, /await api\.delete\(`\/api\/apps\/nova\/discussions\/\$\{id\}`\)[\s\S]*dispatchEvent\(new CustomEvent\(DISCUSSION_ARCHIVED_EVENT, \{ detail: \{ discussionId: id \} \}\)\)/)
   // Nothing fires while the Undo window is open: archiveDiscussion itself never dispatches it.
   const archive = runtime.slice(runtime.indexOf("const archiveDiscussion = useCallback("), runtime.indexOf("const dismissDiscussion = useCallback("))
   assert.doesNotMatch(archive, /DISCUSSION_ARCHIVED_EVENT/)
-  assert.match(chatView, /environment\.window\.addEventListener\(DISCUSSION_ARCHIVED_EVENT, onArchived\)/)
-  assert.match(chatView, /if \(id\) releaseAnchors\(other => other !== id\)/)
-  assert.match(chatView, /if \(floating \|\| discussionListLoadState !== "ready"\) return\s+const listed = [^\n]+\s+releaseAnchors\(id => anchorStillOpen\(listed, id\)\)/)
+  assert.match(service, /environment\.window\.addEventListener\(DISCUSSION_ARCHIVED_EVENT, onArchived\)/)
+  assert.match(service, /if \(id\) releaseAnchors\(other => other !== id\)/)
+  assert.match(service, /if \(discussionListLoadState !== "ready"\) return\s+const listed = [^\n]+\s+releaseAnchors\(id => anchorStillOpen\(listed, id\)\)/)
+  // The page no longer runs either.
+  assert.doesNotMatch(chatView, /releaseAnchors|DISCUSSION_ARCHIVED_EVENT/)
 })
 
 test("routes to an anchored discussion focus its pane and keep the centre", () => {
@@ -87,5 +94,25 @@ test("an anchored pane and its body are memoised, so a render of the host for an
   // The placeholder is one element, not a new one per render.
   assert.match(anchored, /const ANCHOR_PLACEHOLDER = <AnchorPlaceholder \/>/)
   assert.match(anchored, /placeholder=\{ANCHOR_PLACEHOLDER\}/)
-  assert.match(chatView, /const anchoredShared = useAnchoredShared\(\{/)
+  assert.match(service, /const shared = useAnchoredShared\(\{/)
+})
+
+test("the panes service mounts a panes-only runtime while a slot is docked, and never selects a centre", () => {
+  assert.match(plugin, /createElement\(NovaAnchorsService\)/)
+  // No runtime without an anchored, docked slot; its own provider otherwise.
+  assert.match(service, /if \(anchoredIds\.length === 0\) return null\s+return \(\s+<NovaRuntimeProvider>\s+<AnchoredPanes anchoredIds=\{anchoredIds\} \/>/)
+  // It views exactly the anchored ids, and clears them on unmount.
+  assert.match(service, /setViewedDiscussionIds\(anchoredIds\)/)
+  assert.match(service, /useEffect\(\(\) => \(\) => setViewedDiscussionIds\(\[\]\), \[setViewedDiscussionIds\]\)/)
+  // Nothing in it selects, clears or reads a centre from the runtime.
+  assert.doesNotMatch(service, /\bselectDiscussion\(|clearDiscussionSelection|activeDiscussion|setReadAcknowledgementPaused/)
+})
+
+test("each runtime acknowledges reads only for what it has on screen", () => {
+  // Every acknowledgement outside openDiscussion is gated on the runtime's own viewed set.
+  assert.match(runtime, /if \(isViewing && typeof conversationRevision === "number"\)\s+void acknowledgeRead\(discussionId, conversationRevision\)/)
+  assert.match(runtime, /if \(invalidationAction\(isOnScreen\(discId\)\) === "mark-stale"\) return\s+await catchUpMessages\(discId\)\s+if \(conversationRevision !== undefined\)\s+await acknowledgeRead\(discId, conversationRevision\)/)
+  // openDiscussion is called by the page for its centre and by a pane for its own discussion, each in its own runtime.
+  assert.match(anchored, /useEffect\(\(\) => \{ openDiscussion\(discussionId\) \}/)
+  assert.doesNotMatch(chatView, /openDiscussion\(/)
 })

@@ -78,3 +78,18 @@ test("watching a document releases on pointerdown and focusin outside the panes,
   stop()
   assert.equal(listeners.size, 0)
 })
+
+test("the centre's discussion and whether it is on screen are shared, and only while a centre is mounted", () => {
+  const store = new FocusOwnerStore()
+  store.setCentre("A")
+  assert.deepEqual(store.getSnapshot(), { owner: null, centreMounted: false, centreId: null, centreOnScreen: false })
+  const leave = store.mountCentre()
+  assert.deepEqual(store.getSnapshot(), { owner: null, centreMounted: true, centreId: "A", centreOnScreen: true })
+  // Under the Journal the centre is the default owner but not a chat on screen.
+  store.setCentre("A", false)
+  assert.deepEqual(store.getSnapshot(), { owner: null, centreMounted: true, centreId: "A", centreOnScreen: false })
+  store.setCentre(null)
+  assert.equal(store.getSnapshot().centreOnScreen, false)
+  leave()
+  assert.equal(store.getSnapshot().centreId, null)
+})

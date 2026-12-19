@@ -78,3 +78,16 @@ export function reuseIfUnchanged<T extends object>(previous: T | undefined, next
   if (keys.length !== Object.keys(previous).length) return next
   return keys.every(key => Object.is(previous[key], next[key])) ? previous : next
 }
+
+/**
+ * The page's runtime views the centre and nothing else: the anchored panes belong to the panes runtime,
+ * so no discussion is on screen in two runtimes and only one acknowledges its reads.
+ */
+export function pageViewedSet(centreId: string | null): ViewedSet {
+  return { centreId, viewedIds: NO_VIEWED_IDS }
+}
+
+/** The panes runtime never selects a centre: what it views is exactly the anchored discussions on screen. */
+export function panesViewedSet(anchoredIds: Iterable<string>): ViewedSet {
+  return { centreId: null, viewedIds: nextViewedIds(NO_VIEWED_IDS, anchoredIds) }
+}
