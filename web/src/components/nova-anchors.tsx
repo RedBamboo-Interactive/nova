@@ -25,7 +25,9 @@ import { api } from "../lib/api"
  * only says so, and the page renders the same panes through `PageAnchorPanes`.
  */
 export function NovaAnchorsService() {
-  const inDock = useDockController() !== null
+  const dock = useDockController()
+  const { document } = useUiEnvironment()
+  const inDock = dock !== null && document.documentElement.dataset.leafWindow !== "secondary"
   useLayoutEffect(() => anchorsHostStore.publish(inDock), [inDock])
   return inDock ? <NovaAnchorsHost /> : null
 }

@@ -9,15 +9,17 @@ const runtime = read("../hooks/use-discussions.ts")
 const service = read("../components/nova-anchors.tsx")
 const plugin = read("../plugin.ts")
 
-test("anchors exist in the standard presentation only, and count as viewed only while docked", () => {
-  assert.match(chatView, /const anchors = useAnchorSlots\(!floating\)/)
-  assert.match(chatView, /const dockEnabled = !floating && \(dockController\?\.enabled \?\? false\)\n  const anchorsDocked = anchorsAvailable && dockEnabled/)
+test("anchors belong to the full Nova window, and count as viewed only while docked", () => {
+  assert.match(chatView, /const anchors = useAnchorSlots\(!floating && !secondaryWindow\)/)
+  assert.match(chatView, /const dockEnabled = !floating && !secondaryWindow && \(dockController\?\.enabled \?\? false\)\n  const anchorsDocked = anchorsAvailable && dockEnabled/)
   assert.match(chatView, /anchorsOnScreen\(anchors\.slots, anchorsDocked\)/)
   assert.match(service, /const docked = anchorsAvailable && \(dock\?\.enabled \?\? false\)\n  const anchoredIds = useMemo\(\(\) => anchorsOnScreen\(slots, docked\), \[slots, docked\]\)/)
+  assert.match(chatView, /detailOnly=\{secondaryWindow\}/)
+  assert.match(service, /const inDock = dock !== null && document\.documentElement\.dataset\.leafWindow !== "secondary"/)
   // The panes are the panes runtime's, not the page's: the page views its centre only and renders no pane itself.
   assert.doesNotMatch(chatView, /setViewedDiscussionIds/)
   assert.doesNotMatch(chatView, /<AnchoredPane\b/)
-  assert.match(chatView, /\{!floating && <PageAnchorPanes \/>\}/)
+  assert.match(chatView, /\{!floating && !secondaryWindow && <PageAnchorPanes \/>\}/)
   // The row menu item exists while the dock is on (disabled on a host too old to anchor); the drags only while panes can dock.
   assert.match(chatView, /if \(!dockEnabled\) return undefined/)
   assert.match(chatView, /onRowPointerDown=\{anchorsDocked \? handleRowPointerDown : undefined\}/)
@@ -40,7 +42,7 @@ test("each slot is a dock panel with its own pane, session stats and file links,
 test("anchored panes render outside the centre's wrapper, so a press in one never focuses the centre", () => {
   const centre = chatView.indexOf('data-slot="nova-discussion-pane"')
   const centreEnd = chatView.indexOf("{voicePane}", centre)
-  const panes = chatView.indexOf("{!floating && <PageAnchorPanes />}")
+  const panes = chatView.indexOf("{!floating && !secondaryWindow && <PageAnchorPanes />}")
   assert.ok(centre !== -1 && centreEnd !== -1 && panes !== -1)
   assert.ok(panes < centre || panes > centreEnd)
   assert.match(chatView.slice(centre, centreEnd), /onPointerDownCapture=\{focusCentre\}\s+onFocusCapture=\{focusCentre\}/)

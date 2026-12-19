@@ -222,6 +222,7 @@ export function ChatView({
   const disc = useDisc()
   const environment = useUiEnvironment()
   const floating = presentation === "floating"
+  const secondaryWindow = !floating && environment.document.documentElement.dataset.leafWindow === "secondary"
   const openAppSearch = useContext(DiscussionSearchOpenContext)
   const [floatingSearchOpen, setFloatingSearchOpen] = useState(false)
   const openSearch = openAppSearch ?? (() => setFloatingSearchOpen(true))
@@ -323,9 +324,9 @@ export function ChatView({
 
   // Anchored panes (standard presentation only): discussions pinned in dock panels beside the centre.
   // Their panels dock exactly while the dock is on; on narrow screens they unmount and the slots stay.
-  const anchors = useAnchorSlots(!floating)
+  const anchors = useAnchorSlots(!floating && !secondaryWindow)
   const dockController = useDockController()
-  const dockEnabled = !floating && (dockController?.enabled ?? false)
+  const dockEnabled = !floating && !secondaryWindow && (dockController?.enabled ?? false)
   const anchorsDocked = anchorsAvailable && dockEnabled
   const anchoredIds = useMemo(() => anchorsOnScreen(anchors.slots, anchorsDocked), [anchors.slots, anchorsDocked])
   const anchoredSet = useMemo<ReadonlySet<string>>(() => new Set(anchoredIds), [anchoredIds])
@@ -1316,6 +1317,16 @@ export function ChatView({
         )
       }
     >
+      {secondaryWindow && (
+        <ChatHeaderAction
+          icon="ph-bold ph-chat-circle-dots"
+          label={uiText("searchDiscussions")}
+          title={uiText("searchDiscussionsCtrlShiftF")}
+          iconOnly
+          aria-haspopup="dialog"
+          onClick={openSearch}
+        />
+      )}
       {!!activeDiscussion.worktrees?.length && (
         <ChatHeaderAction
           icon="ph-bold ph-git-branch"
@@ -1655,6 +1666,11 @@ export function ChatView({
         <div className="text-center">
           <i className="ph-bold ph-star text-3xl mx-auto mb-3 opacity-30" />
           <p className="text-sm mb-4">{uiText("startAConversation")}</p>
+          {secondaryWindow && (
+            <button type="button" onClick={openSearch} className="mr-2 rounded bg-overlay-10 px-3 py-1.5 text-xs text-contrast hover:bg-overlay-15">
+              {uiText("searchDiscussions")}
+            </button>
+          )}
           <button
             onClick={openNewDiscussion}
             className="text-xs px-3 py-1.5 rounded bg-overlay-10 hover:bg-overlay-15 text-contrast transition-colors"
@@ -1790,7 +1806,8 @@ export function ChatView({
         </div>
       )}
       <MasterDetailLayout
-        layoutKey={floating ? undefined : "nova-discussions"}
+        detailOnly={secondaryWindow}
+        layoutKey={floating || secondaryWindow ? undefined : "nova-discussions"}
         presentation={floating ? "compact" : "responsive"}
         className={!floating ? `nova-chat-layout${showAvatar ? " nova-chat-layout--mobile-avatar" : ""}` : undefined}
         mobileLabels={[uiText("discussions"), uiText("nav.chat")]}
@@ -1904,7 +1921,7 @@ export function ChatView({
       resolveFileLink={resolveFileLink}
       onJumpToMessage={jumpToMessage}
     />
-    {!floating && <PageAnchorPanes />}
+    {!floating && !secondaryWindow && <PageAnchorPanes />}
     {seekingEarlier && (
       <div
         role="status"
