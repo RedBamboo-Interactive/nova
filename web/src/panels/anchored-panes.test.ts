@@ -26,7 +26,7 @@ test("anchors exist in the standard presentation only, and count as viewed only 
 
 test("each slot is a dock panel with its own pane, session stats and file links, opened on mount", () => {
   assert.match(anchored, /<DockPanel\s+id=\{anchorPanelId\(slot\)\}\s+title=\{title\}\s+icon=\{ANCHOR_ICON\}\s+tabs=\{false\}\s+defaultZone="right"/)
-  assert.match(anchored, /export const ANCHOR_ICON = "ph-fill ph-push-pin"/)
+  assert.match(read("../lib/anchor-slots.ts"), /export const ANCHOR_ICON = "ph-fill ph-push-pin"/)
   assert.match(anchored, /onClose=\{close\}/)
   assert.match(anchored, /useEffect\(\(\) => \{ openDiscussion\(discussionId\) \}, \[discussionId, openDiscussion\]\)/)
   assert.match(anchored, /useSessionStats\(discussion\?\.sessionId, view\.isStreaming, statsDiscussion\)/)

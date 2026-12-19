@@ -4,12 +4,11 @@ import type { MessageBlock } from "@redbamboo/chat"
 import { useUiText } from "../localization"
 import { DiscussionPane, type DiscussionPaneProps } from "./DiscussionPane"
 import { useSessionStats } from "../hooks/use-session-stats"
-import { anchorPanelId, paneInputProps } from "../lib/anchor-slots"
+import { ANCHOR_ICON, anchorPanelId, paneInputProps } from "../lib/anchor-slots"
 import type { DiscussionView } from "../hooks/use-discussions"
 import type { AgentInfo } from "../lib/types"
 import type { StateAction } from "../lib/discussion-state"
 
-export const ANCHOR_ICON = "ph-fill ph-push-pin"
 /** The share of the dock frame an anchored pane takes when it first sizes its zone, as Artifacts does. */
 const ANCHOR_PANEL_SHARE = "26.3259%"
 

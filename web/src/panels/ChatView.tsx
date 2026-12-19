@@ -59,14 +59,14 @@ import { useVoiceCallSurface } from "../lib/voice-call-surface"
 import { VoiceSessionPanel, voiceSessionPanelProps } from "../components/voice-session-panel"
 import { modelDigestClient } from "../lib/model-digest"
 import { DiscussionPane, attachmentTransport, discussionQueueTransport, resolveImageSrc, useTranscriptPayloadLinks } from "./DiscussionPane"
-import { ANCHOR_ICON } from "./AnchoredPane"
 import { PageAnchorPanes } from "../components/nova-anchors"
 import { useAnchorSlots } from "../hooks/use-anchor-slots"
+import { useDiscussionPaneHover } from "../hooks/use-discussion-pane-hover"
 import { navigateCodeRed, useDiscussionTitleOf, usePaneActions, usePaneEnvironment } from "../hooks/use-pane-services"
 import { useCentreMounted, useFocusOwner } from "../hooks/use-focus-owner"
 import { focusAnchoredPane as focusPane, focusOwnerStore } from "../lib/focus-owner"
 import { anchorsAvailable, useAnchorDragSource } from "../hooks/anchor-drag-source"
-import { anchorMenuState, anchorPanelId, anchorsOnScreen, firstFreeSlot, focusedPane, paneInputProps, pressOnSurface, routeCentre, slotOf } from "../lib/anchor-slots"
+import { ANCHOR_ICON, anchorMenuState, anchorPanelId, anchorsOnScreen, firstFreeSlot, focusedPane, paneInputProps, pressOnSurface, routeCentre, slotOf } from "../lib/anchor-slots"
 import type { DiscussionInfo } from "../lib/types"
 
 const nodeSettingsClient = createSessionNodeSettingsClient(api)
@@ -346,6 +346,11 @@ export function ChatView({
     defaultDiscussionId,
   )
   const discussionSelectionPending = !isDiscussionSelectionCurrent(synchronizedDiscussionId, activeDiscussionId)
+  const onDiscussionRowHover = useDiscussionPaneHover(
+    discussionPaneRef,
+    journalOpen || discussionSelectionPending ? null : activeDiscussionId,
+    anchoredSet,
+  )
   // Give the selected row and chat frame a paint before mounting a large cached transcript.
   const renderedDiscussionId = useDeferredValue(synchronizedDiscussionId)
   const historyRenderPending = renderedDiscussionId !== synchronizedDiscussionId
@@ -1791,7 +1796,9 @@ export function ChatView({
         sidebar={
         <>
           {sidebarHeader}
-          <div className="flex-1 overflow-hidden" onMouseDownCapture={keepComposerFocus}>
+          <div className="flex-1 overflow-hidden" onMouseDownCapture={keepComposerFocus}
+            onPointerOver={floating ? undefined : onDiscussionRowHover}
+            onPointerOut={floating ? undefined : onDiscussionRowHover}>
             <DiscussionThumbnailCacheContext.Provider value={thumbnails}>
               <LiveQuotaContext.Provider value={liveQuota}>
                 <DiscussionSidebar
@@ -1804,6 +1811,7 @@ export function ChatView({
                   awaitingAnswer={awaitingAnswerByDiscussion}
                   summaryViews={disc.summaryViews}
                   activeDiscussionId={synchronizedDiscussionId ?? activeDiscussionId}
+                  anchoredDiscussionIds={anchoredSet}
                   onSelect={handleSelectDiscussion}
                   onArchive={handleCloseDiscussion}
                   onRotate={handleRotateDiscussion}

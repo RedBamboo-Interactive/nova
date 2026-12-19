@@ -21,6 +21,7 @@ import { createDiscussionTitleResolver, discussionTitleLookup } from "../../lib/
 import { useDiscussionDisplayDay } from "./discussion-display-day"
 import type { DiscussionSummaryView } from "../../lib/discussion-summaries"
 import { STATE_COLOURS, discussionStateResolver, strongestState, type AwaitingAnswer, type DiscussionState } from "../../lib/discussion-state"
+import { ANCHOR_ICON } from "../../lib/anchor-slots"
 
 /** Row actions that act through the open discussion's header, so they open it first. */
 export type DiscussionRowAction = "voice" | "info" | "artifacts" | "rename" | "share"
@@ -46,6 +47,17 @@ function DiscussionStateSquare({ state }: { state: DiscussionState }) {
 function DiscussionUnreadDot() {
   const { t: uiText } = useUiText()
   return <span aria-label={uiText("unread")} className="w-2 h-2 rounded-full bg-accent-teal shrink-0" />
+}
+
+function DiscussionRowTitle({ title, anchored }: { title: string; anchored: boolean }) {
+  if (!anchored) return title
+  const label = translateUi("alreadyAnchored")
+  return (
+    <span className="flex min-w-0 items-center gap-1.5">
+      <i role="img" aria-label={label} title={label} className={`${ANCHOR_ICON} shrink-0 text-text-muted`} />
+      <span className="truncate">{title}</span>
+    </span>
+  )
 }
 
 function DiscussionRowVisual({ state, icon, mode, agent, preview, dimmed }: {
@@ -112,6 +124,7 @@ interface Props {
   awaitingAnswer?: Record<string, AwaitingAnswer>
   summaryViews?: Record<string, DiscussionSummaryView>
   activeDiscussionId: string | null
+  anchoredDiscussionIds?: ReadonlySet<string>
   onSelect: (id: string) => void
   onArchive: (id: string) => void
   onRotate: (id: string) => void
@@ -150,7 +163,7 @@ interface Props {
 
 const NO_HEARTBEATS: ReadonlySet<string | null> = new Set()
 
-export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, offlineSessionNodes, loadState, onRetryLoad, delegationActivity, backgroundTasks, awaitingAnswer = {}, summaryViews, activeDiscussionId, onSelect, onArchive, onRotate, onDismiss, onRowAction, onUpdateTitle, onFloat, onStop, anchorFor, onRowPointerDown, getAgent, heartbeatAgents = NO_HEARTBEATS, iconMode = "agent-avatar", grouping = null, groupingEnabled = false, refineTitles, groupingLoading = false, groupingUnavailable = false, groupingRetryPending = false, onRetryGrouping, collapsedGroups, onToggleGroup, groupSort, onReorderGroups, archiveMode = false, archiveQuery = "", archiveHasMore = false, onArchiveQueryChange, onExitArchiveMode, onLoadMoreArchived }: Props) {
+export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, offlineSessionNodes, loadState, onRetryLoad, delegationActivity, backgroundTasks, awaitingAnswer = {}, summaryViews, activeDiscussionId, anchoredDiscussionIds, onSelect, onArchive, onRotate, onDismiss, onRowAction, onUpdateTitle, onFloat, onStop, anchorFor, onRowPointerDown, getAgent, heartbeatAgents = NO_HEARTBEATS, iconMode = "agent-avatar", grouping = null, groupingEnabled = false, refineTitles, groupingLoading = false, groupingUnavailable = false, groupingRetryPending = false, onRetryGrouping, collapsedGroups, onToggleGroup, groupSort, onReorderGroups, archiveMode = false, archiveQuery = "", archiveHasMore = false, onArchiveQueryChange, onExitArchiveMode, onLoadMoreArchived }: Props) {
   const { t: uiText, language, locale } = useUiText()
   const sidebarSelectionId = resolveLiveSidebarSelection(discussions, activeDiscussionId)
   const { live, chat } = useMemo(() => {
@@ -188,6 +201,7 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
 
   const renderLiveItem = useCallback((discussion: DiscussionInfo) => {
     const title = titleOf(discussion) ?? dailyLabel
+    const anchored = anchoredDiscussionIds?.has(discussion.id) ?? false
     const unread = isDiscussionUnread(discussion)
     const state = stateOf(discussion)
     const agent = getAgent?.(discussion.agentId)
@@ -213,7 +227,7 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
         data-discussion-selected={discussion.id === sidebarSelectionId || undefined}
       >
       <ItemListRow
-        selected={discussion.id === sidebarSelectionId}
+        selected={discussion.id === sidebarSelectionId || anchored}
         onClick={() => onSelect(discussion.id)}
         icon={
           <LiveQuotaBorder discussion={discussion} discussionTitle={title}>
@@ -226,7 +240,7 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
           discussion.id === liveDividerAfter ? "border-b-0" : "",
           unread ? "[&_[data-slot=item-list-title]]:font-semibold" : "",
         ].filter(Boolean).join(" ")}
-        title={<span className="text-status-live">{title}</span>}
+        title={<span className="text-status-live"><DiscussionRowTitle title={title} anchored={anchored} /></span>}
         subtitle={locale.relativeFrom(new Date(discussion.lastActivity))}
         trailing={
           <div className="flex items-center gap-1.5">
@@ -240,12 +254,13 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
       />
       </DiscussionRowTarget>
     )
-  }, [sidebarSelectionId, activeDiscussionId, liveDividerAfter, onSelect, onRotate, onRowAction, onFloat, anchorFor, onRowPointerDown, getAgent, stateOf, titleOf])
+  }, [sidebarSelectionId, activeDiscussionId, anchoredDiscussionIds, liveDividerAfter, onSelect, onRotate, onRowAction, onFloat, anchorFor, onRowPointerDown, getAgent, stateOf, titleOf, dailyLabel, locale, offlineSessionNodes])
 
   const renderChatItem = useCallback((discussion: DiscussionInfo) => {
     const label = discussionLabel(discussion, grouping)
     // Only an archived row is dimmed: a stopped one says so with its grey square, the row's only state signal.
     const archived = discussion.status === "archived"
+    const anchored = !archived && (anchoredDiscussionIds?.has(discussion.id) ?? false)
     const stoppable = discussion.status !== "archived" && discussion.status !== "stopped"
     const unread = !archived && isDiscussionUnread(discussion)
     const state = stateOf(discussion)
@@ -286,7 +301,7 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
         data-discussion-selected={discussion.id === activeDiscussionId || undefined}
       >
       <ItemListRow
-        selected={discussion.id === activeDiscussionId}
+        selected={discussion.id === activeDiscussionId || anchored}
         onClick={() => onSelect(discussion.id)}
         icon={
           <DiscussionRowVisual state={state} mode={iconMode} icon={groupingIcon(label?.icon)} agent={agent}
@@ -299,7 +314,7 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
           : unread ? "[&_[data-slot=item-list-title]]:text-contrast [&_[data-slot=item-list-title]]:font-semibold"
           : "",
         ].filter(Boolean).join(" ")}
-        title={sidebarDiscussionTitle(discussion, refineTitles ? label?.label : undefined)}
+        title={<DiscussionRowTitle title={sidebarDiscussionTitle(discussion, refineTitles ? label?.label : undefined)} anchored={anchored} />}
         badge={<DiscussionBehaviourMarks discussion={discussion} />}
         subtitle={<span className="flex min-w-0 items-baseline gap-1.5"><span className="shrink-0">{locale.relativeFrom(new Date(discussion.lastActivity))}</span>{label && iconMode !== "agent-avatar" && agent && <span>· {agent.name}</span>}{discussion.ownedBy && <span>· {formatOwningApp(discussion.ownedBy.app)}</span>}</span>}
         trailing={
@@ -318,7 +333,7 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
       />
       </DiscussionRowTarget>
     )
-  }, [activeDiscussionId, onSelect, onArchive, onDismiss, onRowAction, onUpdateTitle, onFloat, onStop, anchorFor, onRowPointerDown, getAgent, iconMode, stateOf, grouping, refineTitles])
+  }, [activeDiscussionId, anchoredDiscussionIds, onSelect, onArchive, onDismiss, onRowAction, onUpdateTitle, onFloat, onStop, anchorFor, onRowPointerDown, getAgent, iconMode, stateOf, grouping, refineTitles, locale, offlineSessionNodes])
 
   const renderArchivedItem = useCallback((discussion: DiscussionInfo) => {
     const item = discussion as ArchiveDiscussionItem

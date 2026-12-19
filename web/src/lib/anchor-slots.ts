@@ -8,6 +8,7 @@
  */
 export const ANCHOR_SLOT_COUNT = 3
 export const ANCHOR_STORAGE_KEY = "nova-anchors"
+export const ANCHOR_ICON = "ph-fill ph-push-pin"
 const ANCHOR_STORAGE_VERSION = 1
 
 export type AnchorSlots = readonly (string | null)[]
