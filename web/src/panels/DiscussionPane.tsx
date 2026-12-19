@@ -1,5 +1,5 @@
 import { translateUi, useUiText } from "../localization"
-import { memo, useCallback, useMemo, useState, type ReactNode } from "react"
+import { memo, useCallback, useMemo, useRef, useState, type ReactNode } from "react"
 import { useNavigate } from "react-router-dom"
 import { normalizeIcon, useToast, useUiEnvironment } from "@redbamboo/ui"
 import { ChatPanel, ChatBlockRenderersProvider, CardHostProvider, PendingContextAttachment, eventInputMessageUid, fetchTranscriptPayload, parseEventPart, useChatJobs, useComposerFocusSettings, useOfflineSessionNodes, useMaintenanceStatus, type AttachmentTransport, type ChatJob, type ComposerAutoFocusMode, type ChatInputPart, type ChatQueueSnapshot, type ChatQueueTransport, type ChatQueuedItem, type EventQueueStatus, type ImageAttachment, type MessageBlock, type OutgoingMessageDraft, type ParsedEvent, type PermissionDecisionPayload, type QuestionAnswerPayload, type RenderEventDetails, type ResolveEventQueueStatus, type SendOptions, type TranscriptPayloadLoader, type TranscriptPayloadRef, type UploadedAttachment } from "@redbamboo/chat"
@@ -426,6 +426,20 @@ export const DiscussionPane = memo(function DiscussionPane({
       </div>
     )
   }, [permissionNotices, activeMessages])
+  const discussionNoticeRoot = useRef<HTMLDivElement>(null)
+  const discussionNoticeRows = useMemo(() => activeMessages.map(block => ({
+    uid: typeof block.metadata?.messageUid === "string" ? block.metadata.messageUid : block.id,
+    role: block.role,
+    timestamp: block.timestamp,
+    inputMessageUids: block.inputMessageUids,
+  })), [activeMessages])
+  const showInlineDiscussionNotices = !coveredByJournal && !activeDiscussion?.ownedBy
+  const renderDiscussionNoticeAnchor = useCallback((block: MessageBlock, sourceIndices: readonly number[]) => (
+    <div
+      data-discussion-notice-anchor={sourceIndices.join(" ")}
+      data-discussion-notice-tools={block.parts.flatMap(part => part.toolUseId ? [part.toolUseId] : []).join(" ") || undefined}
+    />
+  ), [])
   const renderStatusLine = useCallback(({ isStreaming, isReconnecting, messages, providerRetry }: { isStreaming: boolean; isReconnecting: boolean; messages: import("@redbamboo/chat").MessageBlock[]; providerRetry: import("@redbamboo/chat").ProviderRetryStatus | null }) => (
     <NovaStatusLine isStreaming={isStreaming} isReconnecting={isReconnecting} messages={messages} providerRetry={providerRetry} />
   ), [])
@@ -656,7 +670,7 @@ export const DiscussionPane = memo(function DiscussionPane({
 
   if (!ready || !activeDiscussion) return placeholder
   return (
-    <div className="flex-1 flex flex-col min-h-0 min-w-0 relative">
+    <div ref={discussionNoticeRoot} className="flex-1 flex flex-col min-h-0 min-w-0 relative">
       {historyPending && (
         <div role="status" className="pointer-events-none absolute inset-0 flex items-center justify-center z-10">
           <i aria-hidden="true" className="ph-bold ph-spinner animate-spin text-2xl opacity-40" />
@@ -688,7 +702,7 @@ export const DiscussionPane = memo(function DiscussionPane({
           key={activeDiscussion.id}
           targetPluginId="nova"
           slotId="discussion-notices"
-          context={{ discussionId: activeDiscussion.id, isStreaming }}
+          context={{ discussionId: activeDiscussion.id, isStreaming, inlineOutreach: true }}
         />
       )}
       <LiveReportHostProvider host={liveReportHost}>
@@ -703,6 +717,15 @@ export const DiscussionPane = memo(function DiscussionPane({
             onStopBackgroundTask={handleStopBackgroundTask}
             hostActivity={hostRowActivity}
             renderMessageExtra={renderPermissionNotices}
+            renderTranscriptAnchor={showInlineDiscussionNotices ? renderDiscussionNoticeAnchor : undefined}
+            transcriptTail={showInlineDiscussionNotices && (
+              <PluginExtensionSlot
+                key={activeDiscussion.id}
+                targetPluginId="nova"
+                slotId="discussion-transcript-notices"
+                context={{ discussionId: activeDiscussion.id, isStreaming, rows: discussionNoticeRows, root: discussionNoticeRoot }}
+              />
+            )}
             isReconnecting={!upstreamConnected}
             providerRetry={providerRetry}
             interrupting={isInterrupting}

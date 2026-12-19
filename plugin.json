@@ -83,6 +83,10 @@
       {
         "id": "discussion-notices",
         "description": "Optional notices above the conversation in the selected private Nova discussion"
+      },
+      {
+        "id": "discussion-transcript-notices",
+        "description": "Optional actions within the selected private Nova discussion transcript"
       }
     ],
     "extensions": [
