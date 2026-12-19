@@ -80,3 +80,12 @@ test("an anchored pane's health pill has no Session Info button rather than a de
   assert.match(read("../hooks/use-session-health.ts"), /onOpenDetails: \(\(\) => void\) \| undefined,/)
   assert.match(chatView, /openSessionDetails=\{openSessionDetails\}/)
 })
+
+test("an anchored pane and its body are memoised, so a render of the host for another discussion leaves them alone", () => {
+  assert.match(anchored, /export const AnchoredPane = memo\(function AnchoredPane\(/)
+  assert.match(anchored, /const AnchoredPaneBody = memo\(function AnchoredPaneBody\(/)
+  // The placeholder is one element, not a new one per render.
+  assert.match(anchored, /const ANCHOR_PLACEHOLDER = <AnchorPlaceholder \/>/)
+  assert.match(anchored, /placeholder=\{ANCHOR_PLACEHOLDER\}/)
+  assert.match(chatView, /const anchoredShared = useAnchoredShared\(\{/)
+})

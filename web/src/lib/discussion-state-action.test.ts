@@ -29,10 +29,12 @@ test("summaryAction reads a well-formed action and refuses a broken or absent on
   assert.equal(summaryAction(null), null)
 })
 
-test("ChatView sends through the composer's path and closes through the archive path", () => {
-  const source = readFileSync(new URL("../panels/ChatView.tsx", import.meta.url), "utf8").replace(/\r\n/g, "\n")
+test("the pane actions send through the composer's path and close through the host's archive path", () => {
+  const source = readFileSync(new URL("../hooks/use-pane-services.ts", import.meta.url), "utf8").replace(/\r\n/g, "\n")
   assert.match(source, /await sendMessage\(id, action\.message\)/)
-  assert.match(source, /handleCloseDiscussion\(wrapUp\.id\)/)
+  assert.match(source, /closeDiscussion\(wrapUp\.id\)/)
+  const chatView = readFileSync(new URL("../panels/ChatView.tsx", import.meta.url), "utf8").replace(/\r\n/g, "\n")
+  assert.match(chatView, /closeDiscussion: handleCloseDiscussion/)
 })
 
 import { lastPersonRequest, retryLabel } from "./last-person-request.ts"
@@ -64,14 +66,15 @@ test("the retry label names the request in a few words and fits one short line",
 })
 
 test("the state action handler re-reads what it closes over, so a retry never resends an old request", () => {
+  const runnerSource = readFileSync(new URL("../hooks/use-pane-services.ts", import.meta.url), "utf8").replace(/\r\n/g, "\n")
   const source = readFileSync(new URL("../panels/ChatView.tsx", import.meta.url), "utf8").replace(/\r\n/g, "\n")
   // Any pane's action runs through one runner; the centre's handler hands it the centre's current messages.
-  const runner = source.indexOf("const runStateAction = useCallback(")
-  const runnerEnd = source.indexOf("\n  }, [", runner)
-  const runnerDeps = source.slice(runnerEnd, source.indexOf("])", runnerEnd))
-  for (const name of ["navigate", "handleSelectDiscussion", "sendMessage"]) assert.ok(runnerDeps.includes(name), name)
+  const runner = runnerSource.indexOf("const runStateAction = useCallback(")
+  const runnerEnd = runnerSource.indexOf("\n  }, [", runner)
+  const runnerDeps = runnerSource.slice(runnerEnd, runnerSource.indexOf("])", runnerEnd))
+  for (const name of ["navigate", "selectDiscussion", "sendMessage"]) assert.ok(runnerDeps.includes(name), name)
   const centre = source.indexOf("const handleStateAction = useCallback(")
-  assert.match(source.slice(centre, source.indexOf("const wrapUpStatus")),
+  assert.match(source.slice(centre, centre + 400),
     /await runStateAction\(activeDiscussionId, activeMessages, action\)\n  \}, \[activeDiscussionId, activeMessages, runStateAction\]\)/)
 })
 

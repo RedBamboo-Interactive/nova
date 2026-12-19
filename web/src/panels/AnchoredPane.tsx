@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, type ReactNode } from "react"
+import { memo, useCallback, useEffect, useMemo, useRef } from "react"
 import { DockPanel } from "@redbamboo/ui"
 import type { MessageBlock } from "@redbamboo/chat"
+import { useUiText } from "../localization"
 import { DiscussionPane, type DiscussionPaneProps } from "./DiscussionPane"
 import { useSessionStats } from "../hooks/use-session-stats"
 import { anchorPanelId, paneInputProps } from "../lib/anchor-slots"
@@ -32,7 +33,6 @@ export interface AnchoredPaneProps {
   /** More than one chat is on screen: the focused one shows the ring. */
   showFocusRing: boolean
   pushToTalkKey: DiscussionPaneProps["pushToTalkKey"]
-  placeholder: ReactNode
   stateActionBusy: boolean
   onClose: (slot: number) => void
   onFocusPane: (id: string) => void
@@ -46,7 +46,7 @@ export interface AnchoredPaneProps {
  * One anchored slot: a dock panel holding the discussion's own pane. Docking
  * off (narrow screens), the panel and its pane unmount; the slot is kept.
  */
-export function AnchoredPane({ slot, discussionId, title, onClose, ...body }: AnchoredPaneProps) {
+export const AnchoredPane = memo(function AnchoredPane({ slot, discussionId, title, onClose, ...body }: AnchoredPaneProps) {
   const close = useCallback(() => onClose(slot), [onClose, slot])
   return (
     <DockPanel
@@ -62,7 +62,18 @@ export function AnchoredPane({ slot, discussionId, title, onClose, ...body }: An
       <AnchoredPaneBody key={discussionId} discussionId={discussionId} {...body} />
     </DockPanel>
   )
+})
+
+function AnchorPlaceholder() {
+  const { t: uiText } = useUiText()
+  return (
+    <div role="status" aria-label={uiText("loadingDiscussion2")} className="flex flex-1 min-h-0 items-center justify-center text-text-muted">
+      <i aria-hidden="true" className="ph-bold ph-spinner animate-spin text-2xl opacity-40" />
+    </div>
+  )
 }
+/** One element for every pane: a pane that waits for its discussion hands the chat the same prop each render. */
+const ANCHOR_PLACEHOLDER = <AnchorPlaceholder />
 
 /**
  * What I see, go-to-message and the Session Info dialog stay with the centre. Session Info is built from the
@@ -71,8 +82,8 @@ export function AnchoredPane({ slot, discussionId, title, onClose, ...body }: An
  */
 const noAttachmentActions = () => null
 
-function AnchoredPaneBody({
-  discussionId, view, shared, focused, showFocusRing, pushToTalkKey, placeholder, stateActionBusy,
+const AnchoredPaneBody = memo(function AnchoredPaneBody({
+  discussionId, view, shared, focused, showFocusRing, pushToTalkKey, stateActionBusy,
   onFocusPane, openDiscussion, openFile, runStateAction,
 }: Omit<AnchoredPaneProps, "slot" | "title" | "onClose">) {
   const rootRef = useRef<HTMLDivElement>(null)
@@ -114,7 +125,7 @@ function AnchoredPaneBody({
         focused={focused}
         view={view}
         ready={!!discussion}
-        placeholder={placeholder}
+        placeholder={ANCHOR_PLACEHOLDER}
         historyRenderPending={false}
         coveredByJournal={false}
         {...shared}
@@ -131,4 +142,4 @@ function AnchoredPaneBody({
       />
     </div>
   )
-}
+})
