@@ -299,16 +299,6 @@
   transition: none;
 }
 
-/* With more than one chat on screen, the pane that owns the keyboard (typing, push-to-talk) carries a brand ring
-   on the card you see: the chat panel in the centre (Cozy shrinks it to a reading card inside a wider host) and
-   the dock panel, header included, for an anchored pane. An inset outline follows the card's radius and never
-   moves its layout or takes a click. */
-[data-slot="nova-discussion-pane"][data-pane-focused] [data-slot="chat-panel"],
-[data-slot="dock-panel-surface"]:has([data-slot="nova-anchored-pane"][data-pane-focused]) {
-  outline: 2px solid rgb(from var(--brand) r g b / .6);
-  outline-offset: -2px;
-}
-
 @media (prefers-reduced-motion: reduce) {
   .nova-voice-mode,
   .nova-voice-mode[data-state="closing"],
