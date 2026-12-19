@@ -79,6 +79,10 @@ test("picking a discussion for the centre takes the keyboard back from a pane", 
   assert.ok(select.includes("setFocusedDiscussionId(id)"))
   assert.ok(select.indexOf("if (anchoredSet.has(id))") < select.indexOf("setFocusedDiscussionId(id)"))
   assert.ok(select.indexOf("setFocusedDiscussionId(id)") < select.indexOf("navigate("))
+  // Re-picking the discussion already in the centre changes no session, so the composer's own autofocus never
+  // runs: the handler moves the caret itself, under the same autofocus rule.
+  assert.match(select, /else if \(id === activeDiscussionId && !journalOpen && shouldAutoFocusComposer\(environment\.window, composerAutoFocusMode\)\) \{[^}]*querySelector<HTMLTextAreaElement>\(COMPOSER_INPUT\)\?\.focus\(\{ preventScroll: true \}\)/)
+  assert.match(chatView, /const \{ autoFocusMode: composerAutoFocusMode \} = useComposerFocusSettings\(\)/)
 })
 
 test("no pane draws a focus ring: the keyboard owner is a state hook, not a frame", () => {

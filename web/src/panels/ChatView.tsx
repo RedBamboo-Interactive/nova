@@ -4,7 +4,7 @@ import { useParams, useNavigate, useLocation } from "react-router-dom"
 import { JournalView } from "../components/journal/journal-view"
 import { JOURNAL_ROUTE, isJournalPath, journalPath } from "../lib/journal"
 import { MasterDetailLayout, PanelHeader, Popover, PopoverContent, PopoverHeader, PopoverTitle, PopoverTrigger, Tabs, TabsList, TabsTrigger, useDockController, useToast, useUiEnvironment } from "@redbamboo/ui"
-import { useOfflineSessionNodes } from "@redbamboo/chat"
+import { shouldAutoFocusComposer, useComposerFocusSettings, useOfflineSessionNodes } from "@redbamboo/chat"
 import { useDiscussionToolFields } from "../hooks/use-discussion-tool-fields"
 import { ConversationActionsMenu, EditableTitle, MESSAGE_PARAM, SessionInfoButton, createProviderUsageReset, createSessionNodeSettingsClient, type SessionInferenceSettingsClient, ShareDialog, discussionShareSource, messageDeepLinkStep, useConversationShortcuts, useGoToMessage, useShare, useTitleUpdate, withoutMessageParam, usePushToTalkSettings, type ProviderUsageSnapshot, type AccessLevel, type UploadedAttachment, type SessionInfoSkills } from "@redbamboo/chat"
 import { captureVisibleAppContext, useBreadcrumbLabel, getEntityHref, runUiSurfaceAction, useCommand, useUiSurface, VisibleAppContextCaptureError, type UiSurfaceActionResult, type VisibleAppContext } from "@redbamboo/utility"
@@ -443,6 +443,7 @@ export function ChatView({
   const multiAgent = agents.length > 1
   const settings = useLocalSettings()
   const pushToTalk = usePushToTalkSettings()
+  const { autoFocusMode: composerAutoFocusMode } = useComposerFocusSettings()
   // Only the focused pane listens for push-to-talk and takes the composer focus on its own.
   const focusedId = focusedPane(focusedDiscussionId, activeDiscussionId, anchoredIds)
   const centreFocused = focusedId === activeDiscussionId
@@ -782,6 +783,10 @@ export function ChatView({
       if (pane && fadeLayer && !environment.window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
         fadeOutgoingTranscript(pane, fadeLayer)
       }
+    } else if (id === activeDiscussionId && !journalOpen && shouldAutoFocusComposer(environment.window, composerAutoFocusMode)) {
+      // The centre already shows it, so its composer sees no discussion change and would not autofocus:
+      // move the caret here, as a pick of any other discussion would.
+      discussionPaneRef.current?.querySelector<HTMLTextAreaElement>(COMPOSER_INPUT)?.focus({ preventScroll: true })
     }
 
     // The pending ID masks the previous route until the router or Float host catches up.
@@ -789,7 +794,7 @@ export function ChatView({
     if (floating) onSelectDiscussion?.(id)
     else navigate(`/apps/nova/chat/${id}`)
     setMobileTab(1)
-  }, [activeDiscussionId, anchoredSet, environment.window, floating, focusAnchoredPane, journalOpen, navigate, onSelectDiscussion, setFocusedDiscussionId])
+  }, [activeDiscussionId, anchoredSet, environment.window, floating, focusAnchoredPane, journalOpen, navigate, onSelectDiscussion, setFocusedDiscussionId, composerAutoFocusMode])
 
   const handleRotateDiscussion = useCallback(async (id: string) => {
     const followReplacement = activeDiscussionId === id
