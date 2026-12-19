@@ -222,6 +222,8 @@
   "workSteps": "Arbeitsschritte",
   "worktrees": "Worktrees",
   "anchorDiscussion": "Daneben anheften",
+  "unanchorDiscussion": "Lösen",
+  "openAnchoredInMain": "Im Hauptchat öffnen",
   "alreadyAnchored": "Bereits neben dem Chat angeheftet",
   "anchorSlotsFull": "Alle drei Plätze sind belegt. Schließe einen, um eine weitere Diskussion anzuheften.",
   "anchorsUnavailable": "Zum Anheften wird eine neuere RedLeaf-Version benötigt."

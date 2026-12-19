@@ -4,7 +4,7 @@ import { usePushToTalkSettings } from "@redbamboo/chat"
 import { useDockController, useUiEnvironment } from "@redbamboo/ui"
 import { NovaRuntimeProvider, useDisc, useNovaAgents, useNovaPendingContext, useSidebarGrouping } from "../App"
 import { useUiText } from "../localization"
-import { AnchoredPane } from "../panels/AnchoredPane"
+import { AnchoredPane, type AnchoredPaneActions } from "../panels/AnchoredPane"
 import { useAnchorSlots } from "../hooks/use-anchor-slots"
 import { anchorsAvailable } from "../hooks/anchor-drag-source"
 import { useFocusOwner, useReleaseFocusOutsidePanes } from "../hooks/use-focus-owner"
@@ -17,6 +17,7 @@ import { focusAnchoredPane, focusOwnerStore } from "../lib/focus-owner"
 import { anchorsHostStore, AnchorsHostStore } from "../lib/anchors-host"
 import { OPEN_CHAT_STATE } from "../lib/new-discussion-draft"
 import { useOfflineSessionNodes } from "@redbamboo/chat"
+import { runUiSurfaceAction, useUiSurface } from "@redbamboo/utility"
 import { api } from "../lib/api"
 
 /**
@@ -66,6 +67,7 @@ function AnchoredPanes({ anchoredIds }: { anchoredIds: string[] }) {
     awaitingAnswerByDiscussion, summaryViews, upstreamConnected, viewOf, openDiscussion, setViewedDiscussionIds,
     sendMessage, sendInput, interruptDiscussion, answerQuestion, decidePermission, stopBackgroundTask,
     loadEarlierMessages, retryHistoryLoad, rollbackDiscussion, reopenDiscussion, archiveDiscussion,
+    renameDiscussion, updateDiscussionTitle, stopDiscussion,
   } = disc
   const { agents, getAgent, avatarRevision } = useNovaAgents()
   const { grouping, groupingMode } = useSidebarGrouping()
@@ -109,6 +111,21 @@ function AnchoredPanes({ anchoredIds }: { anchoredIds: string[] }) {
   }, [anchoredRef, environment.document, navigate])
   const closeDiscussion = useMemo(() => (id: string) => archiveDiscussion(id), [archiveDiscussion])
   const actions = usePaneActions({ discussions, sendMessage, selectDiscussion, closeDiscussion })
+
+  // The header menu's actions, by discussion id: the runtime's handlers the centre header runs too. Closing
+  // archives (the slot frees itself when the close commits); Open in main chat takes the keyboard with it.
+  const floatSupported = useUiSurface("nova:floating-chat")?.supported ?? false
+  const paneActions = useMemo<AnchoredPaneActions>(() => ({
+    rename: renameDiscussion,
+    updateTitle: updateDiscussionTitle,
+    stop: (id) => { void stopDiscussion(id) },
+    close: closeDiscussion,
+    float: floatSupported ? (id) => { void runUiSurfaceAction("nova:floating-chat", "open", { discussionId: id }) } : undefined,
+    openInCentre: (id) => {
+      focusOwnerStore.claim(id)
+      void navigate(`/apps/nova/chat/${id}`, { state: OPEN_CHAT_STATE })
+    },
+  }), [closeDiscussion, floatSupported, navigate, renameDiscussion, stopDiscussion, updateDiscussionTitle])
 
   const shared = useAnchoredShared({
     discussions,
@@ -165,6 +182,7 @@ function AnchoredPanes({ anchoredIds }: { anchoredIds: string[] }) {
             showFocusRing={showFocusRing}
             pushToTalkKey={pushToTalk.key}
             stateActionBusy={actions.stateActionBusyFor(id)}
+            actions={paneActions}
             onClose={anchors.free}
             onFocusPane={focusOwnerStore.claim}
             openDiscussion={openDiscussion}

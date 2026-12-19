@@ -130,3 +130,33 @@ test("each runtime acknowledges reads only for what it has on screen", () => {
   assert.match(anchored, /useEffect\(\(\) => \{ openDiscussion\(discussionId\) \}/)
   assert.doesNotMatch(chatView, /openDiscussion\(/)
 })
+
+test("an anchored pane brings its own header: pin, title, the discussion's menu and the unpin X", () => {
+  // Regression (19 Dec): a pinned pane showed only the dock's default header, with no ⋮ menu.
+  const header = anchored.slice(anchored.indexOf("function AnchoredPaneHeader("), anchored.indexOf("const AnchoredPaneBody = memo("))
+  assert.match(header, /<PanelHeader\s+leading=/)
+  assert.match(header, /className=\{`\$\{ANCHOR_ICON\} /)
+  assert.match(header, /<ConversationActionsMenu entries=\{discussionActionEntries\(handlers\)\} \/>/)
+  assert.match(header, /anchoredPaneActionHandlers\(discussion, \{/)
+  // The X unpins (frees the slot); closing the discussion is the menu's Close, which archives.
+  assert.match(header, /onClick=\{onUnpin\}\s+aria-label=\{uiText\("unanchorDiscussion"\)\}/)
+  assert.match(header, /close: \(\) => actions\.close\(discussionId\)/)
+  assert.match(header, /run: \(\) => \{ onUnpin\(\); openInCentre\(discussionId\) \}/)
+  // Every handler is given this pane's discussion id, never the centre's.
+  assert.doesNotMatch(header, /activeDiscussion/)
+  // The title stays plain text (a press on it drags the panel) until Rename or a double-click edits it.
+  assert.match(header, /editing && startRename \? \(\s+<EditableTitle/)
+  assert.match(header, /onDoubleClick=\{startRename\}/)
+  // Inside the body, so a press on the header claims the pane like any press in it.
+  assert.match(anchored, /onFocusCapture=\{claimFocus\}\s+>\s+<AnchoredPaneHeader /)
+  assert.match(anchored, /title=\{title\} onUnpin=\{close\}/)
+})
+
+test("the panes service hands every pane one actions object, built from the runtime's handlers", () => {
+  assert.match(service, /const paneActions = useMemo<AnchoredPaneActions>\(\(\) => \(\{/)
+  assert.match(service, /rename: renameDiscussion,\s+updateTitle: updateDiscussionTitle,/)
+  assert.match(service, /close: closeDiscussion,/)
+  assert.match(service, /actions=\{paneActions\}/)
+  // Open in main chat takes the keyboard with it, so the centre's composer may take focus.
+  assert.match(service, /focusOwnerStore\.claim\(id\)\s+void navigate\(`\/apps\/nova\/chat\/\$\{id\}`/)
+})

@@ -536,6 +536,10 @@
       "sourceHash": "c172bf29f0fee257b8a9868b54e151d9a756c7dbd2b537edc9654a38b183fb9e",
       "status": "machine-drafted"
     },
+    "openAnchoredInMain": {
+      "sourceHash": "76a0ed8091074177026fd6297f183f40fdb119cb8abe7e63fcaa9ba32d8cfe98",
+      "status": "machine-drafted"
+    },
     "openDiscussionWorktrees": {
       "sourceHash": "d316c1f4ba6bcedd48d0385724988809cd959f75177d46973921d348aff60b8d",
       "status": "machine-drafted"
@@ -848,6 +852,10 @@
       "sourceHash": "fcc69f1ab21ff87ec87f86e68d1c1fdf5a52edc83e6a1b5f5a43df3b423e7877",
       "status": "machine-drafted"
     },
+    "unanchorDiscussion": {
+      "sourceHash": "5732bcb71e2740763d29276666a073b5941be4657c210086a18a413f7f592b76",
+      "status": "machine-drafted"
+    },
     "unavailableMicrophone": {
       "sourceHash": "fd18b5cc30c358577b3088401ab49b79ec99d589e19e6ead769c79b7d214c104",
       "status": "machine-drafted"
@@ -1052,6 +1060,10 @@
     "noDiscussionsYet": "c02f94dd5ca80924e7c44432cd54e1196d8b8ae62323b1255473169473347c53",
     "noMatchingDiscussions": "5a05906760091e91eb7a97e56e1e4e0cc2d5db6bd366c660e08f7dc6f48d293f",
     "open": "c172bf29f0fee257b8a9868b54e151d9a756c7dbd2b537edc9654a38b183fb9e",
+    "openAnchoredInMain": {
+      "sourceHash": "76a0ed8091074177026fd6297f183f40fdb119cb8abe7e63fcaa9ba32d8cfe98",
+      "status": "machine-drafted"
+    },
     "openDiscussionWorktrees": "d316c1f4ba6bcedd48d0385724988809cd959f75177d46973921d348aff60b8d",
     "openVoice": "b286ba4113a823a6836545f5e5d1e415240d74f85e13681aaa9ea05acc54e6e6",
     "openVoiceCallControlsForTheCurrent": "d1ed1f675fa1e7a0190b554b228cdd33ffe72a317ec0d45e0a0ec591ed89bf29",
@@ -1130,6 +1142,10 @@
     "titlesAndMessages": "1125492e7858c820ec41ffb9532495783eade5a695eac7932daf8817ebbb51de",
     "titlesOnly": "0aa4efe27370798b14e68e8e4899ff2324b49eedcfc403191655e4d23174f257",
     "today": "fcc69f1ab21ff87ec87f86e68d1c1fdf5a52edc83e6a1b5f5a43df3b423e7877",
+    "unanchorDiscussion": {
+      "sourceHash": "5732bcb71e2740763d29276666a073b5941be4657c210086a18a413f7f592b76",
+      "status": "machine-drafted"
+    },
     "unavailableMicrophone": "fd18b5cc30c358577b3088401ab49b79ec99d589e19e6ead769c79b7d214c104",
     "unavailableSpeaker": "36f7043ed69f08fd2a4daa7c558e23118077b3b4d3e9c179488826c845655697",
     "unread": "e71d4230aafe4b18bc1970607c7066f793306b871d0f97ccbd62ac441e4154e1",
@@ -1682,6 +1698,10 @@
       "sourceHash": "c172bf29f0fee257b8a9868b54e151d9a756c7dbd2b537edc9654a38b183fb9e",
       "status": "machine-drafted"
     },
+    "openAnchoredInMain": {
+      "sourceHash": "76a0ed8091074177026fd6297f183f40fdb119cb8abe7e63fcaa9ba32d8cfe98",
+      "status": "machine-drafted"
+    },
     "openDiscussionWorktrees": {
       "sourceHash": "d316c1f4ba6bcedd48d0385724988809cd959f75177d46973921d348aff60b8d",
       "status": "machine-drafted"
@@ -1992,6 +2012,10 @@
     },
     "today": {
       "sourceHash": "fcc69f1ab21ff87ec87f86e68d1c1fdf5a52edc83e6a1b5f5a43df3b423e7877",
+      "status": "machine-drafted"
+    },
+    "unanchorDiscussion": {
+      "sourceHash": "5732bcb71e2740763d29276666a073b5941be4657c210086a18a413f7f592b76",
       "status": "machine-drafted"
     },
     "unavailableMicrophone": {
