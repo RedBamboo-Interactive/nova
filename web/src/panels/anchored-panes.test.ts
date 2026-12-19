@@ -63,9 +63,11 @@ test("routes to an anchored discussion focus its pane and keep the centre", () =
   assert.ok(select.indexOf("if (anchoredSet.has(id))") < select.indexOf("setPendingDiscussionId(id)"))
 })
 
-test("the focus ring is drawn over the focused pane, only while more than one chat is on screen", () => {
+test("the focus ring is drawn on the focused pane's visible card, only while more than one chat is on screen", () => {
   const css = read("../plugin.css")
-  assert.match(css, /:is\(\[data-slot="nova-discussion-pane"\], \[data-slot="nova-anchored-pane"\]\)\[data-pane-focused\]::after \{[^}]*pointer-events: none;[^}]*var\(--brand\)/)
+  // The centre's card is its chat panel (Cozy narrows it inside a wider host); an anchored pane's card is its dock panel.
+  assert.match(css, /\[data-slot="nova-discussion-pane"\]\[data-pane-focused\] \[data-slot="chat-panel"\],\s*\[data-slot="dock-panel-surface"\]:has\(\[data-slot="nova-anchored-pane"\]\[data-pane-focused\]\) \{[^}]*outline: 2px solid rgb\(from var\(--brand\)[^}]*outline-offset: -2px;/)
+  assert.doesNotMatch(css, /\[data-pane-focused\]::after/)
   assert.match(chatView, /const showFocusRing = \(activeDiscussionId && !journalOpen \? 1 : 0\) \+ anchoredIds\.length > 1/)
   assert.match(chatView, /data-pane-focused=\{\(showFocusRing && centreFocused\) \|\| undefined\}/)
   assert.match(anchored, /data-pane-focused=\{\(showFocusRing && focused\) \|\| undefined\}/)
