@@ -368,10 +368,6 @@
       "sourceHash": "e7ade63eaf8f2e4281a90b81f2d1dcb1e4d5d2364615ddd963cd9344aa3aa77f",
       "status": "machine-drafted"
     },
-    "homeChoices": {
-      "sourceHash": "acae1909520975dd372c3e76886a79993d443a23395a51db3191c12c300fecff",
-      "status": "machine-drafted"
-    },
     "homeChoose": {
       "sourceHash": "7d5ae4c3b490c19f1b833420c12e6ff3ec8c61441862e888bf15c9675dc706ed",
       "status": "machine-drafted"
@@ -388,16 +384,16 @@
       "sourceHash": "57d82aaa6312e186382a044c19794b0a616ab90e6afd904580daed7bfa39b69e",
       "status": "machine-drafted"
     },
-    "homeDefaultRoom": {
-      "sourceHash": "92b475143bcda7b85664b3a19a3e0076c9d4e915739a9bc21d9594f27e941f3e",
-      "status": "machine-drafted"
-    },
     "homeDone": {
       "sourceHash": "5055dd2c95e366691e99a96cc05c682cd4cad3be8208132113ef387272c79236",
       "status": "machine-drafted"
     },
     "homeFailed": {
       "sourceHash": "f8cf06035585b2de9bea41b1f961f6469d4d070771fea77768f333a50b8d96cc",
+      "status": "machine-drafted"
+    },
+    "homeLive": {
+      "sourceHash": "dac2bb75e141da4c965a96d53de32ad0a4024f052635f33efa2bbb6d7a0a1827",
       "status": "machine-drafted"
     },
     "homeLoadingWake": {
@@ -418,6 +414,10 @@
     },
     "homeNext": {
       "sourceHash": "4393e62c3452459da8a81cb3c0ddb055651dd3d705cd76683580c2e617376dab",
+      "status": "machine-drafted"
+    },
+    "homeNoLive": {
+      "sourceHash": "2f81d4e90eb590c0e2e497d90870e7d516a0ff4838407293a0d41ef8783d594e",
       "status": "machine-drafted"
     },
     "homeOpening": {
@@ -446,10 +446,6 @@
     },
     "homeProvider": {
       "sourceHash": "fb44684339a69c684275a04867510b9907e22355cd75d8fb8a766dfa9ecb5178",
-      "status": "machine-drafted"
-    },
-    "homeRoom": {
-      "sourceHash": "ff09ab320d43259c893e3b0e8983c735e75b3bfeea2b61359b6c4c24014d9ce3",
       "status": "machine-drafted"
     },
     "homeSay": {
@@ -1168,10 +1164,6 @@
       "sourceHash": "e7ade63eaf8f2e4281a90b81f2d1dcb1e4d5d2364615ddd963cd9344aa3aa77f",
       "status": "machine-drafted"
     },
-    "homeChoices": {
-      "sourceHash": "acae1909520975dd372c3e76886a79993d443a23395a51db3191c12c300fecff",
-      "status": "machine-drafted"
-    },
     "homeChoose": {
       "sourceHash": "7d5ae4c3b490c19f1b833420c12e6ff3ec8c61441862e888bf15c9675dc706ed",
       "status": "machine-drafted"
@@ -1188,16 +1180,16 @@
       "sourceHash": "57d82aaa6312e186382a044c19794b0a616ab90e6afd904580daed7bfa39b69e",
       "status": "machine-drafted"
     },
-    "homeDefaultRoom": {
-      "sourceHash": "92b475143bcda7b85664b3a19a3e0076c9d4e915739a9bc21d9594f27e941f3e",
-      "status": "machine-drafted"
-    },
     "homeDone": {
       "sourceHash": "5055dd2c95e366691e99a96cc05c682cd4cad3be8208132113ef387272c79236",
       "status": "machine-drafted"
     },
     "homeFailed": {
       "sourceHash": "f8cf06035585b2de9bea41b1f961f6469d4d070771fea77768f333a50b8d96cc",
+      "status": "machine-drafted"
+    },
+    "homeLive": {
+      "sourceHash": "dac2bb75e141da4c965a96d53de32ad0a4024f052635f33efa2bbb6d7a0a1827",
       "status": "machine-drafted"
     },
     "homeLoadingWake": {
@@ -1218,6 +1210,10 @@
     },
     "homeNext": {
       "sourceHash": "4393e62c3452459da8a81cb3c0ddb055651dd3d705cd76683580c2e617376dab",
+      "status": "machine-drafted"
+    },
+    "homeNoLive": {
+      "sourceHash": "2f81d4e90eb590c0e2e497d90870e7d516a0ff4838407293a0d41ef8783d594e",
       "status": "machine-drafted"
     },
     "homeOpening": {
@@ -1246,10 +1242,6 @@
     },
     "homeProvider": {
       "sourceHash": "fb44684339a69c684275a04867510b9907e22355cd75d8fb8a766dfa9ecb5178",
-      "status": "machine-drafted"
-    },
-    "homeRoom": {
-      "sourceHash": "ff09ab320d43259c893e3b0e8983c735e75b3bfeea2b61359b6c4c24014d9ce3",
       "status": "machine-drafted"
     },
     "homeSay": {
@@ -1794,10 +1786,6 @@
       "sourceHash": "e7ade63eaf8f2e4281a90b81f2d1dcb1e4d5d2364615ddd963cd9344aa3aa77f",
       "status": "machine-drafted"
     },
-    "homeChoices": {
-      "sourceHash": "acae1909520975dd372c3e76886a79993d443a23395a51db3191c12c300fecff",
-      "status": "machine-drafted"
-    },
     "homeChoose": {
       "sourceHash": "7d5ae4c3b490c19f1b833420c12e6ff3ec8c61441862e888bf15c9675dc706ed",
       "status": "machine-drafted"
@@ -1814,16 +1802,16 @@
       "sourceHash": "57d82aaa6312e186382a044c19794b0a616ab90e6afd904580daed7bfa39b69e",
       "status": "machine-drafted"
     },
-    "homeDefaultRoom": {
-      "sourceHash": "92b475143bcda7b85664b3a19a3e0076c9d4e915739a9bc21d9594f27e941f3e",
-      "status": "machine-drafted"
-    },
     "homeDone": {
       "sourceHash": "5055dd2c95e366691e99a96cc05c682cd4cad3be8208132113ef387272c79236",
       "status": "machine-drafted"
     },
     "homeFailed": {
       "sourceHash": "f8cf06035585b2de9bea41b1f961f6469d4d070771fea77768f333a50b8d96cc",
+      "status": "machine-drafted"
+    },
+    "homeLive": {
+      "sourceHash": "dac2bb75e141da4c965a96d53de32ad0a4024f052635f33efa2bbb6d7a0a1827",
       "status": "machine-drafted"
     },
     "homeLoadingWake": {
@@ -1844,6 +1832,10 @@
     },
     "homeNext": {
       "sourceHash": "4393e62c3452459da8a81cb3c0ddb055651dd3d705cd76683580c2e617376dab",
+      "status": "machine-drafted"
+    },
+    "homeNoLive": {
+      "sourceHash": "2f81d4e90eb590c0e2e497d90870e7d516a0ff4838407293a0d41ef8783d594e",
       "status": "machine-drafted"
     },
     "homeOpening": {
@@ -1872,10 +1864,6 @@
     },
     "homeProvider": {
       "sourceHash": "fb44684339a69c684275a04867510b9907e22355cd75d8fb8a766dfa9ecb5178",
-      "status": "machine-drafted"
-    },
-    "homeRoom": {
-      "sourceHash": "ff09ab320d43259c893e3b0e8983c735e75b3bfeea2b61359b6c4c24014d9ce3",
       "status": "machine-drafted"
     },
     "homeSay": {
