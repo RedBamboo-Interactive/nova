@@ -30,6 +30,8 @@ import { AI_SESSION, RUN_ON_COMPACT, loadDiscussionRunOnNodes, runOnCompactAvail
 
 interface QualityTierInfo { slug: string; label: string; color?: string; icon?: string; isDefault: boolean }
 interface ProviderInfo {
+  profile?: { version: number; modes: Record<string, string>; permissions: string; nodeId?: string; error?: string }
+  models?: { id: string; name: string }[]
   slug: string
   name: string
   backend: string
@@ -162,10 +164,12 @@ export function NewDiscussionPicker({ open, onClose, onSelect }: Props) {
   }
 
   const selectAgent = (agentId: string) => {
+    if (blocked) return
     setStarting(true)
     setHighlightedAgentId(agentId)
     setSettings({ lastUsedAgentId: agentId })
-    if (runOn) onSelect(agentId, qualityTier, selectedProvider, runOn)
+    const node = profile ? profile.nodeId : runOn
+    if (node) onSelect(agentId, qualityTier, selectedProvider, node)
     else onSelect(agentId, qualityTier, selectedProvider)
     onClose()
   }
@@ -194,9 +198,20 @@ export function NewDiscussionPicker({ open, onClose, onSelect }: Props) {
 
   const selectedTier = tiers.find(t => t.slug === qualityTier)
   const selectedProv = providers.find(p => p.slug === selectedProvider)
+  const profile = selectedProv?.profile
+  const modelName = (id: string) => selectedProv?.models?.find(m => m.id === id)?.name ?? id
+  const blocked = !!profile && (!!profile.error || !profile.modes[qualityTier])
+  const manage = (slug?: string) => {
+    if (slug) sessionStorage.setItem("leaf.providerSettings", slug)
+    onClose()
+    window.dispatchEvent(new CustomEvent("open-settings", { detail: { section: "providers" } }))
+  }
+  // Keep profiles that only have, for example, a Deep mapping reachable from Standard.
+  const unavailable = providers.filter(p => p.profile && (p.profile.error || !p.profile.modes[qualityTier]))
+  const available = providers.filter(p => !unavailable.includes(p))
   // A digest with nothing for the fixed side of a menu would only disable its rows: that menu stays plain.
   const providerDigest = digest && qualityTier && digest.entries.some(entry => entry.qualityTier === qualityTier) ? digest : null
-  const tierDigest = digest && selectedProvider && digest.entries.some(entry => entry.provider === selectedProvider) ? digest : null
+  const tierDigest = !profile && digest && selectedProvider && digest.entries.some(entry => entry.provider === selectedProvider) ? digest : null
 
   return (
     <Dialog open={open} onOpenChange={nextOpen => { if (!nextOpen) onClose() }}>
@@ -301,7 +316,7 @@ export function NewDiscussionPicker({ open, onClose, onSelect }: Props) {
             </button>
           ))}
         </div>
-        <div className="-mx-5 -mb-5 flex items-center justify-between border-t bg-muted-a50 px-3 py-3">
+        <div className="-mx-5 -mb-5 flex flex-wrap gap-2 items-center justify-between border-t bg-muted-a50 px-3 py-3">
           <div className="flex items-center gap-2">
             {providers.length > 0 && (
               <DropdownMenu>
@@ -312,16 +327,16 @@ export function NewDiscussionPicker({ open, onClose, onSelect }: Props) {
                     className="text-[10px]"
                     style={{ color: selectedProv?.color }}
                   />
-                  <span>{selectedProv?.name ?? uiText("provider")}</span>
+                  <span className="truncate max-w-40">{selectedProv?.name ?? uiText("provider")}</span>
                   <Icon name="ph-bold ph-caret-down" className="text-[8px] opacity-50" />
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="start" sideOffset={4}
+                <DropdownMenuContent align="start" side={profile ? "top" : undefined} sideOffset={4}
                   className={providerDigest ? DIGEST_MENU_WIDTH : undefined}>
                   {providerDigest ? (
                     <ModelDigestMenu mode="provider" entries={providerDigest.entries} sources={providerDigest.sources}
-                      providerOptions={providerOptions} qualityTierOptions={tierOptions} qualityTier={qualityTier}
+                      providerOptions={providerOptions.filter(o => available.some(p => p.slug === o.value))} qualityTierOptions={tierOptions} qualityTier={qualityTier}
                       value={selectedProvider ?? ""} onValueChange={setSelectedProvider} />
-                  ) : providers.map(p => (
+                  ) : available.map(p => (
                     <DropdownMenuItem
                       key={p.slug}
                       onClick={() => setSelectedProvider(p.slug)}
@@ -336,6 +351,21 @@ export function NewDiscussionPicker({ open, onClose, onSelect }: Props) {
                       {p.name}
                     </DropdownMenuItem>
                   ))}
+                  {unavailable.map(p => {
+                    const tier = tiers.find(t => p.profile?.modes[t.slug])
+                    const repair = !!p.profile?.error || !tier
+                    return <DropdownMenuItem key={p.slug} onClick={() => {
+                      if (repair || !tier) manage(p.slug)
+                      else { setQualityTier(tier.slug); setSelectedProvider(p.slug) }
+                    }}>
+                      {p.name}<span className="ml-auto text-xs text-accent-gold">
+                        {repair ? uiText("localSignIn") : tier?.label}
+                      </span>
+                    </DropdownMenuItem>
+                  })}
+                  <DropdownMenuItem className="border-t border-border-subtle text-xs text-text-muted" onClick={() => manage(selectedProv?.profile && selectedProv.slug)}>
+                    <i className="ph-bold ph-gear-six" />{uiText("localProviders")}
+                  </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
             )}
@@ -345,7 +375,7 @@ export function NewDiscussionPicker({ open, onClose, onSelect }: Props) {
                 <span>{selectedTier.label}</span>
                 <Icon name="ph-bold ph-caret-down" className="text-[8px] opacity-50" />
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="start" sideOffset={4}
+              <DropdownMenuContent align="start" side={profile ? "top" : undefined} sideOffset={4}
                 className={tierDigest ? DIGEST_MENU_WIDTH : undefined}>
                 {tierDigest ? (
                   <ModelDigestMenu mode="tier" entries={tierDigest.entries} sources={tierDigest.sources}
@@ -354,23 +384,30 @@ export function NewDiscussionPicker({ open, onClose, onSelect }: Props) {
                 ) : tiers.map(tier => (
                   <DropdownMenuItem
                     key={tier.slug}
+                    disabled={!!profile && !profile.modes[tier.slug]}
                     onClick={() => setQualityTier(tier.slug)}
                     className={qualityTier === tier.slug ? "text-primary" : ""}
                   >
                     <Icon name={tier.icon} className="size-4 text-center" style={{ color: tier.color }} />
                     {tier.label}
+                    {profile && <span className="ml-auto pl-6 text-xs text-text-muted">
+                      {modelName(profile.modes[tier.slug]) || uiText("localUnassigned")}
+                    </span>}
                   </DropdownMenuItem>
                 ))}
+                {profile && <DropdownMenuItem className="border-t border-border-subtle text-xs text-text-muted" onClick={() => manage(selectedProvider)}>
+                  <i className="ph-bold ph-sliders-horizontal" />{uiText("localQuality")}
+                </DropdownMenuItem>}
               </DropdownMenuContent>
             </DropdownMenu>}
             {/* Where its sessions run: the node's icon, its name in the tooltip, the list on click. Mounted per
                 opening, so the node list is read fresh each time. */}
-            {runOnCompactAvailable && open && (
+            {!profile && runOnCompactAvailable && open && (
               <RunOnChoice compact value={runOn} onChange={setRunOn} capability={AI_SESSION} disabled={starting}
                 loadNodes={loadDiscussionRunOnNodes} className={RUN_ON_COMPACT} />
             )}
           </div>
-          <div className="flex items-center gap-2">
+          <div className="ml-auto flex items-center gap-2 shrink-0">
             <button
               onClick={onClose}
               className="px-3 py-1.5 text-sm text-text-muted hover:text-contrast transition-colors"
@@ -378,13 +415,21 @@ export function NewDiscussionPicker({ open, onClose, onSelect }: Props) {
               {uiText("cancel")}
             </button>
             <button
-              disabled={starting || filtered.length === 0 || !selectedTier}
+              disabled={blocked || starting || filtered.length === 0 || !selectedTier}
               onClick={() => { if (highlightedAgent) selectAgent(highlightedAgent.id) }}
               className="px-4 py-1.5 text-sm font-medium bg-primary text-primary-foreground rounded-md hover:bg-primary/90 transition-colors disabled:opacity-50"
             >
               {uiText("go")}
             </button>
           </div>
+          {profile && <button type="button" onClick={() => manage(selectedProvider)}
+            className="flex basis-full min-w-0 items-center gap-2 px-2 text-xs text-text-muted hover:text-foreground">
+            <i className={blocked ? "ph-bold ph-warning-circle text-accent-gold" : "ph-bold ph-check-circle text-accent-teal"} />
+            <span className="truncate">{profile.error || modelName(profile.modes[qualityTier]) || uiText("localUnassigned")}</span>
+            <span>· {profile.permissions}</span>
+            <span className="ml-auto shrink-0">{uiText("localComputer")} · {profile.version}</span>
+            <i className="ph-bold ph-caret-right" />
+          </button>}
         </div>
       </DialogContent>
     </Dialog>

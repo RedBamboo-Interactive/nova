@@ -532,6 +532,26 @@
       "sourceHash": "46b9aedcd78e04b144b611019168150e0a31540fb1f9ac8ce6000b5e45c620df",
       "status": "machine-drafted"
     },
+    "localComputer": {
+      "sourceHash": "ccb19c7ca6faa09562e582928d75c30b01d35b97a03bf553ebec2b668f1710c7",
+      "status": "machine-drafted"
+    },
+    "localProviders": {
+      "sourceHash": "f8f93ebe2624cbf0eef584c0ae7a6c11e65413acdaed89fd47b42fb5d0d389d3",
+      "status": "machine-drafted"
+    },
+    "localQuality": {
+      "sourceHash": "747728deb3efaf34f5bf96ecf9a2423f0619db46959c7f10accb421c360917e9",
+      "status": "machine-drafted"
+    },
+    "localSignIn": {
+      "sourceHash": "e81bcd8d0a6b8b8e75f3fd8de8153ef36373d6f474779d426ae58e4c6b0ddad9",
+      "status": "machine-drafted"
+    },
+    "localUnassigned": {
+      "sourceHash": "4f38ed385be90eb982abb875793d19035a2dfea949eeb1d52a66bba8321e7dbc",
+      "status": "machine-drafted"
+    },
     "marker.job": {
       "sourceHash": "00091fcfcd9ae8a34c3f79a63359b15fbf71bc579c3841c8ee4b5cac1d356fbc",
       "status": "machine-drafted"
@@ -1280,6 +1300,26 @@
     "loadingDiscussions": "55e1bb68c033cd27f65b555c7ebdc00a09c01e56c2ae4fd7ac6294a58e6c09fc",
     "loadingEarlierMessages": "52094973e2f4c54448df8ef8bc1ec6b6f82f6e38a895cbc1e54fbe7c9f729c3e",
     "loadingMonitors": "46b9aedcd78e04b144b611019168150e0a31540fb1f9ac8ce6000b5e45c620df",
+    "localComputer": {
+      "sourceHash": "ccb19c7ca6faa09562e582928d75c30b01d35b97a03bf553ebec2b668f1710c7",
+      "status": "machine-drafted"
+    },
+    "localProviders": {
+      "sourceHash": "f8f93ebe2624cbf0eef584c0ae7a6c11e65413acdaed89fd47b42fb5d0d389d3",
+      "status": "machine-drafted"
+    },
+    "localQuality": {
+      "sourceHash": "747728deb3efaf34f5bf96ecf9a2423f0619db46959c7f10accb421c360917e9",
+      "status": "machine-drafted"
+    },
+    "localSignIn": {
+      "sourceHash": "e81bcd8d0a6b8b8e75f3fd8de8153ef36373d6f474779d426ae58e4c6b0ddad9",
+      "status": "machine-drafted"
+    },
+    "localUnassigned": {
+      "sourceHash": "4f38ed385be90eb982abb875793d19035a2dfea949eeb1d52a66bba8321e7dbc",
+      "status": "machine-drafted"
+    },
     "marker.job": "00091fcfcd9ae8a34c3f79a63359b15fbf71bc579c3841c8ee4b5cac1d356fbc",
     "marker.thinking": "ddd560dda87b854096078973847b46ded69ae5b4d6192a2a3e5d2d8e11e41601",
     "marker.tool:agent": "b9eafd3415f5c7e88b26348ced7bf4c57bc5515951581bfcc7f774da751970fe",
@@ -1948,6 +1988,26 @@
     },
     "loadingMonitors": {
       "sourceHash": "46b9aedcd78e04b144b611019168150e0a31540fb1f9ac8ce6000b5e45c620df",
+      "status": "machine-drafted"
+    },
+    "localComputer": {
+      "sourceHash": "ccb19c7ca6faa09562e582928d75c30b01d35b97a03bf553ebec2b668f1710c7",
+      "status": "machine-drafted"
+    },
+    "localProviders": {
+      "sourceHash": "f8f93ebe2624cbf0eef584c0ae7a6c11e65413acdaed89fd47b42fb5d0d389d3",
+      "status": "machine-drafted"
+    },
+    "localQuality": {
+      "sourceHash": "747728deb3efaf34f5bf96ecf9a2423f0619db46959c7f10accb421c360917e9",
+      "status": "machine-drafted"
+    },
+    "localSignIn": {
+      "sourceHash": "e81bcd8d0a6b8b8e75f3fd8de8153ef36373d6f474779d426ae58e4c6b0ddad9",
+      "status": "machine-drafted"
+    },
+    "localUnassigned": {
+      "sourceHash": "4f38ed385be90eb982abb875793d19035a2dfea949eeb1d52a66bba8321e7dbc",
       "status": "machine-drafted"
     },
     "marker.job": {

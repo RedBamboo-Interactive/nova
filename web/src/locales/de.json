@@ -258,5 +258,10 @@
   "homeNext": "Nächster Titel",
   "homePlayMusic": "Musik abspielen",
   "homePauseMusic": "Musik pausieren",
-  "homeMusicError": "Player nicht verfügbar"
+  "homeMusicError": "Player nicht verfügbar",
+  "localProviders": "Anbieter verwalten",
+  "localUnassigned": "Nicht zugewiesen",
+  "localSignIn": "Anmeldung prüfen",
+  "localComputer": "Dieser Computer",
+  "localQuality": "Qualitätsstufen bearbeiten"
 }

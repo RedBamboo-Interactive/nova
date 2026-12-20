@@ -258,5 +258,10 @@
   "homeNext": "Next track",
   "homePlayMusic": "Play music",
   "homePauseMusic": "Pause music",
-  "homeMusicError": "Player unavailable"
+  "homeMusicError": "Player unavailable",
+  "localProviders": "Manage providers",
+  "localUnassigned": "Unassigned",
+  "localSignIn": "Check sign-in",
+  "localComputer": "This computer",
+  "localQuality": "Edit quality modes"
 }

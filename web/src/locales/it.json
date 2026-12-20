@@ -258,5 +258,10 @@
   "homeNext": "Brano successivo",
   "homePlayMusic": "Riproduci musica",
   "homePauseMusic": "Metti in pausa",
-  "homeMusicError": "Lettore non disponibile"
+  "homeMusicError": "Lettore non disponibile",
+  "localProviders": "Gestisci fornitori",
+  "localUnassigned": "Non assegnato",
+  "localSignIn": "Verifica accesso",
+  "localComputer": "Questo computer",
+  "localQuality": "Modifica modalità di qualità"
 }

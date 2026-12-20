@@ -39,5 +39,10 @@
   "homeNext": "Home dashboard. Next track",
   "homePlayMusic": "Home dashboard. Play music",
   "homePauseMusic": "Home dashboard. Pause music",
-  "homeMusicError": "Home dashboard. Player unavailable"
+  "homeMusicError": "Home dashboard. Player unavailable",
+  "localProviders": "Local AI session provider profiles, Manage providers",
+  "localUnassigned": "Local AI session provider profiles, Unassigned",
+  "localSignIn": "Local AI session provider profiles, Check sign-in",
+  "localComputer": "Local AI session provider profiles, This computer",
+  "localQuality": "Local AI session provider profiles, Edit quality modes"
 }
