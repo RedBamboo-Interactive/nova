@@ -1,4 +1,6 @@
-import { useEffect, useState } from "react"
+import { useEffect, useLayoutEffect, useRef, useState } from "react"
+import { createPortal } from "react-dom"
+import { NOVA_PLUGIN_CSS_SCOPE } from "../lib/floating-css-scope"
 import { Link } from "react-router-dom"
 import { Button } from "@redbamboo/ui"
 import { api } from "../lib/api"
@@ -85,20 +87,63 @@ function Progress({ zone }: { zone: Zone & { readAt: number } }) {
   const delta = playing ? Math.max(0, now - zone.readAt) / 1000 : 0
   const position = Math.max(0, Math.min(duration, elapsedTime + delta))
   return (
-    <div className="nova-home__progress">
-      {clock(position)}
-      <span><b style={{ width: 100 * position / duration + "%" }} /></span>
-      {clock(duration)}
-    </div>
+    <>
+      <div className="nova-home__progress" aria-hidden="true">
+        <b style={{ width: 100 * position / duration + "%" }} />
+      </div>
+      <span className="nova-home__duration">{clock(position)} <span>/</span> {clock(duration)}</span>
+    </>
   )
 }
 
-export function HomeMusic() {
+// The dock clips its contents. Keep the soft edge on Home's backdrop and
+// align it to the cover whenever the player reflows or the page scrolls.
+function Album({ src, backdrop }: { src: string | null; backdrop?: HTMLElement | null }) {
+  const album = useRef<HTMLSpanElement>(null)
+  const glow = useRef<HTMLImageElement>(null)
+  const [failed, setFailed] = useState(false)
+  useLayoutEffect(() => {
+    const anchor = album.current, image = glow.current
+    if (!anchor || !image || !backdrop) return
+    const position = () => {
+      const bounds = anchor.getBoundingClientRect()
+      const origin = backdrop.getBoundingClientRect()
+      image.style.left = bounds.left - origin.left + bounds.width / 2 + "px"
+      image.style.top = bounds.top - origin.top + bounds.height / 2 + "px"
+    }
+    const observer = new ResizeObserver(position)
+    observer.observe(backdrop)
+    // Includes the transport, time and voice controls, which can wrap independently.
+    const rest = anchor.closest(".nova-home__rest")
+    if (rest) observer.observe(rest)
+    const scroller = anchor.closest(".nova-home__content")
+    scroller?.addEventListener("scroll", position)
+    position()
+    return () => {
+      observer.disconnect()
+      scroller?.removeEventListener("scroll", position)
+    }
+  }, [backdrop, failed])
+
+  return (
+    <span ref={album} className="nova-home__album" aria-hidden="true">
+      {src && !failed ? <>
+        <img src={src} alt="" referrerPolicy="no-referrer" onError={() => setFailed(true)} />
+        {backdrop && createPortal(
+          <div data-plugin-css={NOVA_PLUGIN_CSS_SCOPE} className="pointer-events-none absolute inset-0 overflow-hidden">
+            <img ref={glow} className="nova-home__glow" src={src} alt="" referrerPolicy="no-referrer" />
+          </div>, backdrop,
+        )}
+      </> : <i className="ph ph-music-notes" />}
+    </span>
+  )
+}
+
+export function HomeMusic({ backdrop }: { backdrop?: HTMLElement | null }) {
   const { t } = useUiText()
   const [zone, refresh] = useVisibleReading(readPlayer, 15000)
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
-  const [failedCover, setFailedCover] = useState("")
   const player = zone?.coordinator
   const track = player?.state.currentTrack
   if (!zone || !player || !track) return null
@@ -123,24 +168,15 @@ export function HomeMusic() {
     <div className="nova-home__music">
       <Link className="nova-home__track" to="/apps/smart-home/music"
         title={[track.title, description, t("homeOpenMusic")].filter(Boolean).join(" · ")}>
-        <span className="nova-home__album" aria-hidden="true">
-          {cover && cover !== failedCover
-            ? <img src={cover} alt="" referrerPolicy="no-referrer" onError={() => setFailedCover(cover)} key={cover} />
-            : <i className="ph ph-music-notes" />}
-        </span>
+        <Album key={cover} src={cover} backdrop={backdrop} />
         <span className="nova-home__artist">
           <strong>{track.title}</strong>
-          {description && <small>{description}</small>}
+          {track.artist && <span>{track.artist}</span>}
+          {track.album && <small>{track.album}</small>}
         </span>
-        <i className="ph ph-arrow-up-right" aria-hidden="true" />
         <span className="sr-only">{t("homeOpenMusic")}</span>
       </Link>
-      <Progress zone={zone} />
       <div className="nova-home__transport">
-        <span className="nova-home__rooms" title={rooms}>
-          <i className="ph ph-speaker-hifi" aria-hidden="true" />
-          <span>{failed ? t("homeMusicError") : rooms}</span>
-        </span>
         <Button type="button" variant="ghost" disabled={busy} aria-label={t("homePrevious")} onClick={() => command("previous")}>
           <i className="ph-fill ph-skip-back" aria-hidden="true" />
         </Button>
@@ -153,6 +189,12 @@ export function HomeMusic() {
           <i className="ph-fill ph-skip-forward" aria-hidden="true" />
         </Button>
       </div>
+      <Progress zone={zone} />
+      <Link className="nova-home__rooms" to="/apps/smart-home/music" title={rooms}>
+        <i className="ph ph-speaker-hifi" aria-hidden="true" />
+        <span>{failed ? t("homeMusicError") : rooms}</span>
+        <i className="ph ph-caret-right" aria-hidden="true" />
+      </Link>
     </div>
   )
 }

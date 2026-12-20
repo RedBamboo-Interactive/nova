@@ -805,7 +805,7 @@
   margin-top: auto;
   align-items: flex-start;
   padding-top: 1rem;
-  width: min(100%, max(24rem,42cqw));
+  width: min(100%, max(32rem,41cqw));
 }
 .nova-home__actions {
   display: flex;
@@ -815,60 +815,114 @@
   gap: clamp(.6rem,1.1cqw,1.1rem);
 }
 .nova-home__actions .nova-home__round { flex: none; }
+/* Keep the glow on the full scene: the controls have no surrounding panel. */
+.nova-home__glow {
+  position: absolute;
+  translate: -50% -50%;
+  width: clamp(26rem, 40vw, 53rem);
+  max-width: none;
+  height: clamp(18rem, 25vw, 34rem);
+  object-fit: fill;
+  filter: blur(4rem) saturate(1.9) brightness(.72);
+  opacity: .64;
+  mask-image: radial-gradient(ellipse, #000 0%, #0007 35%, transparent 70%);
+}
 .nova-home__music {
+  --music-accent: #f3c375;
   width: 100%;
   display: grid;
-  gap: .7em;
-  padding: clamp(.85rem,1.35cqw,1.65rem);
-  font-size: clamp(1rem,1.33cqw,1.45rem);
-  background: linear-gradient(118deg,#fddce515,#ffffff08), #29212c73;
-  border-radius: clamp(1.3rem,1.85cqw,2rem);
-  box-shadow: var(--home-glass);
-  backdrop-filter: blur(22px);
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "track buttons" "line line" "rooms time";
+  align-items: center;
+  gap: 1.14em 1.25em;
+  font-size: clamp(.875rem, 1.05cqw, 1.3125rem);
+  letter-spacing: -.02em;
+  line-height: 1.26;
+  text-shadow: 0 2px 10px #060a1140;
 }
-.nova-home__track, .nova-home__transport, .nova-home__rooms, .nova-home__progress {
-  min-width: 0;
+.nova-home__music:not(:has(.nova-home__progress)) { grid-template-areas: "track buttons" "rooms rooms"; }
+.nova-home__track, .nova-home__transport, .nova-home__rooms {
   display: flex;
   align-items: center;
+  min-width: 0;
 }
-.nova-home__track { position: relative; color: inherit; gap: .9em; text-decoration: none; border-radius: .7em; }
-.nova-home__track > i { align-self: flex-start; color: #e2d6e1; }
-.nova-home__track:hover > i { color: #ffcf92; }
+.nova-home__track, .nova-home__rooms { color: inherit; text-decoration: none; border-radius: .5em; }
+.nova-home__track { grid-area: track; gap: 1.25em; }
+.nova-home__track:hover strong, .nova-home__rooms:hover span { text-decoration: underline; text-underline-offset: .2em; }
 .nova-home__album {
   display: grid;
   place-items: center;
-  width: clamp(3.7rem,5.7cqw,6.4rem);
+  width: 4.98em;
   aspect-ratio: 1;
   flex: none;
-  border-radius: .7em;
+  border-radius: .72em;
   overflow: hidden;
   background: #ffffff12;
+  box-shadow: 0 .6em 1.7em #04061255;
 }
 .nova-home__album i { font-size: 1.65em; color: #d5c9d7; }
 .nova-home__album img { width: 100%; height: 100%; object-fit: cover; }
-.nova-home__artist { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.nova-home__artist strong, .nova-home__artist small, .nova-home__rooms span {
+.nova-home__artist { min-width: 0; overflow-wrap: anywhere; }
+.nova-home__artist > *, .nova-home__rooms span {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   overflow: hidden;
 }
-.nova-home__artist strong { font-size: 1.05em; font-weight: 620; line-height: 1.22; letter-spacing: -.028em; }
-.nova-home__artist small { font-size: .85em; line-height: 1.35; margin-top: .28em; color: #ded3dd; font-weight: 420; }
-.nova-home__progress { gap: .8em; color: #d8cdd8; font-size: .75em; font-variant-numeric: tabular-nums; }
-.nova-home__progress span { flex: 1; background: #ffffff24; border-radius: 1em; height: .28em; overflow: hidden; }
-.nova-home__progress b { display: block; height: 100%; background: #ebbe63; border-radius: inherit; }
-.nova-home__transport { gap: .3em; }
-.nova-home__rooms { flex: 1; gap: .48em; color: #f2cc82; font-size: .81em; line-height: 1.3; overflow-wrap: anywhere; }
-.nova-home__rooms i { font-size: 1.22em; }
-.nova-home__music button { flex: none; width: max(2.75rem,2.35em); height: max(2.75rem,2.35em); border-radius: 50%; padding: 0; color: inherit; font-size: 1.12em; }
-.nova-home__music button.nova-home__play { background: #ebbe63; color: #251e26; }
-@container (max-width: 28rem) {
-  .nova-home__track { gap: .65em; }
-  .nova-home__track > i { position: absolute; right: 0; top: .14em; font-size: .85em; }
-  .nova-home__artist strong { padding-right: 1em; }
-  .nova-home__artist small { -webkit-line-clamp: 3; }
-  .nova-home__transport { gap: .12em; }
+.nova-home__artist strong { font-size: 1.36em; font-weight: 630; line-height: 1.18; letter-spacing: -.037em; text-wrap: balance; }
+.nova-home__artist > span { font-size: .97em; font-weight: 450; margin: .34em 0 .17em; color: #f2eff3ed; line-height: 1.32; text-wrap: pretty; }
+.nova-home__artist small { font-size: .91em; color: #e4e3ebb8; font-weight: 420; }
+.nova-home__progress { grid-area: line; background: #f6fafc38; border-radius: 1em; height: 3px; }
+.nova-home__progress b { position: relative; display: block; height: 100%; background: var(--music-accent); border-radius: inherit; }
+.nova-home__progress b::after {
+  content: "";
+  position: absolute;
+  width: 7px;
+  height: 7px;
+  right: -3px;
+  top: -2px;
+  background: inherit;
+  border-radius: 50%;
+}
+.nova-home__duration {
+  grid-area: time;
+  justify-self: end;
+  white-space: nowrap;
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+  font-size: .81em;
+  color: #f4eff3d6;
+}
+.nova-home__duration span { opacity: .55; padding-inline: .22em; }
+.nova-home__rooms { grid-area: rooms; justify-self: start; max-width: 100%; gap: .48em; color: #e1e4e6cf; font-size: .87em; font-weight: 480; overflow-wrap: anywhere; }
+.nova-home__rooms i:first-child { font-size: 1.16em; color: var(--music-accent); }
+.nova-home__rooms i:last-child { font-size: .82em; opacity: .8; }
+.nova-home__transport { grid-area: buttons; font-size: 1.21em; }
+.nova-home__music button {
+  flex: none;
+  width: max(2.75rem,2.06em);
+  height: max(2.75rem,2.33em);
+  border-radius: 50%;
+  padding: 0;
+  font-size: inherit;
+  color: inherit;
+}
+.nova-home__music button.nova-home__play {
+  width: max(2.75rem,2.33em);
+  background: var(--music-accent);
+  color: #211e27;
+}
+@container (max-width: 42rem) {
+  .nova-home__music {
+    grid-template-columns: auto minmax(0,1fr) auto;
+    grid-template-areas: "track track track" "buttons line time" "rooms rooms rooms";
+    gap: 1.05em .9em;
+  }
+  .nova-home__music:not(:has(.nova-home__progress)) { grid-template-areas: "track track track" "buttons rooms rooms"; }
+  .nova-home__track { gap: 1.05em; }
+  .nova-home__album { width: 5.2em; }
+  .nova-home__artist strong { font-size: 1.3em; }
+  .nova-home__artist > span { font-size: .98em; text-wrap: balance; -webkit-line-clamp: 3; }
   .nova-home__rooms span { -webkit-line-clamp: 3; }
 }
 .nova-home button.nova-home__wake {
@@ -908,9 +962,6 @@
     .nova-home__time { margin-top: 1.8vh; }
     .nova-home__rest { gap: 3.4vh; }
   }
-}
-@container (max-width: 22rem) {
-  .nova-home__rooms span, .nova-home__artist small { -webkit-line-clamp: 4; }
 }
 @container (max-width: 25rem) {
   .nova-home__actions { gap: .55rem; }

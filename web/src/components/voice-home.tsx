@@ -111,7 +111,7 @@ export function VoiceHome({ agentName, discussionName, avatarUrl, phase, muted, 
           </div>
         )}
         <div className="nova-home__rest">
-          {idle && !onBack && !label && <HomeMusic />}
+          {idle && !onBack && !label && <HomeMusic backdrop={backdrop} />}
           {idle && label && <div role="status"><strong>{label}</strong>{hint && <p>{hint}</p>}</div>}
           {!idle && <div role="status"><strong>{status}</strong>{caption && <p>{caption}</p>}</div>}
           <div className="nova-home__actions">
