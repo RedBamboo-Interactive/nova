@@ -1,4 +1,6 @@
 {
+  "moveDiscussionBetweenWindows": "Unterhaltung in ein anderes Fenster ziehen",
+  "dropDiscussionToDock": "Unterhaltung zum Andocken ablegen",
   "guideTagline": "Schreiben oder sprechen Sie mit Ihren Agenten und finden Sie alle Unterhaltungen an einem Ort.",
   "nav.chat": "Chat",
   "memory": "Gedächtnis",

@@ -1,4 +1,6 @@
 {
+  "moveDiscussionBetweenWindows": "Trascina la discussione in un’altra finestra",
+  "dropDiscussionToDock": "Rilascia per agganciare la discussione",
   "guideTagline": "Uno spazio per scrivere e parlare con gli agenti e ritrovare tutte le conversazioni.",
   "nav.chat": "Chat",
   "memory": "Memoria",

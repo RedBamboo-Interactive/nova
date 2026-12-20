@@ -1,4 +1,6 @@
 {
+  "moveDiscussionBetweenWindows": "Drag-handle tooltip that moves a discussion panel from one RedLeaf app window to another.",
+  "dropDiscussionToDock": "Instruction shown over the receiving window during a drag. Releasing the pointer docks the discussion beside that window’s current chat.",
   "workSteps": "Preference label for how Nova shows progress while it works.",
   "today": "Discussion title for the pinned daily conversation on its local calendar day.",
   "status": "Label for the state of a discussion.",

@@ -1,4 +1,6 @@
 {
+  "moveDiscussionBetweenWindows": "Drag discussion to another window",
+  "dropDiscussionToDock": "Drop to dock discussion",
   "guideTagline": "Chat or talk with your agents and find all your conversations in one place.",
   "nav.chat": "Chat",
   "memory": "Memory",

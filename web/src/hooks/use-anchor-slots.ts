@@ -1,5 +1,6 @@
 import { useMemo, useSyncExternalStore } from "react"
-import { anchorSlotStore } from "../lib/anchor-slot-store"
+import { useUiEnvironment } from "@redbamboo/ui"
+import { anchorStoreFor } from "../lib/anchor-slot-store"
 import { NO_ANCHORS, type AnchorSlots } from "../lib/anchor-slots"
 
 export interface AnchorSlotsState {
@@ -18,7 +19,6 @@ const noSlots = () => NO_ANCHORS
 const refuse = () => false
 const nothing = () => {}
 
-const ON = { assign: anchorSlotStore.assign, anchor: anchorSlotStore.anchor, free: anchorSlotStore.free, keep: anchorSlotStore.keep }
 const OFF = { assign: refuse, anchor: refuse, free: nothing, keep: nothing }
 
 /**
@@ -26,10 +26,15 @@ const OFF = { assign: refuse, anchor: refuse, free: nothing, keep: nothing }
  * the same slots. Off (Float), nothing is read or written and no slot is ever assigned.
  */
 export function useAnchorSlots(enabled: boolean): AnchorSlotsState {
+  const { document } = useUiEnvironment()
+  const store = anchorStoreFor(document)
   const slots = useSyncExternalStore(
-    enabled ? anchorSlotStore.subscribe : noSubscribe,
-    enabled ? anchorSlotStore.read : noSlots,
+    enabled ? store.subscribe : noSubscribe,
+    enabled ? store.read : noSlots,
     noSlots,
   )
-  return useMemo(() => ({ slots, ...(enabled ? ON : OFF) }), [slots, enabled])
+  return useMemo(() => ({
+    slots,
+    ...(enabled ? { assign: store.assign, anchor: store.anchor, free: store.free, keep: store.keep } : OFF),
+  }), [slots, enabled, store])
 }

@@ -12,7 +12,7 @@ import { useAnchoredShared } from "../hooks/use-anchored-shared"
 import { useDiscussionTitleOf, usePaneActions, usePaneEnvironment } from "../hooks/use-pane-services"
 import { DISCUSSION_ARCHIVED_EVENT } from "../hooks/use-discussions"
 import { anchorStillOpen, anchorsOnScreen, focusedPane, slotOf } from "../lib/anchor-slots"
-import { anchorSlotStore } from "../lib/anchor-slot-store"
+import { anchorStoreFor } from "../lib/anchor-slot-store"
 import { agentsWithHeartbeat } from "../lib/discussion-behaviours"
 import { focusAnchoredPane, focusOwnerStore } from "../lib/focus-owner"
 import { anchorsHostStore, AnchorsHostStore } from "../lib/anchors-host"
@@ -43,7 +43,9 @@ export function NovaAnchorsService() {
 /** The page's fallback: the panes render in Nova only, as they always did, when the service cannot host them. */
 export function PageAnchorPanes() {
   const state = useSyncExternalStore(anchorsHostStore.subscribe, anchorsHostStore.getSnapshot, anchorsHostStore.getSnapshot)
-  return AnchorsHostStore.pageRendersPanes(state) ? <NovaAnchorsHost /> : null
+  const { document } = useUiEnvironment()
+  const secondary = document.documentElement.dataset.leafWindow === "secondary"
+  return secondary || AnchorsHostStore.pageRendersPanes(state) ? <NovaAnchorsHost /> : null
 }
 
 /**
@@ -131,7 +133,7 @@ function AnchoredPanes({ anchoredIds }: { anchoredIds: string[] }) {
     // Reset timeline: the slot moves on to the new day's discussion, as the centre does.
     reset: (id) => {
       // The slot is read first: the old discussion leaving the list may free it before the rotation answers.
-      const slot = slotOf(anchorSlotStore.read(), id)
+      const slot = slotOf(anchorStoreFor(environment.document).read(), id)
       void rotateDiscussion(id).then(next => {
         if (!next || slot === null) return
         freeSlot(slot)
@@ -143,7 +145,7 @@ function AnchoredPanes({ anchoredIds }: { anchoredIds: string[] }) {
       focusOwnerStore.claim(id)
       void navigate(`/apps/nova/chat/${id}`, { state: OPEN_CHAT_STATE })
     },
-  }), [assignSlot, closeDiscussion, floatSupported, freeSlot, navigate, renameDiscussion, rotateDiscussion, stopDiscussion, updateDiscussionTitle])
+  }), [assignSlot, closeDiscussion, environment.document, floatSupported, freeSlot, navigate, renameDiscussion, rotateDiscussion, stopDiscussion, updateDiscussionTitle])
 
   const shared = useAnchoredShared({
     discussions,

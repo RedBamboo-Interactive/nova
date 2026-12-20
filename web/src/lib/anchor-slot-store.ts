@@ -67,3 +67,13 @@ function localStorageOrNull(): Storage | null {
 }
 
 export const anchorSlotStore = new AnchorSlotStore(localStorageOrNull)
+
+const secondaryAnchorSlotStore = new AnchorSlotStore(() => {
+  try { return typeof window === "undefined" ? null : window.sessionStorage } catch { return null }
+})
+
+/** The primary's pinned discussions stay on this device. Explicitly docked
+ * panels in a secondary window belong to that window and survive its reload. */
+export function anchorStoreFor(document: Document): AnchorSlotStore {
+  return document.documentElement.dataset.leafWindow === "secondary" ? secondaryAnchorSlotStore : anchorSlotStore
+}

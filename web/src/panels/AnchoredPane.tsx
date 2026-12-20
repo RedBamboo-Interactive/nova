@@ -1,11 +1,13 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react"
-import { Button, DockPanel, PanelHeader, useToast } from "@redbamboo/ui"
+import { Button, DockPanel, PanelHeader, useDockController, useToast, useUiEnvironment } from "@redbamboo/ui"
 import { ConversationActionsMenu, EditableTitle, SessionInfoButton, ShareDialog, discussionShareSource, useGoToMessage, useShare, useTitleUpdate, type MessageBlock } from "@redbamboo/chat"
 import { useUiText } from "../localization"
 import { DiscussionPane, type DiscussionPaneProps } from "./DiscussionPane"
 import { useSessionStats, type SessionStatsState } from "../hooks/use-session-stats"
 import { useDiscussionSessionInfo } from "../hooks/use-discussion-session-info"
 import { useDiscussionSurfaces } from "../hooks/use-discussion-surfaces"
+import { anchorStoreFor } from "../lib/anchor-slot-store"
+import { DiscussionWindowGrip } from "../components/discussion/discussion-window-grip"
 import { ANCHOR_ICON, anchorPanelId, paneInputProps } from "../lib/anchor-slots"
 import { discussionSurfaces, messageJumps, type AttachKind, type SessionInfoTab } from "../lib/discussion-surfaces"
 import { openSettingsFromLink } from "../lib/session-access"
@@ -81,7 +83,11 @@ export interface AnchoredPaneProps {
  * off (narrow screens), the panel and its pane unmount; the slot is kept.
  */
 export const AnchoredPane = memo(function AnchoredPane({ slot, discussionId, title, onClose, ...body }: AnchoredPaneProps) {
+  const { document } = useUiEnvironment()
   const close = useCallback(() => onClose(slot), [onClose, slot])
+  const onMoved = useCallback(() => {
+    if (anchorStoreFor(document).read()[slot] === discussionId) close()
+  }, [close, discussionId, document, slot])
   return (
     <DockPanel
       id={anchorPanelId(slot)}
@@ -93,7 +99,7 @@ export const AnchoredPane = memo(function AnchoredPane({ slot, discussionId, tit
       minSize={320}
       onClose={close}
     >
-      <AnchoredPaneBody key={discussionId} discussionId={discussionId} title={title} onUnpin={close} {...body} />
+      <AnchoredPaneBody key={discussionId} discussionId={discussionId} title={title} onUnpin={close} onMoved={onMoved} {...body} />
     </DockPanel>
   )
 })
@@ -115,17 +121,19 @@ const ANCHOR_PLACEHOLDER = <AnchorPlaceholder />
  * order) for this pane's discussion, plus Open in main chat and Unpin. The title is plain text so a press on it
  * still drags the panel; Rename in the menu, or a double-click, turns it into the input.
  */
-function AnchoredPaneHeader({ discussionId, discussion, title, actions, onUnpin, getAgent, avatarRevision, menuTriggerRef }: {
+function AnchoredPaneHeader({ discussionId, discussion, title, actions, onUnpin, onMoved, getAgent, avatarRevision, menuTriggerRef }: {
   discussionId: string
   discussion: DiscussionInfo | null | undefined
   title: string
   actions: AnchoredPaneActions
   onUnpin: () => void
+  onMoved: () => void
   getAgent: AnchoredPaneShared["getAgent"]
   avatarRevision: number
   menuTriggerRef: RefObject<HTMLButtonElement | null>
 }) {
   const { t: uiText } = useUiText()
+  const dock = useDockController()
   const [editing, setEditing] = useState(false)
   const titleUpdate = useTitleUpdate(actions.updateTitle, "New discussion", discussionId)
   const entityId = discussion?.entityId
@@ -189,6 +197,7 @@ function AnchoredPaneHeader({ discussionId, discussion, title, actions, onUnpin,
           </>
         }
       >
+        {!dock?.locked && discussion && <DiscussionWindowGrip discussionId={discussionId} onMoved={onMoved} />}
         <ConversationActionsMenu triggerRef={menuTriggerRef} entries={discussionActionEntries(handlers)} />
         <Button
           variant="ghost"
@@ -295,8 +304,8 @@ function PaneVoicePanel({ discussionId, sessionId, toolDetailView, returnFocusRe
 
 const AnchoredPaneBody = memo(function AnchoredPaneBody({
   discussionId, title, view, shared, focused, showFocusRing, pushToTalkKey, stateActionBusy, actions,
-  onUnpin, onFocusPane, openDiscussion, openFile, runStateAction,
-}: Omit<AnchoredPaneProps, "slot" | "onClose"> & { onUnpin: () => void }) {
+  onUnpin, onMoved, onFocusPane, openDiscussion, openFile, runStateAction,
+}: Omit<AnchoredPaneProps, "slot" | "onClose"> & { onUnpin: () => void; onMoved: () => void }) {
   const { t: uiText } = useUiText()
   const { toast } = useToast()
   const rootRef = useRef<HTMLDivElement>(null)
@@ -353,7 +362,7 @@ const AnchoredPaneBody = memo(function AnchoredPaneBody({
       onPointerDownCapture={claimFocus}
       onFocusCapture={claimFocus}
     >
-      <AnchoredPaneHeader discussionId={discussionId} discussion={discussion} title={title} actions={actions} onUnpin={onUnpin}
+      <AnchoredPaneHeader discussionId={discussionId} discussion={discussion} title={title} actions={actions} onUnpin={onUnpin} onMoved={onMoved}
         getAgent={getAgent} avatarRevision={shared.avatarRevision} menuTriggerRef={menuTriggerRef} />
       {discussion && (
         <SkillChips
