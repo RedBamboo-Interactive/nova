@@ -2,6 +2,8 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using System.Text.Json.Nodes;
 
 namespace Leaf.Plugins.Nova.Endpoints;
@@ -229,23 +231,32 @@ public static partial class VoiceSessionEndpoints
     private static IResult? RelayAccessDenied(DiscussionRead? discussion, HttpContext ctx)
     {
         if (discussion is null) return Results.NotFound();
-        if (!DiscussionAccessPolicy.CanRead(discussion, ctx)) return CallForbidden(discussion);
+        if (!DiscussionAccessPolicy.CanRead(discussion, ctx)) return CallForbidden(discussion, ctx, "cannot_read");
         var subject = ctx.User.FindFirst("sub")?.Value;
-        if (ctx.User.Identity?.IsAuthenticated != true || string.IsNullOrWhiteSpace(subject)
-            || subject.Equals(OwnerScope.LocalUser, StringComparison.OrdinalIgnoreCase)
-            || subject.Equals("system", StringComparison.OrdinalIgnoreCase)
-            || subject.StartsWith("service:", StringComparison.OrdinalIgnoreCase)
-            || (!DiscussionAccessPolicy.IsPersonAtNovaBrowser(ctx.User, discussion.Id)
-                && !DiscussionAccessPolicy.IsExplicitHuman(ctx.User)))
-            return CallForbidden(discussion);
+        var refusal = ctx.User.Identity?.IsAuthenticated != true || string.IsNullOrWhiteSpace(subject) ? "unauthenticated"
+            : subject.Equals(OwnerScope.LocalUser, StringComparison.OrdinalIgnoreCase) ? "local_user"
+            : subject.Equals("system", StringComparison.OrdinalIgnoreCase) ? "system_subject"
+            : subject.StartsWith("service:", StringComparison.OrdinalIgnoreCase) ? "service_subject"
+            : DiscussionAccessPolicy.IsExplicitHuman(ctx.User) ? null
+            : DiscussionAccessPolicy.CheckNovaBrowser(ctx.User, discussion.Id).Refusal;
+        if (refusal is not null) return CallForbidden(discussion, ctx, refusal);
         if (DiscussionMutationPolicy.RejectSend(discussion) || DiscussionApplicationOwner.IsForeign(discussion))
             return Results.Conflict(new { error = "discussion_read_only" });
         return null;
     }
 
-    private static IResult CallForbidden(DiscussionRead discussion) => discussion.Confidential
-        ? Results.NotFound()
-        : Results.Json(new { error = "voice_call_forbidden", message = "You cannot start a voice call in this discussion." }, statusCode: 403);
+    private static IResult CallForbidden(DiscussionRead discussion, HttpContext ctx, string reason)
+    {
+        // A refused call otherwise leaves nothing in the log. Attribution only, never the token.
+        var browser = DiscussionAccessPolicy.CheckNovaBrowser(ctx.User, discussion.Id);
+        ctx.RequestServices.GetService<ILoggerFactory>()?.CreateLogger("Nova.VoiceAccess").LogWarning(
+            "Refused a Leaf Voice call for discussion {DiscussionId}: {Reason} (browser check {BrowserRefusal}, app {AppId}, route {BrowserRoute}, shell-service {ShellService}, {Path})",
+            discussion.Id, reason, browser.Refusal ?? "passed", browser.AppId ?? "none", browser.BrowserRoute ?? "none",
+            browser.ShellService, ctx.Request.Path.Value);
+        return discussion.Confidential
+            ? Results.NotFound()
+            : Results.Json(new { error = "voice_call_forbidden", message = "You cannot start a voice call in this discussion." }, statusCode: 403);
+    }
 
     private static IResult? ReadSelection(JsonElement body, out VoiceCallSelection selection, bool strict)
     {

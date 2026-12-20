@@ -1092,6 +1092,10 @@
       "sourceHash": "a7f84b73a6cedec7665443a92157b863d6f91f5883043f83643fc888ae42048c",
       "status": "machine-drafted"
     },
+    "voiceCallForbidden": {
+      "sourceHash": "42c4d852a0c4d329ef029d017a6b432a77c7a8ef3a24989e0c846490e1b502cf",
+      "status": "machine-drafted"
+    },
     "voiceProcessing": {
       "sourceHash": "02b4ddd718f73637ab98decf9b53536fe76ca19c94b7f6bc09dc4e8bf5b7a2d1",
       "status": "machine-drafted"
@@ -1583,6 +1587,10 @@
     "unread": "e71d4230aafe4b18bc1970607c7066f793306b871d0f97ccbd62ac441e4154e1",
     "untitledDiscussion": "cffc0090255f280ec1ef07bc4c0ec56a2dbd6c184497ffe7ec9e3eef8d7591d3",
     "voice": "a7f84b73a6cedec7665443a92157b863d6f91f5883043f83643fc888ae42048c",
+    "voiceCallForbidden": {
+      "sourceHash": "42c4d852a0c4d329ef029d017a6b432a77c7a8ef3a24989e0c846490e1b502cf",
+      "status": "machine-drafted"
+    },
     "voiceProcessing": "02b4ddd718f73637ab98decf9b53536fe76ca19c94b7f6bc09dc4e8bf5b7a2d1",
     "voiceProcessingHelp": "132796c83265c38b813ba2114287eba198657b39acaf86d5e44426c6ca6a75ef",
     "whenItGoesIdleTheHeartbeatPicks": "6a185cb5a7102c5d8e3217c8006f80f07c5b351f94f887e45a3db189970efee2",
@@ -2684,6 +2692,10 @@
     },
     "voice": {
       "sourceHash": "a7f84b73a6cedec7665443a92157b863d6f91f5883043f83643fc888ae42048c",
+      "status": "machine-drafted"
+    },
+    "voiceCallForbidden": {
+      "sourceHash": "42c4d852a0c4d329ef029d017a6b432a77c7a8ef3a24989e0c846490e1b502cf",
       "status": "machine-drafted"
     },
     "voiceProcessing": {

@@ -259,6 +259,7 @@
   "homeMute": "Stummschalten",
   "homeUnmute": "Mikrofon an",
   "homeBusy": "In dieser Unterhaltung läuft bereits ein Anruf. Das Aktivierungswort ist jetzt aus.",
+  "voiceCallForbidden": "In dieser Unterhaltung können Sie keinen Sprachanruf starten.",
   "homeOtherCall": "Ein anderer Anruf ist geöffnet",
   "homeProvider": "Wähle Leaf Voice in den Spracheinstellungen",
   "homeSay": "Sag „{phrase}“",

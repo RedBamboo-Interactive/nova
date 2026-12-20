@@ -18,6 +18,14 @@ public static class DiscussionAccessPolicy
     private const string NovaAppId = NovaAppPlugin.PluginId;
     private const string NovaRoute = "/apps/nova";
 
+    /// <summary>
+    /// The name the kernel gives the browser step of a token minted by an app's shell-hosted surface
+    /// away from its own route (RedLeaf <c>ExecutionIdentityEndpoints.ShellServiceStepName</c>). Nova's
+    /// shell services (Home, Float Nova, Leaf Voice) stay mounted on every page, so such a step still
+    /// means "Nova, at the browser"; the route only records which page sat behind it.
+    /// </summary>
+    internal const string ShellServiceStepName = "shell-service";
+
     public static bool CanRead(DiscussionRead discussion, HttpContext context)
     {
         var userId = context.User.FindFirstValue("sub");
@@ -131,33 +139,62 @@ public static class DiscussionAccessPolicy
     /// A login with no browser token is refused too: the kernel's gateway has no identity to send on for it.
     /// </summary>
     public static bool IsPersonAtBrowser(ClaimsPrincipal principal)
-    {
-        if (!IsExecution(principal) || !TryReadExecution(principal, out var execution) || execution is null)
-            return false;
-        if (execution.ParentExecutionId is not null
-            || !execution.HasBrowserContext
-            || !execution.ActorKind.Equals("app", StringComparison.OrdinalIgnoreCase)
-            || !string.Equals(execution.ActorStableId, execution.AppId, StringComparison.OrdinalIgnoreCase))
-            return false;
-
-        var subject = principal.FindFirstValue("sub");
-        return execution.BeneficiaryKind.Equals("user", StringComparison.OrdinalIgnoreCase)
-            ? !string.Equals(subject, LocalDefaultSubjectId, StringComparison.OrdinalIgnoreCase)
-                && !string.IsNullOrWhiteSpace(subject)
-                && string.Equals(execution.BeneficiaryId, subject, StringComparison.OrdinalIgnoreCase)
-            : execution.BeneficiaryKind.Equals("system", StringComparison.OrdinalIgnoreCase)
-                && string.Equals(subject, LocalDefaultSubjectId, StringComparison.OrdinalIgnoreCase);
-    }
+        => PersonAtBrowserRefusal(principal, out _) is null;
 
     // LocalDefault browser tokens cannot approve commands in RedCompute.
     internal static bool CanAttendSession(ClaimsPrincipal principal)
         => IsPersonAtBrowser(principal) && IsHumanInitiated(principal);
 
+    /// <summary>
+    /// <see cref="IsPersonAtBrowser"/>, from Nova itself: Nova's own pages, or one of its shell
+    /// services (Home, Float Nova, Leaf Voice) on whatever page is open. Not another app's surface.
+    /// </summary>
     internal static bool IsPersonAtNovaBrowser(ClaimsPrincipal principal, string discussionId)
-        => IsPersonAtBrowser(principal)
-            && TryReadExecution(principal, out var execution) && execution is not null
-            && execution.AppId == NovaAppId && execution.HasNovaBrowserContext
-            && (execution.DiscussionId is null || execution.DiscussionId == discussionId);
+        => CheckNovaBrowser(principal, discussionId).Refusal is null;
+
+    /// <summary>
+    /// Why <see cref="IsPersonAtNovaBrowser"/> refuses, with the attribution an operator needs to
+    /// tell a stale page from a forged one. Never carries the token.
+    /// </summary>
+    internal static NovaBrowserCheck CheckNovaBrowser(ClaimsPrincipal principal, string discussionId)
+    {
+        var refusal = PersonAtBrowserRefusal(principal, out var execution);
+        if (refusal is null)
+        {
+            if (!string.Equals(execution!.AppId, NovaAppId, StringComparison.Ordinal))
+                refusal = "not_nova_app";
+            else if (!execution.HasNovaBrowserContext)
+                refusal = "not_nova_surface";
+            else if (execution.DiscussionId is not null && execution.DiscussionId != discussionId)
+                refusal = "other_discussion";
+        }
+        return new(refusal, execution?.AppId, execution?.BrowserRoute, execution?.IsShellService == true);
+    }
+
+    internal readonly record struct NovaBrowserCheck(
+        string? Refusal, string? AppId, string? BrowserRoute, bool ShellService);
+
+    // The one definition of IsPersonAtBrowser, naming the first condition that fails.
+    private static string? PersonAtBrowserRefusal(ClaimsPrincipal principal, out ParsedExecution? execution)
+    {
+        execution = null;
+        if (!IsExecution(principal)) return "not_execution";
+        if (!TryReadExecution(principal, out execution) || execution is null) return "unreadable_execution";
+        if (execution.ParentExecutionId is not null) return "child_execution";
+        if (!execution.HasBrowserContext) return "no_browser_context";
+        if (!execution.ActorKind.Equals("app", StringComparison.OrdinalIgnoreCase)) return "actor_not_app";
+        if (!string.Equals(execution.ActorStableId, execution.AppId, StringComparison.OrdinalIgnoreCase))
+            return "actor_not_its_app";
+
+        var subject = principal.FindFirstValue("sub");
+        var beneficiaryMatches = execution.BeneficiaryKind.Equals("user", StringComparison.OrdinalIgnoreCase)
+            ? !string.Equals(subject, LocalDefaultSubjectId, StringComparison.OrdinalIgnoreCase)
+                && !string.IsNullOrWhiteSpace(subject)
+                && string.Equals(execution.BeneficiaryId, subject, StringComparison.OrdinalIgnoreCase)
+            : execution.BeneficiaryKind.Equals("system", StringComparison.OrdinalIgnoreCase)
+                && string.Equals(subject, LocalDefaultSubjectId, StringComparison.OrdinalIgnoreCase);
+        return beneficiaryMatches ? null : "beneficiary_mismatch";
+    }
 
     /// <summary>
     /// Who a signed execution says is acting (an Agent, an automation, an app at a browser), or
@@ -199,7 +236,7 @@ public static class DiscussionAccessPolicy
                 StringComparison.OrdinalIgnoreCase)
             && !string.Equals(execution.BeneficiaryId, LocalDefaultSubjectId,
                 StringComparison.OrdinalIgnoreCase)
-            && execution.HasNovaBrowserContext
+            && execution.HasNovaRouteContext
             && execution.ParentExecutionId is null;
 
     private static bool TryReadExecution(
@@ -229,15 +266,19 @@ public static class DiscussionAccessPolicy
             if (actorKind is null || actorId is null || beneficiaryKind is null)
                 return false;
 
-            var browserRoutes = root.TryGetProperty("context", out var contexts)
+            var browserSteps = root.TryGetProperty("context", out var contexts)
                 && contexts.ValueKind == JsonValueKind.Array
                     ? contexts.EnumerateArray()
                         .Where(item => string.Equals(String(item, "kind"), "browser",
                             StringComparison.OrdinalIgnoreCase))
-                        .Select(item => String(item, "route"))
+                        .Select(item => (Route: String(item, "route"), Name: String(item, "name")))
                         .ToList()
                     : [];
-            var hasNovaBrowserContext = browserRoutes.Any(IsNovaRoute);
+            var hasNovaRouteContext = browserSteps.Any(step => IsNovaRoute(step.Route));
+            // The kernel names a shell-service step only for an app that declares shell services,
+            // and only Nova's own token may stand for Nova's shell surfaces.
+            var isShellService = string.Equals(appId, NovaAppId, StringComparison.Ordinal)
+                && browserSteps.Any(step => string.Equals(step.Name, ShellServiceStepName, StringComparison.Ordinal));
             var discussionId = contexts.ValueKind == JsonValueKind.Array
                 ? contexts.EnumerateArray()
                     .Where(item => string.Equals(String(item, "kind"), "discussion",
@@ -247,9 +288,9 @@ public static class DiscussionAccessPolicy
                 : null;
             execution = new ParsedExecution(
                 appId, actorKind, actorStableId, actorId,
-                beneficiaryKind, beneficiaryId, hasNovaBrowserContext,
-                String(root, "parentExecutionId"), browserRoutes.Count > 0,
-                String(actor, "name"), discussionId);
+                beneficiaryKind, beneficiaryId, hasNovaRouteContext, isShellService,
+                String(root, "parentExecutionId"), browserSteps.Count > 0,
+                String(actor, "name"), discussionId, browserSteps.Select(step => step.Route).FirstOrDefault());
             return true;
         }
         catch (JsonException)
@@ -275,9 +316,15 @@ public static class DiscussionAccessPolicy
         string ActorId,
         string BeneficiaryKind,
         string? BeneficiaryId,
-        bool HasNovaBrowserContext,
+        bool HasNovaRouteContext,
+        bool IsShellService,
         string? ParentExecutionId,
         bool HasBrowserContext,
         string? ActorName = null,
-        string? DiscussionId = null);
+        string? DiscussionId = null,
+        string? BrowserRoute = null)
+    {
+        /// <summary>Nova at the browser: its own route, or one of its shell services on any page.</summary>
+        public bool HasNovaBrowserContext => HasNovaRouteContext || IsShellService;
+    }
 }

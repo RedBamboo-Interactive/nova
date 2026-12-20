@@ -259,6 +259,7 @@
   "homeMute": "Couper le micro",
   "homeUnmute": "Activer le micro",
   "homeBusy": "Un appel est déjà en cours dans cette discussion. La détection est désactivée.",
+  "voiceCallForbidden": "Vous ne pouvez pas lancer d’appel vocal dans cette discussion.",
   "homeOtherCall": "Un autre appel est ouvert",
   "homeProvider": "Choisis Leaf Voice dans les réglages vocaux",
   "homeSay": "Dis « {phrase} »",

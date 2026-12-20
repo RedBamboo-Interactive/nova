@@ -9,6 +9,8 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
 namespace Leaf.Plugins.Nova.Tests;
@@ -259,9 +261,76 @@ public sealed partial class EventDeliveryQueueTests
         Assert.False(fixture.AdmissionRequest.TryGetProperty("relayTicket", out _));
     }
 
-    private static WebApplication BuildVoiceRoutes(VoiceFixture fixture)
+    [Fact]
+    public async Task Voice_relay_accepts_a_nova_token_minted_by_its_shell_service_on_home()
+    {
+        using var fixture = new VoiceFixture();
+        fixture.World.Entity.Data["owner_id"] = "relay-owner";
+        await fixture.StartAsync();
+        var log = new CapturedLog();
+        await using var app = BuildVoiceRoutes(fixture, log);
+        var original = fixture.World.Gateway.HandleRequest!;
+        fixture.World.Gateway.HandleRequest = async (request, provenance, ct) => request.RequestUri!.OriginalString switch
+        {
+            "/voice-session/options" => new(HttpStatusCode.OK) { Content = JsonContent.Create(new { defaultProvider = "voice-pipeline" }) },
+            "/voice-session/relay-credentials" => new(HttpStatusCode.OK) { Content = JsonContent.Create(new
+            {
+                relayTicket = "compute-ticket",
+                expiresAt = DateTimeOffset.UtcNow.AddMinutes(1),
+                iceServers = new[] { new { urls = new[] { "turn:fixture.invalid" }, username = "fixture", credential = "mock" } },
+            }) },
+            _ => await original(request, provenance, ct),
+        };
+        var discussionId = fixture.World.Discussion().Id;
+        Claim[] Browser(string app, string route, string? name) =>
+        [
+            new("token_use", "execution"),
+            new("execution_identity", JsonSerializer.Serialize(new
+            {
+                app = new { id = app },
+                actor = new { kind = "app", id = app },
+                beneficiary = new { kind = "user", id = "relay-owner" },
+                context = new[] { new { kind = "browser", name, route } },
+            })),
+        ];
+
+        var home = await VoiceRequestAsync(app, discussionId, "voice-relay-credentials", "relay-owner",
+            new { }, Browser("nova", "/apps/home", "shell-service"));
+        Assert.Equal(200, home.Status);
+        Assert.Equal(200, (await VoiceRequestAsync(app, discussionId, "voice-relay-credentials", "relay-owner",
+            new { }, Browser("nova", $"/apps/nova/chat/{discussionId}", null))).Status);
+        Assert.Empty(log.Lines);
+
+        var unmarked = await VoiceRequestAsync(app, discussionId, "voice-relay-credentials", "relay-owner",
+            new { }, Browser("nova", "/apps/home", null));
+        Assert.Equal(403, unmarked.Status);
+        Assert.Equal("voice_call_forbidden", JsonSerializer.Deserialize<JsonElement>(unmarked.Body).GetProperty("error").GetString());
+        Assert.Equal(403, (await VoiceRequestAsync(app, discussionId, "voice-relay-credentials", "relay-owner",
+            new { }, Browser("codered", "/apps/home", "shell-service"))).Status);
+        Assert.Collection(log.Lines,
+            line => Assert.Contains("not_nova_surface (browser check not_nova_surface, app nova, route /apps/home, shell-service False", line),
+            line => Assert.Contains("not_nova_app (browser check not_nova_app, app codered, route /apps/home, shell-service False", line));
+        Assert.DoesNotContain(log.Lines, line => line.Contains("execution_identity") || line.Contains("relay-owner"));
+    }
+
+    private sealed class CapturedLog : ILoggerProvider, ILogger
+    {
+        public List<string> Lines { get; } = [];
+        public ILogger CreateLogger(string categoryName) => categoryName == "Nova.VoiceAccess" ? this : NullLogger.Instance;
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            lock (Lines) Lines.Add(formatter(state, exception));
+        }
+        public void Dispose() { }
+    }
+
+    private static WebApplication BuildVoiceRoutes(VoiceFixture fixture, ILoggerProvider? log = null)
     {
         var builder = WebApplication.CreateSlimBuilder();
+        if (log is not null) builder.Logging.AddProvider(log);
         builder.Services.AddAuthentication("fixture").AddCookie("fixture", options =>
         {
             options.Events.OnRedirectToAccessDenied = context =>

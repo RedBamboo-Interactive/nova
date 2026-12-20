@@ -545,7 +545,9 @@ export function useVoiceSession() {
       if (attempt !== startAttemptRef.current) return
       setError(wake && caught instanceof ApiError && caught.code === "voice_call_active"
         ? translateUi("homeBusy")
-        : caught instanceof Error ? caught.message : "Voice session could not start")
+        : caught instanceof ApiError && caught.code === "voice_call_forbidden"
+          ? translateUi("voiceCallForbidden")
+          : caught instanceof Error ? caught.message : "Voice session could not start")
       if (reconnect && !switchedTransport) {
         setPhase(peerRef.current?.connectionState === "connected" ? "connected" : "degraded")
         return

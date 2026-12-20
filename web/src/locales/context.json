@@ -28,6 +28,7 @@
   "homeMute": "Leaf Voice foreground home mode on this device. Mute",
   "homeUnmute": "Leaf Voice foreground home mode on this device. Unmute",
   "homeBusy": "Leaf Voice foreground home mode on this device. A call is already active in this discussion. Wake listening has stopped.",
+  "voiceCallForbidden": "Leaf Voice error when the server refuses to start a call in this discussion for this device or person.",
   "homeOtherCall": "Leaf Voice foreground home mode on this device. Another call is open",
   "homeProvider": "Leaf Voice foreground home mode on this device. Select Leaf Voice in voice settings",
   "homeSay": "Home dashboard. Say “{phrase}”",

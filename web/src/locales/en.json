@@ -259,6 +259,7 @@
   "homeMute": "Mute",
   "homeUnmute": "Unmute",
   "homeBusy": "A call is already active in this discussion. Wake listening has stopped.",
+  "voiceCallForbidden": "You can't start a voice call in this discussion.",
   "homeOtherCall": "Another call is open",
   "homeProvider": "Select Leaf Voice in voice settings",
   "homeSay": "Say “{phrase}”",

@@ -104,6 +104,59 @@ public sealed class DiscussionAccessPolicyTests
     }
 
     [Fact]
+    public void NovaShellServiceOnAnyPageIsNovaAtTheBrowser()
+    {
+        const string home = "/apps/home";
+        const string shell = DiscussionAccessPolicy.ShellServiceStepName;
+
+        // Nova's Home, Float Nova and Leaf Voice mint away from /apps/nova; the kernel names that step.
+        Assert.True(DiscussionAccessPolicy.IsPersonAtNovaBrowser(
+            BrowserExecution(Owner, route: home, stepName: shell).User, "discussion-1"));
+        Assert.True(DiscussionAccessPolicy.IsPersonAtNovaBrowser(
+            BrowserExecution(Owner).User, "discussion-1"));
+
+        // An unmarked step on another page, or another app's shell service, is not Nova.
+        Assert.Equal("not_nova_surface", DiscussionAccessPolicy.CheckNovaBrowser(
+            BrowserExecution(Owner, route: home).User, "discussion-1").Refusal);
+        var codered = DiscussionAccessPolicy.CheckNovaBrowser(
+            BrowserExecution(Owner, appId: "codered", actorId: "codered", route: home, stepName: shell).User,
+            "discussion-1");
+        Assert.Equal("not_nova_app", codered.Refusal);
+        Assert.False(codered.ShellService);
+        Assert.False(DiscussionAccessPolicy.IsPersonAtNovaBrowser(
+            BrowserExecution(Owner, appId: "codered", actorId: "nova", route: home, stepName: shell).User, "discussion-1"));
+
+        // Every other condition still holds for a shell-service step.
+        Assert.Equal("child_execution", DiscussionAccessPolicy.CheckNovaBrowser(
+            BrowserExecution(Owner, route: home, stepName: shell, parentExecutionId: Guid.NewGuid().ToString()).User,
+            "discussion-1").Refusal);
+        Assert.False(DiscussionAccessPolicy.IsPersonAtNovaBrowser(
+            BrowserExecution("local-user", route: home, stepName: shell).User, "discussion-1"));
+        Assert.Equal("beneficiary_mismatch", DiscussionAccessPolicy.CheckNovaBrowser(
+            BrowserExecution(Owner, route: home, stepName: shell, subjectId: "someone-else").User, "discussion-1").Refusal);
+        Assert.Equal("actor_not_app", DiscussionAccessPolicy.CheckNovaBrowser(
+            BrowserExecution(Owner, actorKind: "agent", route: home, stepName: shell).User, "discussion-1").Refusal);
+        Assert.Equal("other_discussion", DiscussionAccessPolicy.CheckNovaBrowser(
+            BrowserExecution(Owner, route: home, stepName: shell, discussionId: "discussion-2").User, "discussion-1").Refusal);
+        Assert.Equal("not_execution", DiscussionAccessPolicy.CheckNovaBrowser(Human(Owner).User, "discussion-1").Refusal);
+
+        var passed = DiscussionAccessPolicy.CheckNovaBrowser(
+            BrowserExecution(Owner, route: home, stepName: shell).User, "discussion-1");
+        Assert.Equal(new DiscussionAccessPolicy.NovaBrowserCheck(null, "nova", home, true), passed);
+    }
+
+    [Fact]
+    public void NovaShellServiceDoesNotOpenConfidentialDiscussionsOrOwnerSettings()
+    {
+        var discussion = ConfidentialDiscussion();
+        var shell = BrowserExecution(Owner, route: "/apps/home", stepName: DiscussionAccessPolicy.ShellServiceStepName);
+
+        Assert.False(DiscussionAccessPolicy.CanRead(discussion, shell));
+        Assert.False(DiscussionAccessPolicy.CanManageConfidentiality(discussion, shell));
+        Assert.True(DiscussionAccessPolicy.CanRead(ConfidentialDiscussion() with { Confidential = false }, shell));
+    }
+
+    [Fact]
     public void LocalDefaultCannotLaunderItselfThroughANovaBrowserToken()
     {
         var discussion = ConfidentialDiscussion("local-user");
@@ -186,14 +239,18 @@ public sealed class DiscussionAccessPolicyTests
         string actorKind = "app",
         string route = "/apps/nova/chat/discussion-1",
         string? parentExecutionId = null,
-        string? subjectId = null)
+        string? subjectId = null,
+        string? stepName = null,
+        string? discussionId = null)
     {
+        var context = new List<object> { new { kind = "browser", name = stepName, route } };
+        if (discussionId is not null) context.Add(new { kind = "discussion", id = discussionId });
         var identity = JsonSerializer.Serialize(new
         {
             app = new { id = appId, name = appId },
             actor = new { kind = actorKind, id = actorId, name = actorId },
             beneficiary = new { kind = "user", id = beneficiaryId },
-            context = new[] { new { kind = "browser", route } },
+            context,
             parentExecutionId,
         });
         return ExecutionContext(subjectId ?? beneficiaryId, identity);
