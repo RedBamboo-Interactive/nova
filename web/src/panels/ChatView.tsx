@@ -7,7 +7,7 @@ import { MasterDetailLayout, PanelHeader, Tabs, TabsList, TabsTrigger, useDockCo
 import { shouldAutoFocusComposer, useComposerFocusSettings, useOfflineSessionNodes } from "@redbamboo/chat"
 import { ConversationActionsMenu, EditableTitle, MESSAGE_PARAM, SessionInfoButton, ShareDialog, discussionShareSource, messageDeepLinkStep, useConversationShortcuts, useGoToMessage, useShare, useTitleUpdate, withoutMessageParam, usePushToTalkSettings } from "@redbamboo/chat"
 import { useBreadcrumbLabel, runUiSurfaceAction, useCommand, useUiSurface } from "@redbamboo/utility"
-import { DiscussionWindowGrip, useDiscussionWindowDrop } from "../components/discussion/discussion-window-grip"
+import { DiscussionWindowDropPreview, DiscussionWindowGrip, useDiscussionWindowDrop } from "../components/discussion/discussion-window-grip"
 import { DiscussionSidebar, type DiscussionRowAction } from "../components/discussion/discussion-sidebar"
 import { DiscussionSearchOpenContext, SearchOverlay } from "../components/discussion/search-overlay"
 import { DiscussionThumbnailCacheContext } from "../components/discussion/discussion-thumbnail"
@@ -934,6 +934,7 @@ export function ChatView({
       {!floating && !journalOpen && !discussionClosed && !discussionSelectionPending && !dockController?.locked && (
         <DiscussionWindowGrip
           discussionId={activeDiscussion.id}
+          discussionTitle={activeDisplayTitle || uiText("discussion")}
           onMoved={() => closeMovedCentre(activeDiscussion.id)}
         />
       )}
@@ -1249,15 +1250,7 @@ export function ChatView({
       data-streaming={floating ? (isStreaming || undefined) : undefined}
       data-ui-shortcuts={floating ? FLOATING_NOVA_SHORTCUT_LIST : undefined}
     >
-      {discussionDrop.show && (
-        <div
-          role="status"
-          data-slot="discussion-window-drop"
-          className="pointer-events-none absolute inset-y-3 right-3 z-30 flex w-[min(40%,24rem)] items-center justify-center rounded-xl border-2 border-dashed border-current bg-popover/90 px-4 text-center text-sm font-medium text-contrast"
-        >
-          {uiText("dropDiscussionToDock")}
-        </div>
-      )}
+      {discussionDrop.preview && <DiscussionWindowDropPreview preview={discussionDrop.preview} />}
       {floating && floatingSearchOpen && (
         <SearchOverlay agents={agents} onClose={() => setFloatingSearchOpen(false)} onNavigate={id => {
           setFloatingSearchOpen(false)

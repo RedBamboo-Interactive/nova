@@ -20,16 +20,16 @@ function fixture() {
   }
   const source = new DiscussionPanelTransfer(channel(), "source", () => "token")
   const target = new DiscussionPanelTransfer(channel(), "target", () => "target-token")
+  const payload = new Map<string, string>()
   const data = {
     effectAllowed: "",
     types: [] as string[],
     setData(type: string, value: string) {
       this.types.push(type)
-      payload = value
+      payload.set(type, value)
     },
-    getData: () => payload,
+    getData: (type: string) => payload.get(type) ?? "",
   } as unknown as DataTransfer
-  let payload = ""
   return {
     source, target, data,
     flush: () => { while (events.length) events.shift()!() },
@@ -70,4 +70,18 @@ test("drag data without a live offer cannot create a panel", t => {
   f.target.drop(f.data, () => { added = true; return true })
   f.flush()
   assert.equal(added, false)
+})
+
+test("the receiving window has the title during protected native drag and clears it on cancel", t => {
+  const f = fixture()
+  t.after(f.dispose)
+  f.source.start(f.data, "art-review", () => assert.fail("cancelled"), "Art review")
+  const protectedDrag = { types: f.data.types }
+  assert.equal(f.target.previewTitle(protectedDrag), undefined)
+  f.flush()
+  assert.equal(f.target.previewTitle(protectedDrag), "Art review")
+  assert.equal(f.target.previewTitle({ types: [DISCUSSION_PANEL_MIME] }), undefined)
+  f.source.end()
+  f.flush()
+  assert.equal(f.target.previewTitle(protectedDrag), undefined)
 })

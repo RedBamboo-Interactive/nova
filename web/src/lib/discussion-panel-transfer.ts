@@ -1,11 +1,14 @@
 /** Native drag carries an opaque offer. A same-origin receiver must confirm
  * docking succeeded before the source removes its panel. */
 export const DISCUSSION_PANEL_MIME = "application/x-redleaf-nova-discussion-v1"
+const PREVIEW_TYPE = "application/x-redleaf-nova-discussion-preview-"
 const CHANNEL = "redleaf:nova:discussion-panel:v1"
 const OFFER_TIMEOUT = 5_000
 
 type Address = { source: string; token: string; id: string }
-type Packet = Address & { kind: "request" | "grant" | "accepted"; target: string }
+type TransferPacket = Address & { kind: "request" | "grant" | "accepted"; target: string }
+type PreviewPacket = Address & ({ kind: "preview"; title: string } | { kind: "preview-ended" })
+type Packet = TransferPacket | PreviewPacket
 type Offer = { address: Address; onMoved: () => void; target?: string }
 type Drop = { address: Address; accept: (id: string) => boolean }
 
@@ -24,6 +27,7 @@ function matches(a: Address | undefined, b: Address): boolean {
 export class DiscussionPanelTransfer {
   private offer: Offer | null = null
   private dragging = false
+  private incomingPreview: (Address & { title: string }) | null = null
   private pending: Drop | null = null
   private expiry: ReturnType<typeof setTimeout> | undefined
   private pendingExpiry: ReturnType<typeof setTimeout> | undefined
@@ -39,18 +43,30 @@ export class DiscussionPanelTransfer {
     channel.addEventListener("message", this.receive)
   }
 
-  start(data: DataTransfer, id: string, onMoved: () => void): void {
+  start(data: DataTransfer, id: string, onMoved: () => void, title = ""): void {
     const address = { source: this.windowId, token: this.newToken(), id }
     data.setData(DISCUSSION_PANEL_MIME, JSON.stringify(address))
     data.effectAllowed = "move"
     clearTimeout(this.expiry)
     this.offer = { address, onMoved }
     this.dragging = true
+    if (title) {
+      // Drag data itself is protected until drop. The type correlates the visible title
+      // from this origin's BroadcastChannel without putting that title in native drag data.
+      data.setData(PREVIEW_TYPE + address.token, "")
+      this.channel.postMessage({ ...address, kind: "preview", title: title.slice(0, 256) } satisfies PreviewPacket)
+    }
+  }
+
+  previewTitle(data: Pick<DataTransfer, "types">): string | undefined {
+    const preview = this.incomingPreview
+    if (preview && data.types.includes(PREVIEW_TYPE + preview.token)) return preview.title
   }
 
   end(): void {
     this.dragging = false
     const offer = this.offer
+    if (offer) this.endPreview(offer.address)
     clearTimeout(this.expiry)
     this.expiry = setTimeout(() => {
       if (this.offer === offer) this.offer = null
@@ -79,21 +95,40 @@ export class DiscussionPanelTransfer {
 
   dispose(): void {
     this.dragging = false
+    if (this.offer) this.endPreview(this.offer.address)
     this.offer = null
+    this.incomingPreview = null
     this.pending = null
     clearTimeout(this.expiry)
     clearTimeout(this.pendingExpiry)
     this.channel.removeEventListener("message", this.receive)
   }
 
-  private send(kind: Packet["kind"], address: Address, target: string): void {
-    this.channel.postMessage({ ...address, kind, target } satisfies Packet)
+  private endPreview(address: Address): void {
+    this.channel.postMessage({ ...address, kind: "preview-ended" } satisfies PreviewPacket)
+  }
+
+  private send(kind: TransferPacket["kind"], address: Address, target: string): void {
+    this.channel.postMessage({ ...address, kind, target } satisfies TransferPacket)
   }
 
   private readonly receive = (event: MessageEvent<unknown>): void => {
     const address = addressOf(event.data)
     if (!address) return
-    const { kind, target } = event.data as Partial<Packet>
+    const packet = event.data as Partial<Packet>
+    if (packet.kind === "preview") {
+      if (address.source !== this.windowId && typeof packet.title === "string" && packet.title.length <= 256) {
+        this.incomingPreview = { ...address, title: packet.title }
+      }
+      return
+    }
+    if (packet.kind === "preview-ended") {
+      if (matches(this.incomingPreview ?? undefined, address)) this.incomingPreview = null
+      return
+    }
+    const { kind } = packet
+    if (kind !== "request" && kind !== "grant" && kind !== "accepted") return
+    const { target } = packet
     if (typeof target !== "string" || !target || target === address.source) return
     const offer = this.offer
     if (kind === "request" && address.source === this.windowId && matches(offer?.address, address) && offer && !offer.target) {
@@ -105,6 +140,7 @@ export class DiscussionPanelTransfer {
       clearTimeout(this.pendingExpiry)
       if (accept(address.id)) this.send("accepted", address, target)
     } else if (kind === "accepted" && address.source === this.windowId && matches(offer?.address, address) && offer?.target === target) {
+      this.endPreview(address)
       this.offer = null
       clearTimeout(this.expiry)
       this.dragging = false

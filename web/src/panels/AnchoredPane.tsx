@@ -197,7 +197,7 @@ function AnchoredPaneHeader({ discussionId, discussion, title, actions, onUnpin,
           </>
         }
       >
-        {!dock?.locked && discussion && <DiscussionWindowGrip discussionId={discussionId} onMoved={onMoved} />}
+        {!dock?.locked && discussion && <DiscussionWindowGrip discussionId={discussionId} discussionTitle={title} onMoved={onMoved} />}
         <ConversationActionsMenu triggerRef={menuTriggerRef} entries={discussionActionEntries(handlers)} />
         <Button
           variant="ghost"
