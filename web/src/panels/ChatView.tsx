@@ -322,8 +322,9 @@ export function ChatView({
   const dockController = useDockController()
   const dockEnabled = !floating && (dockController?.enabled ?? false)
   const anchorsDocked = anchorsAvailable && dockEnabled
-  // A discussion another Nova window moves here (an anchored pane by its dock grip or header, the centre by its
-  // grip). Dragged into this window, it lands as a pane in the first free slot, where it was dropped. In a window
+  // A discussion moved by the dock (an anchored pane of another Nova window by its grip or header, a centre by its
+  // grip, this window's own included). Dragged into this window, it lands as a pane in the first free slot, where it
+  // was dropped. In a window
   // opened for it (Open in new window) it is this window's centre discussion instead: the window opens at Nova's
   // root, holds its centre empty while the claim is pending, then routes the centre to it.
   const claimPending = useWindowClaimPending() && !floating
@@ -939,8 +940,9 @@ export function ChatView({
     <div data-slot="nova-centre-header" className="contents" onPointerDown={anchorsDocked ? handleHeaderPointerDown : undefined}>
     <PanelHeader
       leading={<>
-        {/* The dock's own grip, left of the title: dragged to another window or Open in new window, the
-            discussion docks there and this centre empties once that window confirmed. */}
+        {/* The dock's own grip, left of the title. Dragged within this window it anchors the discussion where
+            dropped, as the title's drag does (the centre then empties by the route rule); dragged to another
+            window or Open in new window, it moves there and this centre empties once that window confirmed. */}
         {!floating && !journalOpen && !discussionClosed && !discussionSelectionPending && (
           <CentreWindowGrip
             panelId={CENTRE_TRANSFER_ID}
