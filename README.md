@@ -30,6 +30,20 @@ plugin tree is involved. `rebuild.ps1` builds registered plugin backends and fro
 packages before staging the suite. To build Nova standalone, pass
 `-p:LeafSdkProject=<path-to-Leaf.Sdk.csproj>`.
 
+## Memory Dreaming continuation
+
+On an existing Memory Dreaming Workflow, set `action_config.continueMemoryDreaming`
+to `true` on its Codex `nova-session` node. Review the updated Workflow graph and verify the scheduled automation points to that Workflow. Keep the automation's overlap policy at
+`forbid`, retries at zero, and its workflow time budget at least as long as the
+node's configured timeout. The night’s schedule and Agent ownership come from that
+same automation.
+
+The node allows one continuation after reading back a partial receipt, a fresh
+exact-range review, and the catalogue and harvest digests. Each pass gets its own
+Compute child key and a durable receipt under the existing job artifact directory.
+The terminal result requires the final receipt and matching contiguous cutoff.
+A failed pass, a repeated checkpoint, or a second incomplete pass ends the run.
+
 ## Compact discussion history rollout
 
 Stage the compact RedLeaf and Compute readers together with Nova's compact

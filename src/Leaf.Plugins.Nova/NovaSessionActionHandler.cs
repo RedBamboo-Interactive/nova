@@ -25,6 +25,8 @@ public sealed class NovaSessionActionHandler(
     IEntityStore entities,
     IAgentScratchSpace scratchSpace) : IAutomationActionHandler
 {
+    internal const string DreamingContinuationConfig = "continueMemoryDreaming";
+
     private static readonly string[] DefaultTools =
         ["Read", "Write", "Edit", "Glob", "Grep", "Bash", "WebFetch", "WebSearch", "TodoWrite"];
 
@@ -44,6 +46,10 @@ public sealed class NovaSessionActionHandler(
             ?? throw new InvalidOperationException($"Agent not found: {Str(data, "agent") ?? "(default)"}");
 
         var isCodex = agent.Provider?.StartsWith("codex", StringComparison.OrdinalIgnoreCase) == true;
+
+        var continueDreaming = Bool(config, DreamingContinuationConfig);
+        if (continueDreaming && (!isCodex || string.IsNullOrWhiteSpace(context.NodeId)))
+            throw new InvalidOperationException("Memory Dreaming continuation requires a Codex workflow node");
 
         // Pre-create the delivery discussion and tell the session about it — same
         // contract the standalone app's automations relied on.
@@ -69,31 +75,6 @@ public sealed class NovaSessionActionHandler(
         var scratch = scratchSpace.PrepareExecution(agent.Name, executionKey);
         var workspace = await workspaces.GetForSessionAsync(agent, scratch, ct);
         workspace.GenerateClaudeMd();
-        var fullPrompt = ComposePrompt(automation.Name, agent, preCreated, prompt, isCodex, scratch.Path);
-
-        var timeout = IntOr(config, "timeout") ?? 3600;
-        var body = new Dictionary<string, object?>
-        {
-            ["prompt"] = fullPrompt,
-            ["qualityTier"] = Str2(config, "qualityMode"),
-            ["provider"] = agent.Provider,
-            ["workingDir"] = workspace.WorkspacePath,
-            ["allowedTools"] = DefaultTools,
-            ["maxTurns"] = 50,
-            ["timeout"] = timeout,
-            ["sandbox"] = isCodex ? "danger-full-access" : null,
-            ["networkAccess"] = isCodex,
-            ["env"] = scratch.Environment,
-            ["addDirs"] = new[] { scratch.Path },
-            ["confidential"] = context.Confidential,
-            // An automation run: nobody is there to approve a tool call, as for the kernel's ai-session.
-            ["unattended"] = true,
-        };
-        // Placement by reference, stage A: the same workspace and scratch (also an added directory), by
-        // reference, after every legacy member (which RedCompute still uses). None when a part is not well formed.
-        ComputePlacement.AddTo(body, ComputePlacement.ForAgent(agent.Id, agent.Name, executionKey,
-            ComputePlacement.ScratchAsAddDir));
-
         var provenanceContext = new List<ComputeContextReference>
         {
             new("automation", automation.Id.ToString(), automation.Id.ToString(), automation.Name),
@@ -105,18 +86,66 @@ public sealed class NovaSessionActionHandler(
             entrypointKind: "automation", method: "POST",
             correlationId: context.CorrelationId,
             parentJobId: context.AttemptJobId.ToString(), ct: ct, cause: ComputeCauses.Agent);
-        var result = await redCompute.ExecuteAsync(body, $"Nova: {automation.Name}",
-            context.Beneficiary.Id, timeout, provenance, ct,
-            idempotencyKey: context.IdempotencyKey
+
+        var childJobs = new JsonArray();
+        var timeout = IntOr(config, "timeout") ?? 3600;
+        async Task<RedComputeClient.ExecuteResult> ExecutePassAsync(
+            string instruction, int passTimeout, string idempotencyKey, bool checkpointContract = false)
+        {
+            var fullPrompt = ComposePrompt(automation.Name, agent, preCreated, instruction, isCodex,
+                scratch.Path, checkpointContract);
+            var body = new Dictionary<string, object?>
+            {
+                ["prompt"] = fullPrompt,
+                ["qualityTier"] = Str2(config, "qualityMode"),
+                ["provider"] = agent.Provider,
+                ["workingDir"] = workspace.WorkspacePath,
+                ["allowedTools"] = DefaultTools,
+                ["maxTurns"] = 50,
+                ["timeout"] = passTimeout,
+                ["sandbox"] = isCodex ? "danger-full-access" : null,
+                ["networkAccess"] = isCodex,
+                ["env"] = scratch.Environment,
+                ["addDirs"] = new[] { scratch.Path },
+                ["confidential"] = context.Confidential,
+                ["unattended"] = true,
+            };
+            // Keep the placement references after the legacy members for older Compute builds.
+            ComputePlacement.AddTo(body, ComputePlacement.ForAgent(agent.Id, agent.Name, executionKey,
+                ComputePlacement.ScratchAsAddDir));
+            var execution = await redCompute.ExecuteAsync(body, $"Nova: {automation.Name}",
+                context.Beneficiary.Id, passTimeout, provenance, ct, idempotencyKey);
+            if (execution.JobId is { } childJobId)
+                childJobs.Add(childJobId.ToString());
+            return execution;
+        }
+
+        RedComputeClient.ExecuteResult result;
+        if (continueDreaming)
+        {
+            // Reserve each Compute call's transport grace within the outer workflow budget.
+            var passTimeout = Math.Min(1500, timeout / 2 - 120);
+            if (passTimeout <= 0)
+                throw new InvalidOperationException("Memory Dreaming continuation requires more than four minutes");
+            result = await DreamingContinuation.RunAsync(workspace, executionKey,
+                (instructions, pass) => ExecutePassAsync($"{prompt}\n\n{instructions}", passTimeout,
+                    $"workflow:{context.AttemptJobId}:node:{context.NodeId}:dreaming-pass:{pass}",
+                    checkpointContract: true),
+                ParseDreamingResult, ct);
+        }
+        else
+        {
+            result = await ExecutePassAsync(prompt, timeout, context.IdempotencyKey
                 ?? $"automation:{context.AttemptJobId:N}:nova-session");
+        }
+
         if (!result.Success)
             throw new InvalidOperationException(result.Error ?? "AI session reported failure");
-
         var summary = string.IsNullOrWhiteSpace(result.Text) ? "(no output)" : result.Text;
         var silent = false;
         if (isCodex)
         {
-            if (!TryParseAutomationResult(result.Text, out var contractSuccess, out summary, out silent))
+            if (!TryParseAutomationResult(result.Text, out var contractSuccess, out summary, out silent, out _))
                 throw new InvalidOperationException("Codex automation returned no valid result contract");
             if (!contractSuccess)
                 throw new InvalidOperationException(summary);
@@ -147,8 +176,8 @@ public sealed class NovaSessionActionHandler(
             ["discussionId"] = preCreated?.Id,
             ["silent"] = silent,
         };
-        if (result.JobId is { } childJobId)
-            output["child_job_ids"] = new JsonArray(childJobId.ToString());
+        if (childJobs.Count != 0)
+            output["child_job_ids"] = childJobs;
         return output;
     }
 
@@ -163,7 +192,7 @@ public sealed class NovaSessionActionHandler(
         return agents.NovaAgentId != null ? await agents.GetAgentAsync(agents.NovaAgentId, ct) : null;
     }
 
-    private static string ComposePrompt(string automationName, AgentInfo agent, DiscussionRead? preCreated, string prompt, bool isCodex, string scratchPath)
+    private static string ComposePrompt(string automationName, AgentInfo agent, DiscussionRead? preCreated, string prompt, bool isCodex, string scratchPath, bool checkpointContract)
     {
         // /ai-session/execute takes a single prompt — fold the agent identity in ahead
         // of the task, then the run context, then the task itself. CLAUDE.md in the
@@ -176,7 +205,7 @@ public sealed class NovaSessionActionHandler(
 
         parts.Add($"""
             # Automation: {automationName}
-            Current date: {now:yyyy-MM-dd} ({now:dddd}), {now:HH:mm} local time.
+            {(checkpointContract ? "Use the current local clock when the Dreaming skill requires a timestamp." : $"Current date: {now:yyyy-MM-dd} ({now:dddd}), {now:HH:mm} local time.")}
             You are running an automated task. Be concise.
             If there is nothing to do, say so briefly.
             """);
@@ -207,14 +236,32 @@ public sealed class NovaSessionActionHandler(
                 A deliberate skip after verifying its condition counts as success.
                 """);
         }
+        if (checkpointContract)
+        {
+            parts.Add("""
+                MEMORY DREAMING RESULT CONTRACT: On a partial pass with newly saved reviews,
+                add "checkpoint":true to the final JSON object and set "success":false.
+                Genuine failure or no progress uses "success":false without "checkpoint".
+                Use "success":true only after receipt and cutoff readback.
+                """);
+        }
         return string.Join("\n\n---\n\n", parts);
     }
 
-    private static bool TryParseAutomationResult(string? text, out bool success, out string summary, out bool silent)
+    private static DreamingContinuation.Result ParseDreamingResult(string? text)
+    {
+        if (!TryParseAutomationResult(text, out var success, out var summary, out _, out var checkpoint))
+            throw new InvalidOperationException("Codex automation returned no valid result contract");
+        return new(success, summary, checkpoint);
+    }
+
+    private static bool TryParseAutomationResult(string? text, out bool success, out string summary,
+        out bool silent, out bool checkpoint)
     {
         success = false;
         summary = "Codex automation returned an empty result";
         silent = false;
+        checkpoint = false;
         if (string.IsNullOrWhiteSpace(text)) return false;
 
         var candidate = text.Trim();
@@ -241,6 +288,8 @@ public sealed class NovaSessionActionHandler(
             summary = summaryProp.GetString() ?? "(no output)";
             silent = root.TryGetProperty("silent", out var silentProp)
                 && silentProp.ValueKind == JsonValueKind.True;
+            checkpoint = root.TryGetProperty("checkpoint", out var checkpointProp)
+                && checkpointProp.ValueKind == JsonValueKind.True;
             return true;
         }
         catch (JsonException)
