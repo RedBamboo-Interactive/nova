@@ -1,4 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react"
+import { createPortal } from "react-dom"
+import { NOVA_PLUGIN_CSS_SCOPE } from "../lib/floating-css-scope"
 import { Button } from "@redbamboo/ui"
 import { useRoomWake } from "../hooks/use-room-wake"
 import { useScreenWakeLock } from "../hooks/use-screen-wake-lock"
@@ -21,7 +23,7 @@ interface Props {
   onMute: () => void
   onBack?: () => void
   options?: ReactNode
-  place?: string
+  backdrop?: HTMLElement | null
   unavailable?: string | null
 }
 
@@ -35,7 +37,7 @@ function Wave() {
 }
 
 export function VoiceHome({ agentName, discussionName, avatarUrl, phase, muted, status, error, caption,
-  onStart, onStop, onMute, onBack, options, place, unavailable }: Props) {
+  onStart, onStop, onMute, onBack, options, backdrop, unavailable }: Props) {
   const { t, locale } = useUiText()
   const [now, setNow] = useState(() => new Date())
   useEffect(() => {
@@ -65,64 +67,78 @@ export function VoiceHome({ agentName, discussionName, avatarUrl, phase, muted, 
     if (!idle) onStop()
   }
 
+  const scene = (
+    <div className="nova-home__scene">
+      {avatarUrl && <img className="nova-home__portrait" alt="" src={avatarUrl} />}
+    </div>
+  )
+  const mic = (
+    <Button type="button" variant="ghost" className="nova-home__round"
+      disabled={!!unavailable || phase === "starting" || wake.state === "calling" && idle} aria-label={micLabel} title={micLabel}
+      onClick={idle ? standby ? stop : wake.confirm : onMute}>
+      <i aria-hidden="true" className={off ? "ph ph-microphone-slash" : "ph ph-microphone"} />
+    </Button>
+  )
+
   return (
     <section className="nova-home" aria-label={t("homeMode")}>
-      {avatarUrl && <img className="nova-home__portrait" alt="" src={avatarUrl} />}
+      {backdrop ? createPortal(
+        <div data-plugin-css={NOVA_PLUGIN_CSS_SCOPE} className="h-full">{scene}</div>, backdrop,
+      ) : scene}
       <div className="nova-home__content">
-        <header className="nova-home__top">
-          <h2 title={discussionName}>
-            <svg viewBox="0 0 36 36" aria-hidden="true">
-              <path fill="#ffb184" d="M16 2C18 14 21 17 32 19C21 21 18 24 16 36C14 24 11 21 0 19C11 17 14 14 16 2Z" />
-              <path fill="#ffe5d1" d="M28 0Q29 6 35 7Q29 8 28 14Q27 8 21 7Q27 6 28 0Z" />
-            </svg>
-            {agentName}
-          </h2>
-          <span className="nova-home__place">{place || discussionName}</span>
-          <Button type="button" variant="ghost" className="nova-home__round"
-            disabled={!!unavailable || phase === "starting" || wake.state === "calling" && idle} aria-label={micLabel} title={micLabel}
-            onClick={idle ? standby ? stop : wake.confirm : onMute}>
-            <i aria-hidden="true" className={off ? "ph ph-microphone-slash" : "ph ph-microphone"} />
-          </Button>
-          {options ?? (
+        {!options && (
+          <header className="nova-home__top">
+            <h2 title={discussionName}>
+              <svg viewBox="0 0 36 36" aria-hidden="true">
+                <path fill="#ffb184" d="M16 2C18 14 21 17 32 19C21 21 18 24 16 36C14 24 11 21 0 19C11 17 14 14 16 2Z" />
+                <path fill="#ffe5d1" d="M28 0Q29 6 35 7Q29 8 28 14Q27 8 21 7Q27 6 28 0Z" />
+              </svg>
+              {agentName}
+            </h2>
+            <span className="nova-home__place">{discussionName}</span>
+            {mic}
             <Button type="button" variant="ghost" className="nova-home__round" onClick={onBack}
               title={t("homeBack")} aria-label={t("homeBack")} autoFocus>
               <i aria-hidden="true" className="ph ph-arrow-left" />
             </Button>
-          )}
-        </header>
-        {idle && <>
+          </header>
+        )}
+        {idle && (
           <div className="nova-home__time">
             <time dateTime={now.toISOString()}>{locale.date(now, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" })}</time>
             <p>{locale.date(now, { weekday: "long", day: "numeric", month: "long" })}
               {options && <HomeWeather />}
             </p>
           </div>
-          <div className="nova-home__rest">
-            {options && !label && <HomeMusic />}
-            {label && <div role="status"><strong>{label}</strong>{hint && <p>{hint}</p>}</div>}
-            {wake.state === "confirm" && <Button className="nova-home__wake" variant="ghost" onClick={wake.arm}>
-              <Wave />{t("homeArm")}
-            </Button>}
-            {(!label || failed) && <Button disabled={wake.state === "calling"} type="button" variant="ghost" className="nova-home__wake"
-              popoverTarget={unavailable ? "nova-home-choices" : undefined}
-              title={unavailable || discussionName}
-              onClick={() => {
-                if (!unavailable) { wake.stop(); onStart(false) }
-              }}>
-              <Wave />{unavailable || (wake.state === "armed" ? t("homeSay", { phrase }) : t("homeCallAgent", { agent: agentName }))}
-            </Button>}
-            {wake.state === "armed" && <span className="sr-only" role="status">{t("homeCue")}</span>}
-            {standby && label && <Button variant="ghost" className="nova-home__wake" onClick={stop}>{t("homeStop")}</Button>}
-          </div>
-        </>}
-        {!idle && (
-          <div className="nova-home__rest">
-            <div role="status"><strong>{status}</strong>{caption && <p>{caption}</p>}</div>
-            <Button type="button" variant="ghost" className="nova-home__wake" onClick={stop}>
-              <i className="ph-fill ph-stop" aria-hidden="true" />{t("homeStop")}
-            </Button>
-          </div>
         )}
+        <div className="nova-home__rest">
+          {idle && options && !label && <HomeMusic />}
+          {idle && label && <div role="status"><strong>{label}</strong>{hint && <p>{hint}</p>}</div>}
+          {!idle && <div role="status"><strong>{status}</strong>{caption && <p>{caption}</p>}</div>}
+          <div className="nova-home__actions">
+            {idle ? <>
+              {wake.state === "confirm" && <Button className="nova-home__wake" variant="ghost" onClick={wake.arm}>
+                <Wave />{t("homeArm")}
+              </Button>}
+              {(!label || failed) && <Button disabled={wake.state === "calling"} type="button" variant="ghost" className="nova-home__wake"
+                popoverTarget={unavailable ? "nova-home-choices" : undefined}
+                title={unavailable || discussionName}
+                onClick={() => {
+                  if (!unavailable) { wake.stop(); onStart(false) }
+                }}>
+                <Wave />{unavailable || (wake.state === "armed" ? t("homeSay", { phrase }) : t("homeCallAgent", { agent: agentName }))}
+              </Button>}
+              {wake.state === "armed" && <span className="sr-only" role="status">{t("homeCue")}</span>}
+              {standby && label && <Button variant="ghost" className="nova-home__wake" onClick={stop}>{t("homeStop")}</Button>}
+            </> : (
+              <Button type="button" variant="ghost" className="nova-home__wake" onClick={stop}>
+                <i className="ph-fill ph-stop" aria-hidden="true" />{t("homeStop")}
+              </Button>
+            )}
+            {options && mic}
+            {options}
+          </div>
+        </div>
         {error && <p role="alert">{error}</p>}
       </div>
     </section>

@@ -33,6 +33,8 @@ export function HomeDashboard() {
 
 function Dashboard({ surface, storageKey }: { surface: VoiceCallSurface; storageKey: string }) {
   const { t } = useUiText()
+  // The dashboard mounts after the shell's outlets. Older shells keep the scene inline.
+  const [backdrop] = useState(() => document.querySelector<HTMLElement>('[data-slot="home-backdrop"]'))
   const [place, setPlace] = useState(() => {
     try { return localStorage.getItem(storageKey + ":room") ?? "" } catch { return "" }
   })
@@ -75,7 +77,7 @@ function Dashboard({ surface, storageKey }: { surface: VoiceCallSurface; storage
   }
 
   return (
-    <VoiceHome key={selected} agentName={agentName} place={place.trim() || t("homeDefaultRoom")} avatarUrl={avatarUrl} discussionName={title}
+    <VoiceHome key={selected} agentName={agentName} backdrop={backdrop} avatarUrl={avatarUrl} discussionName={title}
       phase={ownsCall ? phase : "ready"} error={ownsCall ? call.error : null}
       muted={ownsCall && muted} status={voiceSessionStatusLabel(state)}
       caption={captions.speaker === "assistant" ? captions.assistant : captions.user}

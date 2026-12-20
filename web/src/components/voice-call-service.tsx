@@ -142,7 +142,7 @@ export function VoiceCallService() {
   if (!call.origin || inFloat || (showPanel && panelMounted)
     || (!hasVoiceTransport(call.phase) && call.phase !== "paused")) return null
 
-  const header = mobile ? null : document.querySelector<HTMLElement>('[data-slot="app-header-voice-controls"]')
+  const header = mobile || pathname === "/home" ? null : document.querySelector<HTMLElement>('[data-slot="app-header-voice-controls"]')
   // The shell row also keeps calls reachable with older Leaf shells that have no header outlet.
   const host = header ?? document.querySelector<HTMLElement>('[data-slot="app-shell"]')
   const showDiscussion = !header && pathname !== "/apps/nova/chat/" + encodeURIComponent(call.origin.discussionId)
