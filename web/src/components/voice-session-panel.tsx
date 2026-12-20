@@ -15,6 +15,8 @@ import type { VoiceVisualMode, VoiceVisualSurface } from "../lib/voice-visuals"
 import { ServerIcon, VoiceDestinationPicker } from "./voice-destination-picker"
 import type { VoiceDestination, VoiceRoomAddressInput } from "../lib/voice-rooms"
 import { VoiceVisualImage } from "./voice-visual-image"
+import { VoiceHome } from "./voice-home"
+import { useUiText } from "../localization"
 import { voiceBandCount } from "../lib/voice-playback-spectrum"
 
 interface Props {
@@ -49,6 +51,7 @@ interface Props {
   activeAvatarMode?: VoiceVisualMode
   onApplyVoice?: (settings: LiveVoiceSettings) => Promise<string | undefined>
   onStart: (selection?: VoiceCallSelection, avatarMode?: VoiceVisualMode) => void
+  onHomeStart?: (selection: VoiceCallSelection, wake: boolean) => void
   onMute: () => void
   onEnd: () => void
   onClose: () => void
@@ -87,6 +90,7 @@ export function voiceSessionPanelProps(call: ReturnType<typeof useVoiceSession>)
     visualError: call.visualError,
     onApplyVoice: call.applyVoice,
     onStart: (selection?: VoiceCallSelection, avatarMode?: VoiceVisualMode) => void call.start(selection, false, avatarMode),
+    onHomeStart: (selection: VoiceCallSelection, wake: boolean) => void call.start(selection, false, "portrait", wake ? "wake" : "home"),
     onMute: call.toggleMute,
     onEnd: call.end,
     onClose: call.stop,
@@ -149,14 +153,19 @@ export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedA
   delegating, userCaption, assistantCaption, captionSpeaker, transcriptRows, transcriptLegacy, transcriptAnnouncement,
   rooms = [], roomAddresses = [], destination = null, setDestination,
   returnFocusRef, discussionId, discussionName, activeSelection, activeAvatarMode, toolDetails, loadTranscriptPayload,
-  getTranscriptPayloadDownloadUrl, onApplyVoice, onStart, onMute, onEnd, onClose, onMinimize, onFloat,
+  getTranscriptPayloadDownloadUrl, onApplyVoice, onStart, onHomeStart, onMute, onEnd, onClose, onMinimize, onFloat,
   visualSurface, visualModes, visualError, floating, onOpenDiscussion, readPlaybackSpectrum }: Props) {
   const settings = useVoiceCallSettings(discussionId ?? null)
   const [now, setNow] = useState(Date.now())
   const ui = useUiEnvironment()
   const [settingsPortal, setSettingsPortal] = useState<HTMLDivElement | null>(null)
   const wide = useVoicePaneViewport()
-  const docked = wide && !floating
+  const { t } = useUiText()
+  const [homeId, setHomeId] = useState<string | null>(null)
+  const homeSelection = !destination && settings.canCall && settings.selection?.provider === "voice-pipeline"
+    ? settings.selection : null
+  const home = !!homeId && homeId === discussionId && !!homeSelection && !!onHomeStart
+  const docked = wide && !floating && !home
   const immersive = !docked && !floating
   const panelRef = useRef<HTMLDivElement>(null)
   const endRef = useRef<HTMLButtonElement>(null)
@@ -280,6 +289,15 @@ export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedA
       aria-label={`Voice conversation with ${agentName}`}
       onKeyDown={handleKeyDown}
     >
+      {home && homeSelection && onHomeStart ? (
+        <VoiceHome key={discussionId} agentName={agentName} discussionName={discussionName || discussionId || ""}
+          avatarUrl={avatarUrl} phase={phase} muted={muted} status={status} error={error}
+          caption={assistiveCaption} onStart={wake => onHomeStart(homeSelection, wake)}
+          onStop={onEnd} onMute={onMute} onBack={() => {
+            setHomeId(null)
+            panelRef.current?.focus({ preventScroll: true })
+          }} />
+      ) : <>
       {avatarUrl && <div className="nova-voice-stage__wash" aria-hidden="true"><img src={avatarUrl} alt="" /></div>}
       <header className="nova-voice-stage__header relative z-10 flex items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-2">
@@ -298,6 +316,12 @@ export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedA
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-1">
+          {discussionId && homeSelection && onHomeStart && canStart && (
+            <Button type="button" variant="ghost" size="icon-sm" onClick={() => setHomeId(discussionId)}
+              aria-label={t("homeMode")} title={t("homeMode")}>
+              <i className="ph-bold ph-house text-base" aria-hidden="true" />
+            </Button>
+          )}
           {discussionId && canConfigure && (
             <UiEnvironmentProvider document={ui.document} portalContainer={(immersive && settingsPortal) || ui.portalContainer}>
               <VoiceCallSettings key={discussionId} settings={settings} agentName={agentName} avatarUrl={avatarUrl}
@@ -419,6 +443,7 @@ export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedA
         {error && <p className="nova-voice-mode__error rounded-xl border border-destructive-a30 bg-destructive-a10 px-3 py-2 text-sm text-destructive" role="alert">{error}</p>}
       </main>
       <div ref={setSettingsPortal} />
+      </>}
     </div>
   )
 }

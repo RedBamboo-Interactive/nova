@@ -61,6 +61,12 @@ export function VoiceCallService() {
     }, fallback)
   }, [getOpenOrigin, openCall, pathname, stop, support.supported])
 
+  const openHere = useCallback((origin: VoiceCallOrigin) => {
+    if (!openCall(origin)) return false
+    setPlacement({ kind: "panel", pathname, returnOnMinimize: false })
+    return true
+  }, [openCall, pathname])
+
   const openConversation = useCallback(() => {
     if (!call.origin || call.phase === "paused" || call.phase === "closing") return
     const target = "/apps/nova/chat/" + encodeURIComponent(call.origin.discussionId)
@@ -128,7 +134,7 @@ export function VoiceCallService() {
 
   const surface: VoiceCallSurface = {
     call, showPanel, inFloat, canFloat, microphoneReserved,
-    open, openConversation, minimize, popOut, getFloatOrigin, showInFloat, floatClosed, mountPanel,
+    open, openHere, openConversation, minimize, popOut, getFloatOrigin, showInFloat, floatClosed, mountPanel,
   }
   useLayoutEffect(() => { publishVoiceCallSurface(surface) })
   useLayoutEffect(() => () => { publishVoiceCallSurface(null) }, [])

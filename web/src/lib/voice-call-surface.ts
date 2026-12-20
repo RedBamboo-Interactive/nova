@@ -8,6 +8,7 @@ export interface VoiceCallSurface {
   canFloat: boolean
   microphoneReserved: boolean
   open: (origin: VoiceCallOrigin) => void
+  openHere: (origin: VoiceCallOrigin) => boolean
   openConversation: () => void
   minimize: () => void
   popOut: () => void

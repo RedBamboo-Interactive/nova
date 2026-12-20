@@ -4,6 +4,7 @@ import {
   selectableVisualModes, type VoiceVisualMode, type VoiceVisualOptions,
 } from "../lib/voice-visuals"
 import { useCallback, useEffect, useRef, useState } from "react"
+import { translateUi } from "../localization"
 import { api, ApiError } from "../lib/api"
 import { roomBase, runRoomCall, type VoiceDestination, type VoiceRoomAddressInput } from "../lib/voice-rooms"
 import { getSettings } from "../lib/settings-store"
@@ -241,7 +242,9 @@ export function useVoiceSession() {
   const end = useCallback(() => disconnect("end"), [disconnect])
   const stop = useCallback(() => disconnect("close"), [disconnect])
 
-  const start = useCallback(async (selection?: VoiceCallSelection, reconnect = false, avatarMode: VoiceVisualMode = "portrait") => {
+  const start = useCallback(async (selection?: VoiceCallSelection, reconnect = false,
+    avatarMode: VoiceVisualMode = "portrait", mode: "manual" | "home" | "wake" = "manual") => {
+    if (mode !== "manual" && (destinationRef.current || selection?.provider !== "voice-pipeline")) return
     const discussionId = originRef.current?.discussionId
     const current = phaseRef.current
     const resuming = current === "paused"
@@ -440,6 +443,12 @@ export function useVoiceSession() {
             voiceConnected = true
             showConnected()
           } else if (event.type === "session.closed") {
+            if (mode !== "manual" && phaseRef.current === "connected" && !mutedRef.current) {
+              // Normal expiry. Return to the visible station without redialling.
+              sessionRef.current = null
+              disconnect("end")
+              return
+            }
             ++startAttemptRef.current
             startingRef.current = null
             gatheringRef.current?.abort()
@@ -453,7 +462,7 @@ export function useVoiceSession() {
         } catch { /* ignore unknown provider events */ }
       }
 
-      const pendingAdmission = api.post<VoiceSessionAdmission>(base, {
+      const pendingAdmission = api.post<VoiceSessionAdmission>(mode === "wake" ? base + "/wake" : base, {
         offerSdp, selection, relayTicket: relay?.relayTicket, avatarMode: chosenVisual,
       })
         .then(async admission => {
@@ -523,7 +532,9 @@ export function useVoiceSession() {
       await pc.setRemoteDescription({ type: "answer", sdp: admission.answerSdp })
     } catch (caught) {
       if (attempt !== startAttemptRef.current) return
-      setError(caught instanceof Error ? caught.message : "Voice session could not start")
+      setError(mode === "wake" && caught instanceof ApiError && caught.code === "voice_call_active"
+        ? translateUi("homeBusy")
+        : caught instanceof Error ? caught.message : "Voice session could not start")
       if (reconnect && !switchedTransport) {
         setPhase(peerRef.current?.connectionState === "connected" ? "connected" : "degraded")
         return
