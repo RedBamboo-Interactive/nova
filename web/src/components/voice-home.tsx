@@ -1,3 +1,4 @@
+import type { TakeWakeInput } from "../lib/voice-wake-input"
 import { useEffect, useLayoutEffect, useState } from "react"
 import { createPortal } from "react-dom"
 import { NOVA_PLUGIN_CSS_SCOPE } from "../lib/floating-css-scope"
@@ -21,7 +22,7 @@ interface Props {
   status: string
   error: string | null
   caption: string
-  onStart: (wake: boolean) => void
+  onStart: (wake?: TakeWakeInput) => void
   onStop: () => void
   onMute: () => void
   onBack?: () => void
@@ -40,7 +41,7 @@ export function VoiceHome({ widget, wakePreference, agentName, discussionName, a
   }, [widget])
 
   const idle = phase === "ready" || phase === "ended" || phase === "error"
-  const wake = useRoomWake(phase, !unavailable, () => onStart(true), wakePreference?.enabled)
+  const wake = useRoomWake(phase, !unavailable, onStart, wakePreference?.enabled)
   const failed = wake.state === "failed" || wake.state === "unavailable"
   const armed = wake.state === "armed"
   const pending = wake.state === "loading" || wake.state === "request"
@@ -110,7 +111,7 @@ export function VoiceHome({ widget, wakePreference, agentName, discussionName, a
             <Button type="button" disabled={!!unavailable || wake.state === "calling" || (pending && !restoring)}
               className="nova-voice-mode__control nova-voice-mode__control--call nova-home__pill"
               title={unavailable || discussionName}
-              onClick={() => { wake.stop(); onStart(false) }}>
+              onClick={() => { wake.stop(); onStart() }}>
               <i className="ph-bold ph-phone" aria-hidden="true" />
               <span>{unavailable || t("homeCallAgent", { agent: agentName })}</span>
             </Button>

@@ -1,16 +1,15 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
+import { useCallback, useLayoutEffect, useRef, useState } from "react"
 import { getSettings } from "../lib/settings-store"
 import { buildVoiceAudioConstraints } from "../lib/voice-audio-devices"
 import { captureUrl, microphoneAlreadyGranted, openWakeDetector, wakePhrase, wakeRate } from "../lib/voice-wake"
 import type { VoiceSessionPhase } from "./use-voice-session"
+import { WakeInput, type TakeWakeInput } from "../lib/voice-wake-input"
 
 type WakeState = "off" | "confirm" | "loading" | "request" | "armed" | "calling" | "resume" | "failed" | "unavailable"
 
-// Only the visible room surface owns standby. The AudioContext survives a
-// wake call for its ready cue. The worker and microphone do not.
-export function useRoomWake(phase: VoiceSessionPhase, enabled: boolean, start: () => void, remember?: boolean) {
+// Home owns standby. A successful match transfers the same capture graph to the call.
+export function useRoomWake(phase: VoiceSessionPhase, enabled: boolean, start: (take: TakeWakeInput) => void, remember?: boolean) {
   const [state, setState] = useState<WakeState>("off")
-  const context = useRef<AudioContext | null>(null)
   const capture = useRef<AbortController | null>(null)
   const onStart = useRef(start)
   useLayoutEffect(() => { onStart.current = start })
@@ -22,9 +21,6 @@ export function useRoomWake(phase: VoiceSessionPhase, enabled: boolean, start: (
 
   const stop = useCallback((next: WakeState = "off") => {
     release()
-    const ctx = context.current
-    context.current = null
-    if (ctx) void ctx.close().catch(() => {})
     setState(next)
   }, [release])
 
@@ -33,8 +29,14 @@ export function useRoomWake(phase: VoiceSessionPhase, enabled: boolean, start: (
     const control = new AbortController()
     capture.current = control
     const { signal } = control
-    const fail = () => { if (!signal.aborted) stop("failed") }
-    const unavailable = () => { if (!signal.aborted) stop("unavailable") }
+    let endCall: (() => void) | undefined
+    const interrupt = (reason: "failed" | "unavailable") => {
+      if (signal.aborted) return
+      if (endCall) endCall()
+      else stop(reason)
+    }
+    const fail = () => interrupt("failed")
+    const unavailable = () => interrupt("unavailable")
     setState("loading")
     let openingMic = false
     let timer = window.setTimeout(unavailable, 30000)
@@ -46,8 +48,8 @@ export function useRoomWake(phase: VoiceSessionPhase, enabled: boolean, start: (
         if (signal.aborted) return
         if (!granted) return stop("resume")
       }
-      const existing = context.current
-      const ctx = context.current ??= new AudioContext({ sampleRate: wakeRate })
+      const ctx = new AudioContext({ sampleRate: wakeRate })
+      signal.addEventListener("abort", () => { void ctx.close().catch(() => {}) }, { once: true })
       if (ctx.sampleRate !== wakeRate || !ctx.audioWorklet) return unavailable()
       // Autoplay policies may leave resume() pending until a user gesture.
       if (automatic && ctx.state === "suspended") {
@@ -56,11 +58,10 @@ export function useRoomWake(phase: VoiceSessionPhase, enabled: boolean, start: (
         }, 750)
         signal.addEventListener("abort", () => window.clearTimeout(retry), { once: true })
       }
-      // Register once per context, including after a normal call expiry.
       const [detector] = await Promise.all([
         openWakeDetector(signal),
         ctx.resume(),
-        existing ? undefined : ctx.audioWorklet.addModule(captureUrl),
+        ctx.audioWorklet.addModule(captureUrl),
       ])
       window.clearTimeout(timer)
       if (signal.aborted) return
@@ -82,7 +83,11 @@ export function useRoomWake(phase: VoiceSessionPhase, enabled: boolean, start: (
 
       const source = ctx.createMediaStreamSource(stream)
       const node = new AudioWorkletNode(ctx, "nova-room-capture", { channelCount: 1, channelCountMode: "explicit" })
+      // There is no path from this graph to the speakers.
+      const output = ctx.createMediaStreamDestination()
+      output.channelCount = 1
       signal.addEventListener("abort", () => {
+        output.stream.getTracks().forEach(t => t.stop())
         node.port.close()
         source.disconnect()
         node.disconnect()
@@ -93,27 +98,38 @@ export function useRoomWake(phase: VoiceSessionPhase, enabled: boolean, start: (
         window.clearTimeout(timer)
         timer = window.setTimeout(unavailable, 5000)
       }
+      let samples = 0
       node.port.onmessage = async ({ data }: MessageEvent<Float32Array>) => {
-        if (signal.aborted) return
+        if (signal.aborted || endCall) return
         if (!visible()) return fail()
+        samples += data.length
+        const end = samples
         try {
           const hits = await detector.processAudio(data, wakeRate)
-          if (signal.aborted) return
+          if (signal.aborted || endCall) return
           if (!visible() || track.readyState !== "live" || track.muted) return fail()
           resetTimeout()
           if (!hits.some(hit => hit.label === wakePhrase)) return
-          // Invalidate every outstanding block before the call requests its own mic.
-          release()
-          setState("calling")
-          onStart.current()
-        } catch { unavailable() }
+          window.clearTimeout(timer)
+          node.port.postMessage({ type: "match", end })
+          detector.dispose()
+          onStart.current(finish => {
+            if (endCall || signal.aborted) throw new Error("Wake input is no longer available")
+            const input = new WakeInput(output.stream, track, node.port, control, finish)
+            endCall = finish
+            capture.current = null
+            setState("calling")
+            return input
+          })
+          if (!endCall) stop()
+        } catch { if (!endCall) unavailable() }
       }
-      source.connect(node).connect(ctx.destination) // The worklet has silent output.
+      source.connect(node).connect(output)
       resetTimeout()
       setState("armed")
       onArmed?.()
     } catch { if (openingMic) fail(); else unavailable() }
-  }, [release, stop])
+  }, [stop])
 
   useLayoutEffect(() => {
     const hide = () => { if (document.visibilityState !== "visible") stop() }
@@ -129,9 +145,10 @@ export function useRoomWake(phase: VoiceSessionPhase, enabled: boolean, start: (
 
   // Only the Home dashboard supplies a saved choice. A discussion's voice
   // panel must never inherit permission to listen for a different LIVE.
+  const restoreStandby = remember ?? (phase === "ended" && state === "calling")
   useLayoutEffect(() => {
     if (remember === false) stop()
-    if (!remember || !enabled || (phase !== "ready" && phase !== "ended")) return
+    if (!restoreStandby || !enabled || (phase !== "ready" && phase !== "ended")) return
     const restore = () => { void listen(true) }
     document.addEventListener("visibilitychange", restore)
     window.addEventListener("pageshow", restore)
@@ -140,31 +157,12 @@ export function useRoomWake(phase: VoiceSessionPhase, enabled: boolean, start: (
       document.removeEventListener("visibilitychange", restore)
       window.removeEventListener("pageshow", restore)
     }
-  }, [enabled, listen, phase, remember, stop])
+  }, [enabled, listen, phase, remember, restoreStandby, stop])
 
   useLayoutEffect(() => {
     if (!enabled || phase === "paused" || phase === "error" || phase === "degraded" || phase === "closing" || phase === "closed") stop()
     else if (phase === "starting") release()
   }, [enabled, phase, release, stop])
-
-  useEffect(() => {
-    const ctx = context.current
-    if (!ctx) return
-    if (phase === "connected") {
-      const tone = ctx.createOscillator()
-      const gain = ctx.createGain()
-      const now = ctx.currentTime
-      tone.frequency.value = 740
-      gain.gain.setValueAtTime(0, now)
-      gain.gain.linearRampToValueAtTime(0.09, now + 0.015)
-      gain.gain.linearRampToValueAtTime(0, now + 0.16)
-      tone.connect(gain).connect(ctx.destination)
-      tone.start(now)
-      tone.stop(now + 0.17)
-    } else if (phase === "ended" && remember === undefined) {
-      void listen()
-    }
-  }, [phase, listen, remember])
 
   return {
     state, stop: () => stop(),

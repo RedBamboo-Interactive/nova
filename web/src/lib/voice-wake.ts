@@ -2,7 +2,7 @@
 // fixed, even when the selected conversation belongs to a renamed agent.
 export const wakePhrase = "Hey Nova"
 export const wakeRate = 16000
-export const captureUrl = "/plugin-assets/nova/wake/capture.js"
+export const captureUrl = "/plugin-assets/nova/wake/capture.js?v=2"
 export const modelUrl = "/plugin-assets/nova/wake/gigaspeech-en-int8.bin"
 
 // Only an explicit interaction may prompt for a new microphone permission.

@@ -385,11 +385,11 @@
       "status": "machine-drafted"
     },
     "homeCost": {
-      "sourceHash": "659fb94fe723f6358d12e8a538f2577a529c0a0c1580d0f479805ccf33276346",
+      "sourceHash": "6d2fa233ee7c65c6d6cde9d7f6a9893178584f4ff75b6e159de5be19cbaf4195",
       "status": "machine-drafted"
     },
     "homeCue": {
-      "sourceHash": "57d82aaa6312e186382a044c19794b0a616ab90e6afd904580daed7bfa39b69e",
+      "sourceHash": "94d3b26debc18a1b306e3f432d232851d2a66a68304911159632f702e65dac40",
       "status": "machine-drafted"
     },
     "homeDisableWake": {
@@ -465,7 +465,7 @@
       "status": "machine-drafted"
     },
     "homeRememberWake": {
-      "sourceHash": "c74baeb72376a7e05c092aac00462dedc14cc66433c71c9ec90e5f1037814fa4",
+      "sourceHash": "782e3c80384ba762f0d3e9a22850d932521812b0f294da645430ffd57a5946d3",
       "status": "machine-drafted"
     },
     "homeResumeWake": {
@@ -1221,11 +1221,11 @@
       "status": "machine-drafted"
     },
     "homeCost": {
-      "sourceHash": "659fb94fe723f6358d12e8a538f2577a529c0a0c1580d0f479805ccf33276346",
+      "sourceHash": "6d2fa233ee7c65c6d6cde9d7f6a9893178584f4ff75b6e159de5be19cbaf4195",
       "status": "machine-drafted"
     },
     "homeCue": {
-      "sourceHash": "57d82aaa6312e186382a044c19794b0a616ab90e6afd904580daed7bfa39b69e",
+      "sourceHash": "94d3b26debc18a1b306e3f432d232851d2a66a68304911159632f702e65dac40",
       "status": "machine-drafted"
     },
     "homeDisableWake": {
@@ -1301,7 +1301,7 @@
       "status": "machine-drafted"
     },
     "homeRememberWake": {
-      "sourceHash": "c74baeb72376a7e05c092aac00462dedc14cc66433c71c9ec90e5f1037814fa4",
+      "sourceHash": "782e3c80384ba762f0d3e9a22850d932521812b0f294da645430ffd57a5946d3",
       "status": "machine-drafted"
     },
     "homeResumeWake": {
@@ -1883,11 +1883,11 @@
       "status": "machine-drafted"
     },
     "homeCost": {
-      "sourceHash": "659fb94fe723f6358d12e8a538f2577a529c0a0c1580d0f479805ccf33276346",
+      "sourceHash": "6d2fa233ee7c65c6d6cde9d7f6a9893178584f4ff75b6e159de5be19cbaf4195",
       "status": "machine-drafted"
     },
     "homeCue": {
-      "sourceHash": "57d82aaa6312e186382a044c19794b0a616ab90e6afd904580daed7bfa39b69e",
+      "sourceHash": "94d3b26debc18a1b306e3f432d232851d2a66a68304911159632f702e65dac40",
       "status": "machine-drafted"
     },
     "homeDisableWake": {
@@ -1963,7 +1963,7 @@
       "status": "machine-drafted"
     },
     "homeRememberWake": {
-      "sourceHash": "c74baeb72376a7e05c092aac00462dedc14cc66433c71c9ec90e5f1037814fa4",
+      "sourceHash": "782e3c80384ba762f0d3e9a22850d932521812b0f294da645430ffd57a5946d3",
       "status": "machine-drafted"
     },
     "homeResumeWake": {

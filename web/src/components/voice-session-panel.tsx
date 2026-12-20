@@ -1,3 +1,4 @@
+import type { TakeWakeInput } from "../lib/voice-wake-input"
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type RefObject } from "react"
 import { ChatPanel, MarkdownRenderer, rebuildBlocks, type RenderEventDetails, type ToolDetailProps, type TranscriptPayloadLoader, type TranscriptPayloadRef } from "@redbamboo/chat"
 import { Button, DialogHeader, DialogTitle, UiEnvironmentProvider, useUiEnvironment } from "@redbamboo/ui"
@@ -51,7 +52,7 @@ interface Props {
   activeAvatarMode?: VoiceVisualMode
   onApplyVoice?: (settings: LiveVoiceSettings) => Promise<string | undefined>
   onStart: (selection?: VoiceCallSelection, avatarMode?: VoiceVisualMode) => void
-  onHomeStart?: (selection: VoiceCallSelection, wake: boolean) => void
+  onHomeStart?: (selection: VoiceCallSelection, wake?: TakeWakeInput) => void
   onMute: () => void
   onEnd: () => void
   onClose: () => void
@@ -90,7 +91,7 @@ export function voiceSessionPanelProps(call: ReturnType<typeof useVoiceSession>)
     visualError: call.visualError,
     onApplyVoice: call.applyVoice,
     onStart: (selection?: VoiceCallSelection, avatarMode?: VoiceVisualMode) => void call.start(selection, false, avatarMode),
-    onHomeStart: (selection: VoiceCallSelection, wake: boolean) => void call.start(selection, false, "portrait", wake ? "wake" : "home"),
+    onHomeStart: (selection: VoiceCallSelection, wake?: TakeWakeInput) => void call.start(selection, false, "portrait", wake ?? "home"),
     onMute: call.toggleMute,
     onEnd: call.end,
     onClose: call.stop,

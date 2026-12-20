@@ -110,7 +110,7 @@ function Dashboard({ surface, widget }: { surface: VoiceCallSurface; widget?: Re
         if (!current || !selection || busy) return
         if (!ownsCall && !surface.openHere({ discussionId: current.id, discussionName: title,
           agentId: current.agentId ?? undefined, agentName, avatarUrl, aiSessionId: current.sessionId })) return
-        void call.start(selection, false, "portrait", wake ? "wake" : "home")
+        void call.start(selection, false, "portrait", wake ?? "home")
       }}
       onMute={call.toggleMute} onStop={call.end}
     />

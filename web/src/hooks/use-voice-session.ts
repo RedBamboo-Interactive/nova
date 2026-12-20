@@ -1,3 +1,4 @@
+import type { TakeWakeInput, WakeInput } from "../lib/voice-wake-input"
 import type { LiveVoiceSettings } from "../lib/voice-call-options"
 import {
   VoiceVisualLeg, VoiceVisualSurface, preloadVoiceVisualPortrait,
@@ -111,6 +112,7 @@ export function useVoiceSession() {
   const [transcript, setTranscript] = useState(() => openVoiceTranscript())
   const peerRef = useRef<RTCPeerConnection | null>(null)
   const channelRef = useRef<RTCDataChannel | null>(null)
+  const wakeInput = useRef<WakeInput | null>(null)
   const streamRef = useRef<MediaStream | null>(null)
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const spectrumRef = useRef<VoicePlaybackSpectrum | null>(null)
@@ -139,6 +141,8 @@ export function useVoiceSession() {
     const peer = peerRef.current
     channelRef.current = null
     peerRef.current = null
+    wakeInput.current?.close()
+    wakeInput.current = null
     channel?.close()
     peer?.close()
     streamRef.current?.getTracks().forEach(track => track.stop())
@@ -243,7 +247,7 @@ export function useVoiceSession() {
   const stop = useCallback(() => disconnect("close"), [disconnect])
 
   const start = useCallback(async (selection?: VoiceCallSelection, reconnect = false,
-    avatarMode: VoiceVisualMode = "portrait", mode: "manual" | "home" | "wake" = "manual") => {
+    avatarMode: VoiceVisualMode = "portrait", mode: "manual" | "home" | TakeWakeInput = "manual") => {
     if (mode !== "manual" && (destinationRef.current || selection?.provider !== "voice-pipeline")) return
     const discussionId = originRef.current?.discussionId
     const current = phaseRef.current
@@ -292,6 +296,8 @@ export function useVoiceSession() {
       }
       return
     }
+    const wake = typeof mode === "function" ? mode(end) : null
+    if (wake) wakeInput.current = wake
     const previousSession = sessionRef.current
     let replacementSession: string | null = null
     const discussionPath = `/api/apps/nova/discussions/${encodeURIComponent(discussionId)}`
@@ -336,9 +342,10 @@ export function useVoiceSession() {
       }
       if (attempt !== startAttemptRef.current) return
       const voiceSettings = getSettings()
-      if (!retainedStream && !navigator.mediaDevices?.getUserMedia)
+      const existing = wake?.stream ?? retainedStream
+      if (!existing && !navigator.mediaDevices?.getUserMedia)
         throw new Error("This browser does not expose microphone access")
-      const input = retainedStream ? { stream: retainedStream, notice: null } : await acquireVoiceInput(
+      const input = existing ? { stream: existing, notice: null } : await acquireVoiceInput(
         voiceSettings,
         audio => navigator.mediaDevices.getUserMedia({ audio }),
       )
@@ -419,10 +426,14 @@ export function useVoiceSession() {
       }
 
       channelRef.current = channel
+      if (wake) channel.onopen = () => {
+        if (channelRef.current === channel) wake.ready()
+      }
       channel.onmessage = message => {
         if (channelRef.current !== channel) return
         try {
           const event = JSON.parse(String(message.data)) as Record<string, unknown>
+          wake?.observe(event)
           visualLeg.current?.observe(event)
           const timestamp = new Date().toISOString()
           setTranscript(previous => recordVoiceEvent(previous, event, attempt, timestamp, parallelConversation))
@@ -462,7 +473,7 @@ export function useVoiceSession() {
         } catch { /* ignore unknown provider events */ }
       }
 
-      const pendingAdmission = api.post<VoiceSessionAdmission>(mode === "wake" ? base + "/wake" : base, {
+      const pendingAdmission = api.post<VoiceSessionAdmission>(wake ? base + "/wake" : base, {
         offerSdp, selection, relayTicket: relay?.relayTicket, avatarMode: chosenVisual,
       })
         .then(async admission => {
@@ -532,7 +543,7 @@ export function useVoiceSession() {
       await pc.setRemoteDescription({ type: "answer", sdp: admission.answerSdp })
     } catch (caught) {
       if (attempt !== startAttemptRef.current) return
-      setError(mode === "wake" && caught instanceof ApiError && caught.code === "voice_call_active"
+      setError(wake && caught instanceof ApiError && caught.code === "voice_call_active"
         ? translateUi("homeBusy")
         : caught instanceof Error ? caught.message : "Voice session could not start")
       if (reconnect && !switchedTransport) {
@@ -552,7 +563,7 @@ export function useVoiceSession() {
       if (gatheringRef.current === gathering) gatheringRef.current = null
       if (startingRef.current === attempt) startingRef.current = null
     }
-  }, [disconnect, finishCloseAfterTransition, releaseMedia, setPhase, updateCallVisualMode, visualModes, visualSurface])
+  }, [disconnect, end, finishCloseAfterTransition, releaseMedia, setPhase, updateCallVisualMode, visualModes, visualSurface])
 
   const activityTransport = transcript.transport
   const activityDiscussion = origin?.discussionId
@@ -636,12 +647,14 @@ export function useVoiceSession() {
       return
     }
     mutedRef.current = next
+    wakeInput.current?.mute(next)
     streamRef.current?.getAudioTracks().forEach(track => { track.enabled = !next })
     setMuted(next)
   }, [])
   useEffect(() => {
     const closeWhenBackgrounded = () => {
-      if (shouldCloseVoiceWhenHidden(document.visibilityState)) disconnect("pause")
+      if (wakeInput.current && document.visibilityState === "hidden") disconnect("end")
+      else if (shouldCloseVoiceWhenHidden(document.visibilityState)) disconnect("pause")
     }
     const closeWhenPageLeaves = () => stop()
     document.addEventListener("visibilitychange", closeWhenBackgrounded)
