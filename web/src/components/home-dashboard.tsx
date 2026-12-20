@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useState } from "react"
 import { createPortal } from "react-dom"
 import { Link, useLocation } from "react-router-dom"
+import { Button, Input } from "@redbamboo/ui"
 import { useAuth } from "@redbamboo/utility"
 import { useAgents } from "../hooks/use-agents"
 import { api } from "../lib/api"
@@ -32,7 +33,9 @@ export function HomeDashboard() {
 
 function Dashboard({ surface, storageKey }: { surface: VoiceCallSurface; storageKey: string }) {
   const { t } = useUiText()
-  const { user } = useAuth()
+  const [place, setPlace] = useState(() => {
+    try { return localStorage.getItem(storageKey + ":room") ?? "" } catch { return "" }
+  })
   const { defaultAgentId, getAgent, avatarRevision } = useAgents()
   const [choices, setChoices] = useState<DiscussionInfo[] | null>(null)
   const [selected, setSelected] = useState(() => {
@@ -72,7 +75,7 @@ function Dashboard({ surface, storageKey }: { surface: VoiceCallSurface; storage
   }
 
   return (
-    <VoiceHome key={selected} agentName={agentName} welcomeName={user?.name?.trim().split(/\s+/)[0]} avatarUrl={avatarUrl} discussionName={title}
+    <VoiceHome key={selected} agentName={agentName} place={place.trim() || t("homeDefaultRoom")} avatarUrl={avatarUrl} discussionName={title}
       phase={ownsCall ? phase : "ready"} error={ownsCall ? call.error : null}
       muted={ownsCall && muted} status={voiceSessionStatusLabel(state)}
       caption={captions.speaker === "assistant" ? captions.assistant : captions.user}
@@ -84,19 +87,35 @@ function Dashboard({ surface, storageKey }: { surface: VoiceCallSurface; storage
         void call.start(selection, false, "portrait", wake ? "wake" : "home")
       }}
       onMute={call.toggleMute} onStop={call.end}
-      header={<>
-        <div className="min-w-0 flex-1">
-          <h2>{agentName}</h2>
-          <select className="w-full truncate" aria-label={t("homeChoose")} disabled={active || busy}
-            value={current?.id ?? ""} onChange={event => choose(event.target.value)}>
-            <option value="">{t("homeChoose")}</option>
-            {choices?.map(row => <option key={row.id} value={row.id}>{row.title || t("discussion")}</option>)}
-          </select>
+      options={<>
+        <Button type="button" variant="ghost" className="nova-home__round" popoverTarget="nova-home-choices"
+          title={t("homeChoices")} aria-label={t("homeChoices")}>
+          <i aria-hidden="true" className="ph ph-dots-three" />
+        </Button>
+        <div popover="auto" id="nova-home-choices" className="nova-home__choices">
+          <label>
+            {t("homeRoom")}
+            <Input value={place} maxLength={36} placeholder={t("homeDefaultRoom")} onChange={event => {
+              const value = event.target.value
+              setPlace(value)
+              try { localStorage.setItem(storageKey + ":room", value) } catch { /* use the in-memory value */ }
+            }} />
+          </label>
+          <label>
+            {t("discussion")}
+            <select aria-label={t("homeChoose")} disabled={active || busy}
+              value={current?.id ?? ""} onChange={event => choose(event.target.value)}>
+              <option value="">{t("homeChoose")}</option>
+              {choices?.map(row => <option key={row.id} value={row.id}>{row.title || t("discussion")}</option>)}
+            </select>
+          </label>
+          <Link to={current ? "/apps/nova/chat/" + encodeURIComponent(current.id) : "/apps/nova/chat"}>
+            <i className="ph ph-chat-circle" aria-hidden="true" /> {t("homeChat")}
+          </Link>
+          <Button variant="ghost" popoverTarget="nova-home-choices" popoverTargetAction="hide">
+            {t("homeDone")}
+          </Button>
         </div>
-        <Link className="nova-home__chat" aria-label={t("homeChat")} title={t("homeChat")}
-          to={current ? "/apps/nova/chat/" + encodeURIComponent(current.id) : "/apps/nova/chat"}>
-          <i className="ph-bold ph-chat-circle" aria-hidden="true" />
-        </Link>
       </>}
     />
   )

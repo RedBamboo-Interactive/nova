@@ -694,24 +694,42 @@
   min-height: 0;
 }
 
-/* Foreground station. The photo remains static during a call. */
+/* Leaf Voice and the optional Home shell outlet share one foreground surface. */
 .nova-home {
+  --home-glass: inset 0 0 0 1px #ffffff25;
   container-type: inline-size;
   position: relative;
   flex: 1;
   min-height: 0;
   isolation: isolate;
-  background: radial-gradient(ellipse at top right, #543850, #14131e 75%);
-  color: #fffaf5;
+  background: #19161f;
+  color: #fdf9f6;
+  font-family: "Inter Variable", Inter, var(--font-sans);
+  font-weight: 500;
 }
 .nova-home__portrait {
   position: absolute;
   inset: 0 0 0 auto;
-  width: 100%;
+  width: 74%;
   height: 100%;
   object-fit: cover;
-  object-position: 50% 25%;
+  object-position: 100% 5%;
+  z-index: -2;
+}
+.nova-home::before, .nova-home::after {
+  content: "";
+  position: absolute;
+  inset: 0;
   z-index: -1;
+  pointer-events: none;
+}
+.nova-home::before {
+  background: linear-gradient(90deg,#15131d 0%,#1b1822 26%,#1b1721de 34%,#1b16217a 44%,transparent 61%),
+              linear-gradient(0deg,#120e1ad4,#120e1a08 33%,transparent 62%);
+}
+.nova-home::after {
+  background: radial-gradient(ellipse at 5% 100%,#59305466,transparent 48%),
+              radial-gradient(ellipse at 22% -30%,#a660304d,transparent 54%);
 }
 .nova-home__content {
   height: 100%;
@@ -719,88 +737,138 @@
   flex-direction: column;
   align-items: flex-start;
   overflow: auto;
-  padding: max(env(safe-area-inset-top), 1.25rem) 5cqw max(env(safe-area-inset-bottom), 1.75rem);
-  background: linear-gradient(180deg, #100e1ace, #100e1a38 44%, #100e1aeb 75%, #100e1a);
-  gap: 1.5rem;
+  padding: max(env(safe-area-inset-top), 3.25cqw) 4.45cqw max(env(safe-area-inset-bottom), 3.95cqw);
+  font-size: clamp(1rem, 1.57cqw, 1.5rem);
+  letter-spacing: -.018em;
 }
-.nova-home__top, .nova-home__actions, .nova-home h3 {
+.nova-home__top, .nova-home h2, .nova-home__time p, .nova-home__weather, .nova-home__music {
   display: flex;
   align-items: center;
-  gap: .7rem;
 }
-.nova-home__top, .nova-home__footer { width: 100%; max-width: 30rem; }
-.nova-home h2 { font-size: 1rem; font-weight: 600; }
-.nova-home__top p { font-size: .875rem; }
-.nova-home__time {
-  margin-top: auto;
-  text-shadow: 0 1px 18px #110e19a6;
+.nova-home__top { width: 100%; gap: max(.6rem, .92cqw); }
+.nova-home h2 {
+  font-size: clamp(1.25rem, 2.07cqw, 2.5rem);
+  letter-spacing: -.045em;
+  font-weight: 620;
+  gap: max(.35rem, .65cqw);
 }
-.nova-home time {
-  font-size: clamp(3.25rem, 14cqw, 7.5rem);
-  font-weight: 300;
-  line-height: 1.1;
-  letter-spacing: -.055em;
-  font-variant-numeric: tabular-nums;
+.nova-home h2 svg { width: 1.13em; }
+.nova-home__place {
+  border-left: 1px solid #ffffff40;
+  padding-left: max(.7rem, 1.32cqw);
+  margin-right: auto;
+  font-size: clamp(.9rem, 1.47cqw, 1.45rem);
+  color: #f0eaf0c7;
+  line-height: 1.3;
+  font-weight: 460;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-.nova-home__time p { font-size: clamp(1rem, 2.2cqw, 1.3rem); }
-.nova-home h3 {
-  font-size: clamp(1.3rem, 3.5cqw, 2rem);
-  font-weight: 500;
-  line-height: 1.2;
-  overflow-wrap: anywhere;
-}
-.nova-home__footer p { margin-top: .55rem; line-height: 1.45; overflow-wrap: anywhere; }
-.nova-home__footer [role="alert"] { color: #ffb9ae; }
-.nova-home__actions { margin-top: 1.4rem; flex-wrap: wrap; }
-.nova-home button {
-  background: #ffffff1a;
-  color: inherit;
-  border-radius: 2rem;
-  min-height: 3rem;
-  min-width: 3rem;
-}
-.nova-home__actions button { padding-inline: 1.2rem; height: auto; white-space: normal; }
-.nova-home button[data-action="call"] { background: #a5efd1; color: #09271f; }
-.nova-home button[data-action="stop"] { background: #ffd2ca; color: #531b1c; }
-.nova-home button:hover { box-shadow: inset 0 0 0 2px currentColor; }
-@container (min-width: 42rem) {
-  .nova-home__portrait { width: 64%; }
-  .nova-home__top, .nova-home__footer { width: 54%; }
-  .nova-home__content {
-    background: linear-gradient(90deg, #100e1a 10%, #100e1afc 36%, #100e1ab3 53%, transparent 82%),
-                linear-gradient(0deg, #100e1a80, transparent 50%);
-    padding-block: clamp(1.25rem, 6vh, 4rem);
-  }
-  .nova-home time { font-size: min(10cqw, 7.5rem); }
-}
-
-.nova-home select {
-  background: #100e1a88;
-  color: inherit;
-  font-size: 1rem;
-  margin-top: .4rem;
-  border-radius: .5rem;
-  border: 1px solid #ffffff3b;
-  padding: .6rem;
-  color-scheme: dark;
-}
-.nova-home option { background: #191724; }
-
-.nova-home__chat {
-  display: grid;
-  place-items: center;
-  width: 2.8rem;
-  height: 2.8rem;
+.nova-home button.nova-home__round {
   border-radius: 50%;
-  background: #ffffff1a;
+  padding: 0;
+  color: inherit;
+  background: #302b379e;
+  box-shadow: var(--home-glass);
+  width: clamp(2.75rem,4.65cqw,4.5rem);
+  height: clamp(2.75rem,4.65cqw,4.5rem);
+  font-size: clamp(1.4rem,2.22cqw,2.2rem);
+  backdrop-filter: blur(22px);
 }
-.nova-home__chat:is(:hover, :focus-visible) { background: #ffffff30; }
-.nova-home__time .nova-home__welcome { font-weight: 500; }
-@container (max-width: 41.99rem) {
-  .nova-home__content {
-    background: linear-gradient(180deg, #100e1acc, #100e1a12 32%, #100e1abe 61%, #100e1a 96%);
-  }
+.nova-home__time { margin-top: min(4.8cqw,7vh); }
+.nova-home time {
+  display: block;
+  font-size: clamp(4.5rem,min(12.15cqw,21vh),13rem);
+  font-weight: 270;
+  letter-spacing: -.082em;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  margin: 0 0 .45cqw -.62cqw;
 }
-@container (min-width: 42rem) {
-  .nova-home__time { margin-block: auto; }
+.nova-home__time p { font-weight: 430; color: #f6edf4; font-size: clamp(1rem,1.78cqw,2rem); gap: 1.25cqw; letter-spacing: -.025em; }
+.nova-home__weather { gap: .4em; }
+.nova-home__weather::before { content: ""; width: .18em; height: .18em; border-radius: 50%; background: #efe2e286; margin-right:.3em; }
+.nova-home__weather i { font-size: 1.23em; color: #d9d5ec; }
+.nova-home__rest {
+  display: flex;
+  flex-direction: column;
+  gap: min(3.45cqw,6vh);
+  margin-top: auto;
+  align-items: flex-start;
+  padding-top: 1rem;
+  width: min(100%, max(24rem,42cqw));
+}
+.nova-home__music {
+  width: min(100%,max(23rem,37.25cqw));
+  padding: max(.65rem,1.2cqw);
+  gap: max(.5rem,1.3cqw);
+  background: linear-gradient(118deg,#fcdae714,#ffffff09);
+  border-radius: max(1rem,1.85cqw);
+  box-shadow: var(--home-glass);
+  backdrop-filter: blur(22px);
+}
+.nova-home__album {
+  width: clamp(3rem,5.3cqw,5.5rem);
+  aspect-ratio: 1;
+  flex: none;
+  border-radius: max(.5rem,.9cqw);
+  overflow: hidden;
+  background: radial-gradient(circle at 60% 39%, #fff1c4 0 11%, transparent 12%),
+              linear-gradient(165deg,#8592aa,#ffc294 45%,#bf7871 46% 53%,#825a6d 54% 62%,#514661 63% 75%,#322e48 76%);
+}
+.nova-home__album img { width: 100%; height: 100%; object-fit: cover; }
+.nova-home__artist { display: flex; flex: 1; min-width: 0; gap: .17em; flex-direction: column; }
+.nova-home__artist span, .nova-home__artist small { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.nova-home__artist span { font-size: .975em; font-weight: 570; letter-spacing: -.02em; }
+.nova-home__artist small { font-size: .81em; color: #d5c9d7; font-weight: 420; }
+.nova-home__music button { width: max(2.25rem,3cqw); height: max(2.75rem,3.8cqw); padding: 0; color: inherit; font-size: 1.2em; }
+.nova-home__music button:nth-of-type(2) { font-size: 1.5em; }
+.nova-home button.nova-home__wake {
+  gap: max(.65rem,1.15cqw);
+  border-radius: 6rem;
+  font-size: clamp(1rem,1.68cqw,1.65rem);
+  font-weight: 510;
+  letter-spacing: -.02em;
+  padding: max(.65rem,1.05cqw) max(1rem,1.75cqw) max(.65rem,1.05cqw) max(.9rem,1.4cqw);
+  min-height: max(3.25rem,5.25cqw);
+  height: auto;
+  color: inherit;
+  box-shadow: inset 0 0 0 1px #ffcca144,0 0 4cqw #ed845017;
+  background: linear-gradient(115deg,#ffab7844,#dc97cc12);
+  white-space: normal;
+  backdrop-filter: blur(22px);
+}
+.nova-home__wave { display: inline-flex; align-items: center; gap: max(2px,.25cqw); height: clamp(1.4rem,2.7cqw,3rem); }
+.nova-home__wave b { width: max(3px,.31cqw); border-radius: 1rem; background: linear-gradient(#ffcf92,#ffa77d 58%,#ffc0ae); }
+.nova-home__wave b:nth-child(n+6) { background: linear-gradient(#ffd5ad,#eba2c4); }
+.nova-home__wave b:nth-child(n+11) { background: linear-gradient(#f5c1cb,#cda4ff); }
+.nova-home button:hover { filter: brightness(1.15); }
+.nova-home [role="status"] p { margin-top: .6rem; overflow-wrap: anywhere; }
+.nova-home [role="alert"] { color: #ffc7be; margin-top: 1rem; }
+.nova-home__choices {
+  margin: auto;
+  background: #24202a;
+  border: 1px solid #ffffff28;
+  color: #fff;
+  border-radius: 1.4rem;
+  width: min(23rem,92vw);
+  padding: 1.4rem;
+  font-size: 1rem;
+}
+.nova-home__choices:popover-open { display: grid; gap: 1rem; }
+.nova-home__choices::backdrop { background: #110e1a88; }
+.nova-home__choices label { display: grid; min-width: 0; gap: .5rem; font-size: .9rem; }
+.nova-home__choices select, .nova-home__choices input {
+  width: 100%; min-width: 0; color-scheme: dark; background: #191622;
+  color: white; height: 2.8rem; padding-inline: .7rem; border-radius: .6rem; border: 1px solid #ffffff33;
+}
+@container (max-width: 42rem) {
+  .nova-home__content { padding: max(1.2rem, env(safe-area-inset-top)) 5cqw max(1.5rem, env(safe-area-inset-bottom)); }
+  .nova-home__portrait { width: 100%; object-position: center 20%; }
+  .nova-home::before { background: linear-gradient(180deg,#100e1ac2,transparent 30%,#100e1a55 53%,#100e1add 72%,#100e1a); }
+  .nova-home__time { margin-top: auto; }
+  .nova-home__rest { margin-top: 0; gap: 1.3rem; }
+  .nova-home__time + .nova-home__rest { padding-top: 1.4rem; }
+  .nova-home__music { gap: .33rem; }
 }
