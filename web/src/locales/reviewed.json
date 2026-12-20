@@ -352,12 +352,24 @@
       "sourceHash": "2759cb328668ccd11eaacca2a4afc1ddaaf561d2501c1d627a19914d5aa479a5",
       "status": "machine-drafted"
     },
+    "homeAmbience": {
+      "sourceHash": "6338e56584a7ae761c97d79bda1a1e9638ecd3254431e32c3fb0972599f986c7",
+      "status": "machine-drafted"
+    },
     "homeArm": {
       "sourceHash": "858a83ef1829b7098fe6330a9809cdcf3d22ed75a0fe4b5fda9129106b1ebc20",
       "status": "machine-drafted"
     },
+    "homeAvatar": {
+      "sourceHash": "2e5e1aa0b054fe00f092bfcc721d22b3bd2f5071ee119d946cc2f6a548cc9ca4",
+      "status": "machine-drafted"
+    },
     "homeBack": {
       "sourceHash": "3d76ead53e28c070cd6bff9c120510b585189aad2be831e7b077da9f354cac8d",
+      "status": "machine-drafted"
+    },
+    "homeBackground": {
+      "sourceHash": "e78b75b07e6e665d7e5609753abc1ce18623bdb66ef05e08a653082c0ac1d9a6",
       "status": "machine-drafted"
     },
     "homeBusy": {
@@ -1164,12 +1176,24 @@
       "sourceHash": "2759cb328668ccd11eaacca2a4afc1ddaaf561d2501c1d627a19914d5aa479a5",
       "status": "machine-drafted"
     },
+    "homeAmbience": {
+      "sourceHash": "6338e56584a7ae761c97d79bda1a1e9638ecd3254431e32c3fb0972599f986c7",
+      "status": "machine-drafted"
+    },
     "homeArm": {
       "sourceHash": "858a83ef1829b7098fe6330a9809cdcf3d22ed75a0fe4b5fda9129106b1ebc20",
       "status": "machine-drafted"
     },
+    "homeAvatar": {
+      "sourceHash": "2e5e1aa0b054fe00f092bfcc721d22b3bd2f5071ee119d946cc2f6a548cc9ca4",
+      "status": "machine-drafted"
+    },
     "homeBack": {
       "sourceHash": "3d76ead53e28c070cd6bff9c120510b585189aad2be831e7b077da9f354cac8d",
+      "status": "machine-drafted"
+    },
+    "homeBackground": {
+      "sourceHash": "e78b75b07e6e665d7e5609753abc1ce18623bdb66ef05e08a653082c0ac1d9a6",
       "status": "machine-drafted"
     },
     "homeBusy": {
@@ -1802,12 +1826,24 @@
       "sourceHash": "2759cb328668ccd11eaacca2a4afc1ddaaf561d2501c1d627a19914d5aa479a5",
       "status": "machine-drafted"
     },
+    "homeAmbience": {
+      "sourceHash": "6338e56584a7ae761c97d79bda1a1e9638ecd3254431e32c3fb0972599f986c7",
+      "status": "machine-drafted"
+    },
     "homeArm": {
       "sourceHash": "858a83ef1829b7098fe6330a9809cdcf3d22ed75a0fe4b5fda9129106b1ebc20",
       "status": "machine-drafted"
     },
+    "homeAvatar": {
+      "sourceHash": "2e5e1aa0b054fe00f092bfcc721d22b3bd2f5071ee119d946cc2f6a548cc9ca4",
+      "status": "machine-drafted"
+    },
     "homeBack": {
       "sourceHash": "3d76ead53e28c070cd6bff9c120510b585189aad2be831e7b077da9f354cac8d",
+      "status": "machine-drafted"
+    },
+    "homeBackground": {
+      "sourceHash": "e78b75b07e6e665d7e5609753abc1ce18623bdb66ef05e08a653082c0ac1d9a6",
       "status": "machine-drafted"
     },
     "homeBusy": {

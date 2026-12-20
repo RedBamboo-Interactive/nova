@@ -13,6 +13,7 @@ interface Props {
   agentName: string
   discussionName: string
   avatarUrl?: string | null
+  useAmbience?: boolean
   phase: VoiceSessionPhase
   muted: boolean
   status: string
@@ -35,7 +36,7 @@ function Wave() {
   )
 }
 
-export function VoiceHome({ agentName, discussionName, avatarUrl, phase, muted, status, error, caption,
+export function VoiceHome({ agentName, discussionName, avatarUrl, useAmbience, phase, muted, status, error, caption,
   onStart, onStop, onMute, onBack, backdrop, unavailable }: Props) {
   const { t, locale } = useUiText()
   const [now, setNow] = useState(() => new Date())
@@ -67,8 +68,8 @@ export function VoiceHome({ agentName, discussionName, avatarUrl, phase, muted, 
   }
 
   const scene = (
-    <div className="nova-home__scene">
-      {avatarUrl && <img className="nova-home__portrait" alt="" src={avatarUrl} />}
+    <div className="nova-home__scene" data-home-background={useAmbience ? "ambience" : "avatar"}>
+      {!useAmbience && avatarUrl && <img className="nova-home__portrait" alt="" src={avatarUrl} />}
     </div>
   )
   const mic = (

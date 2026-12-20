@@ -738,6 +738,13 @@
   background: radial-gradient(ellipse at 5% 100%,#59305466,transparent 48%),
               radial-gradient(ellipse at 22% -30%,#a660304d,transparent 54%);
 }
+.nova-home__scene[data-home-background="ambience"] {
+  background: transparent;
+}
+.nova-home__scene[data-home-background="ambience"]::before {
+  background: linear-gradient(90deg,#100e1acc,#100e1a99 35%,transparent 70%);
+}
+.nova-home__scene[data-home-background="ambience"]::after { content: none; }
 .nova-home__content {
   height: 100%;
   display: flex;
@@ -950,6 +957,9 @@
 @container (max-width: 42rem) {
   .nova-home__content { padding: max(1.2rem, env(safe-area-inset-top)) 5cqw max(1.5rem, env(safe-area-inset-bottom)); }
   .nova-home__portrait { width: 100%; object-position: center 20%; }
+  .nova-home__scene[data-home-background="ambience"]::before {
+    background: linear-gradient(180deg,transparent 8%,#100e1a66 32%,#100e1ac9 62%,#100e1add);
+  }
   .nova-home__scene::before { background: linear-gradient(180deg,#100e1ac2,transparent 30%,#100e1a55 53%,#100e1add 72%,#100e1a); }
   .nova-home__time, .nova-home__top + .nova-home__time { margin-top: auto; }
   .nova-home__rest { margin-top: 0; gap: 1.3rem; }

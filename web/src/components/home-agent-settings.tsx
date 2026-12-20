@@ -10,11 +10,11 @@ import { useUiText } from "../localization"
 
 export function useHomeAgent() {
   const { user } = useAuth()
-  const store = useMemo(() => createLocalStore(`nova-home-agent:${user?.id}`, { agentId: "" }), [user?.id])
-  const { agentId } = useLocalStore(store)
+  const store = useMemo(() => createLocalStore(`nova-home-agent:${user?.id}`, { agentId: "", useAmbience: false }), [user?.id])
+  const { agentId, useAmbience } = useLocalStore(store)
   const directory = useAgents()
   const selected = directory.getAgent(agentId || directory.defaultAgentId)
-  return { agents: directory.agents, selected, avatarRevision: directory.avatarRevision, store }
+  return { agents: directory.agents, selected, useAmbience: useAmbience === true, avatarRevision: directory.avatarRevision, store }
 }
 
 const discussions = "/api/apps/nova/discussions"
@@ -35,7 +35,7 @@ async function prepareLive(agentId: string) {
 
 export function HomeAgentSettings() {
   const { t } = useUiText()
-  const { agents, selected, store } = useHomeAgent()
+  const { agents, selected, useAmbience, store } = useHomeAgent()
   const surface = useVoiceCallSurface()
   const [saving, setSaving] = useState(false)
   const [failed, setFailed] = useState(false)
@@ -65,6 +65,19 @@ export function HomeAgentSettings() {
         </Select>
       </SettingRow>
       {failed && <p role="alert" className="text-sm text-destructive">{t("homeNoLive")}</p>}
+      <SettingRow label={t("homeBackground")}>
+        <Select value={useAmbience ? "ambience" : "avatar"} onValueChange={value => {
+          if (value === "avatar" || value === "ambience") store.set({ useAmbience: value === "ambience" })
+        }}>
+          <SelectTrigger className="min-w-0 max-w-[72%]" aria-label={t("homeBackground")} data-setting-path="home.background">
+            <SelectValue>{useAmbience ? t("homeAmbience") : t("homeAvatar")}</SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="avatar">{t("homeAvatar")}</SelectItem>
+            <SelectItem value="ambience">{t("homeAmbience")}</SelectItem>
+          </SelectContent>
+        </Select>
+      </SettingRow>
     </div>
   )
 }
