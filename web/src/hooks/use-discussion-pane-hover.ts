@@ -10,11 +10,11 @@ export function useDiscussionPaneHover(
   anchoredIds: ReadonlySet<string>,
 ) {
   const hoveredRow = useRef<HTMLElement | null>(null)
-  const effects = useRef<Animation[]>([])
+  const effect = useRef<Animation | null>(null)
 
   const clear = useCallback(() => {
-    for (const effect of effects.current) effect.cancel()
-    effects.current = []
+    effect.current?.cancel()
+    effect.current = null
   }, [])
 
   const highlight = useCallback((row: HTMLElement | null) => {
@@ -22,8 +22,8 @@ export function useDiscussionPaneHover(
     const id = row?.dataset.discussionId
     if (!row?.isConnected || !id) return
 
-    // The pinned pane and its header are portalled separately by the dock. Paint
-    // their shared shell surface, which lies outside Nova's scoped stylesheet.
+    // The pinned pane and its header are portalled separately by the dock.
+    // Find the header through their shared surface outside Nova's stylesheet scope.
     const anchor = anchoredIds.has(id)
       ? row.ownerDocument.querySelector(`[data-slot="nova-anchored-pane"][data-discussion-id="${CSS.escape(id)}"]`)
       : null
@@ -34,16 +34,14 @@ export function useDiscussionPaneHover(
     const header = surface.querySelector(anchor
       ? ':scope > [data-slot="dock-group-header"]'
       : '[data-slot="nova-centre-header"] [data-slot="panel-header"]')
-    const options: KeyframeAnimationOptions = { duration: 0, fill: "forwards" }
+    if (!header) return
+
     // A cancellable effect needs no inline style reset and never shifts the layout.
-    effects.current.push(surface.animate({
-      outline: "1px solid color-mix(in srgb, var(--contrast) 66%, transparent)",
-      outlineOffset: "-1px",
-    }, options))
-    if (header) {
-      const tint = "color-mix(in srgb, var(--contrast) 8%, transparent)"
-      effects.current.push(header.animate({ backgroundImage: `linear-gradient(${tint}, ${tint})` }, options))
-    }
+    const tint = "color-mix(in srgb, var(--brand) 23%, transparent)"
+    effect.current = header.animate(
+      { backgroundImage: `linear-gradient(${tint}, ${tint})` },
+      { duration: 0, fill: "forwards" },
+    )
   }, [anchoredIds, centre, centreId, clear])
 
   useLayoutEffect(() => {
