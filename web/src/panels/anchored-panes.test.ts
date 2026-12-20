@@ -201,7 +201,7 @@ test("an anchored pane moves between windows through the dock: one grip, the doc
   assert.match(anchored, /onClose=\{close\}\s+transfer=\{transfer\}/)
   // A pane moving in lands in this window's first free slot, only while the list is loaded and the dock is on.
   assert.match(chatView, /const freeSlot = anchorsDocked && discussionListLoadState === "ready" \? firstFreeSlot\(anchors\.slots\) : null/)
-  assert.match(chatView, /match: panelId => isDiscussionTransferId\(panelId\) \? anchorPanelId\(freeSlot\) : null/)
+  assert.match(chatView, /match: panelId => freeSlot !== null && isDiscussionTransferId\(panelId\) \? anchorPanelId\(freeSlot\) : null/)
   assert.match(chatView, /return anchorStillOpen\(listed, id\) && anchors\.assign\(freeSlot, id\)/)
   assert.match(chatView, /useDiscussionReceiver\(discussionReceiver\)/)
   // An older shell without the receiver export leaves the page working.
@@ -216,5 +216,17 @@ test("the centre discussion moves to another window by the dock's grip, left of 
   assert.doesNotMatch(header, /ph-dots-six-vertical/)
   // f53d2ce: the source centre ends empty once the other window confirmed, and stays empty on its route.
   assert.match(chatView, /navigate\("\/apps\/nova\/chat", \{ replace: true, state: \{ novaEmptyAfterPanelMove: true \} \}\)/)
-  assert.match(chatView, /cleared: centreCleared \|\| \(!requestedDiscussionId && location\.state\?\.novaEmptyAfterPanelMove === true\)/)
+  assert.match(chatView, /cleared: centreCleared \|\| \(!requestedDiscussionId && \(location\.state\?\.novaEmptyAfterPanelMove === true \|\| claimPending\)\)/)
+})
+
+test("a window opened for a moved discussion shows it as its centre, never a copy of the source's centre", () => {
+  // Pending from its first render (the shell opens it at Nova's root), the centre picks no fallback meanwhile.
+  assert.match(chatView, /const claimPending = useWindowClaimPending\(\) && !floating/)
+  assert.match(chatView, /const useWindowClaimPending: \(\) => boolean = typeof useDockWindowClaimPending === "function" \? useDockWindowClaimPending : \(\) => false/)
+  // The claim routes the centre to the discussion (a pane or a centre from the other window), if it is open.
+  const receiver = chatView.slice(chatView.indexOf("const discussionReceiver = "), chatView.indexOf("useDiscussionReceiver(discussionReceiver)"))
+  assert.match(receiver, /claim: \(panelId, payload\) => \{\s+const id = transferredDiscussionId\(payload\)\s+if \(!id \|\| !isDiscussionTransferId\(panelId\)\) return false/)
+  assert.match(receiver, /if \(!anchorStillOpen\(listed, id\)\) return false\s+navigate\(`\/apps\/nova\/chat\/\$\{id\}`, \{ replace: true \}\)\s+return true/)
+  // Dropped into an open window it stays a pane where it was dropped.
+  assert.match(receiver, /return anchorStillOpen\(listed, id\) && anchors\.assign\(freeSlot, id\)/)
 })

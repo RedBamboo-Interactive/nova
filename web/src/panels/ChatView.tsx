@@ -3,7 +3,7 @@ import { useState, useCallback, useContext, useDeferredValue, useEffect, useLayo
 import { useParams, useNavigate, useLocation } from "react-router-dom"
 import { JournalView } from "../components/journal/journal-view"
 import { JOURNAL_ROUTE, isJournalPath, journalPath } from "../lib/journal"
-import { DockTransferGrip, MasterDetailLayout, PanelHeader, Tabs, TabsList, TabsTrigger, useDockController, useDockPanelReceiver, useToast, useUiEnvironment, type DockPanelReceiver } from "@redbamboo/ui"
+import { DockTransferGrip, MasterDetailLayout, PanelHeader, Tabs, TabsList, TabsTrigger, useDockController, useDockPanelReceiver, useDockWindowClaimPending, useToast, useUiEnvironment, type DockPanelReceiver } from "@redbamboo/ui"
 import { shouldAutoFocusComposer, useComposerFocusSettings, useOfflineSessionNodes } from "@redbamboo/chat"
 import { ConversationActionsMenu, EditableTitle, MESSAGE_PARAM, SessionInfoButton, ShareDialog, discussionShareSource, messageDeepLinkStep, useConversationShortcuts, useGoToMessage, useShare, useTitleUpdate, withoutMessageParam, usePushToTalkSettings } from "@redbamboo/chat"
 import { useBreadcrumbLabel, runUiSurfaceAction, useCommand, useUiSurface } from "@redbamboo/utility"
@@ -197,6 +197,7 @@ export interface ChatViewProps {
 const useDiscussionReceiver: (receiver: DockPanelReceiver | null) => void =
   typeof useDockPanelReceiver === "function" ? useDockPanelReceiver : () => {}
 const CentreWindowGrip: typeof DockTransferGrip = typeof DockTransferGrip === "function" ? DockTransferGrip : () => null
+const useWindowClaimPending: () => boolean = typeof useDockWindowClaimPending === "function" ? useDockWindowClaimPending : () => false
 
 export function ChatView({
   presentation = "standard",
@@ -322,18 +323,28 @@ export function ChatView({
   const dockEnabled = !floating && (dockController?.enabled ?? false)
   const anchorsDocked = anchorsAvailable && dockEnabled
   // A discussion another Nova window moves here (an anchored pane by its dock grip or header, the centre by its
-  // grip, either dragged across or by Open in new window) lands in this window's first free slot; the dock
-  // records where it was dropped first.
+  // grip). Dragged into this window, it lands as a pane in the first free slot, where it was dropped. In a window
+  // opened for it (Open in new window) it is this window's centre discussion instead: the window opens at Nova's
+  // root, holds its centre empty while the claim is pending, then routes the centre to it.
+  const claimPending = useWindowClaimPending() && !floating
   const freeSlot = anchorsDocked && discussionListLoadState === "ready" ? firstFreeSlot(anchors.slots) : null
-  const discussionReceiver = useMemo<DockPanelReceiver | null>(() => freeSlot === null ? null : {
-    match: panelId => isDiscussionTransferId(panelId) ? anchorPanelId(freeSlot) : null,
+  const discussionReceiver = useMemo<DockPanelReceiver | null>(() => floating || discussionListLoadState !== "ready" ? null : {
+    match: panelId => freeSlot !== null && isDiscussionTransferId(panelId) ? anchorPanelId(freeSlot) : null,
     accept: (_panelId, payload, localId) => {
       const id = transferredDiscussionId(payload)
-      if (!id || localId !== anchorPanelId(freeSlot)) return false
+      if (!id || freeSlot === null || localId !== anchorPanelId(freeSlot)) return false
       const listed = new Map(discussions.map(discussion => [discussion.id, discussion] as const))
       return anchorStillOpen(listed, id) && anchors.assign(freeSlot, id)
     },
-  }, [anchors, discussions, freeSlot])
+    claim: (panelId, payload) => {
+      const id = transferredDiscussionId(payload)
+      if (!id || !isDiscussionTransferId(panelId)) return false
+      const listed = new Map(discussions.map(discussion => [discussion.id, discussion] as const))
+      if (!anchorStillOpen(listed, id)) return false
+      navigate(`/apps/nova/chat/${id}`, { replace: true })
+      return true
+    },
+  }, [anchors, discussionListLoadState, discussions, floating, freeSlot, navigate])
   useDiscussionReceiver(discussionReceiver)
   const anchoredIds = useMemo(() => anchorsOnScreen(anchors.slots, anchorsDocked), [anchors.slots, anchorsDocked])
   const anchoredSet = useMemo<ReadonlySet<string>>(() => new Set(anchoredIds), [anchoredIds])
@@ -345,7 +356,7 @@ export function ChatView({
     centre: activeDiscussionId,
     order: getSidebarDiscussionOrder(discussions, null).map(discussion => discussion.id),
     anchored: journalOpen ? NO_ANCHORED : anchoredSet,
-    cleared: centreCleared || (!requestedDiscussionId && location.state?.novaEmptyAfterPanelMove === true),
+    cleared: centreCleared || (!requestedDiscussionId && (location.state?.novaEmptyAfterPanelMove === true || claimPending)),
   })
   const defaultDiscussionId = centreRoute.fallback
   const synchronizedDiscussionId = resolveRequestedDiscussionId(
