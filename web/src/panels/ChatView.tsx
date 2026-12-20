@@ -297,7 +297,7 @@ export function ChatView({
   const closeMovedCentre = useCallback((id: string) => {
     if (centreForTransfer.current !== id) return
     setCentreCleared(true)
-    navigate("/apps/nova/chat", { replace: true })
+    navigate("/apps/nova/chat", { replace: true, state: { novaEmptyAfterPanelMove: true } })
   }, [navigate])
 
   const { agents, getAgent, defaultAgentId, refreshAgents, avatarRevision } = useNovaAgents()
@@ -333,7 +333,7 @@ export function ChatView({
     centre: activeDiscussionId,
     order: getSidebarDiscussionOrder(discussions, null).map(discussion => discussion.id),
     anchored: journalOpen ? NO_ANCHORED : anchoredSet,
-    cleared: centreCleared,
+    cleared: centreCleared || (!requestedDiscussionId && location.state?.novaEmptyAfterPanelMove === true),
   })
   const defaultDiscussionId = centreRoute.fallback
   const synchronizedDiscussionId = resolveRequestedDiscussionId(
