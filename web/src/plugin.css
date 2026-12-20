@@ -801,7 +801,7 @@
   font-variant-numeric: tabular-nums;
   margin: 0 0 .45cqw -.62cqw;
 }
-.nova-home__time p { font-weight: 430; color: #f6edf4; font-size: clamp(1rem,1.78cqw,2rem); gap: 1.25cqw; letter-spacing: -.025em; }
+.nova-home__time p { text-transform: capitalize; flex-wrap: wrap; font-weight: 430; color: #f6edf4; font-size: clamp(1rem,1.78cqw,2rem); gap: 1.25cqw; letter-spacing: -.025em; }
 .nova-home__weather { gap: .4em; }
 .nova-home__weather::before { content: ""; width: .18em; height: .18em; border-radius: 50%; background: #efe2e286; margin-right:.3em; }
 .nova-home__weather i { font-size: 1.23em; color: #d9d5ec; }

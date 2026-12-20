@@ -7,8 +7,12 @@ import { api } from "../lib/api"
 import { albumCover, samePlayback, type Zone } from "../lib/home-music"
 import { useUiText } from "../localization"
 
+interface CurrentPresence {
+  facts?: { physical?: { place?: { id: string; name: string } | null } }
+}
+
 interface Weather {
-  data: { fetched_at: string; temperature_c: number; weather_code: number; freshness: string }
+  data: { place: string; fetched_at: string; temperature_c: number; weather_code: number; freshness: string }
 }
 
 const sonos = "/api/apps/smart-home/sonos"
@@ -43,9 +47,12 @@ function useVisibleReading<T>(read: (signal: AbortSignal) => Promise<T | null>, 
 }
 
 async function readWeather(signal: AbortSignal) {
-  const { data } = await api.get<Weather>("/api/extensions/presence/weather/current", signal)
-  return data?.freshness === "fresh" && Number.isFinite(data.temperature_c)
-    && Date.now() - Date.parse(data.fetched_at) < 2 * 3600_000 ? data : null
+  const current = await api.get<CurrentPresence>("/api/extensions/presence/current", signal)
+  const place = current?.facts?.physical?.place
+  if (!place?.id) return null
+  const { data } = await api.get<Weather>(`/api/extensions/presence/weather/current?place=${encodeURIComponent(place.id)}`, signal)
+  return data?.place === place.id && data.freshness === "fresh" && Number.isFinite(data.temperature_c)
+    && Date.now() - Date.parse(data.fetched_at) < 2 * 3600_000 ? { ...data, placeName: place.name } : null
 }
 
 export function HomeWeather() {
@@ -55,7 +62,7 @@ export function HomeWeather() {
   const icon = code === 0 ? "sun" : code >= 95 ? "cloud-lightning"
     : (code >= 71 && code <= 77) || code === 85 || code === 86 ? "cloud-snow"
     : code >= 51 ? "cloud-rain" : "cloud"
-  return <span className="nova-home__weather">
+  return <span className="nova-home__weather" title={weather.placeName}>
     <i className={`ph ph-${icon}`} aria-hidden="true" />{Math.round(weather.temperature_c)}°
   </span>
 }
