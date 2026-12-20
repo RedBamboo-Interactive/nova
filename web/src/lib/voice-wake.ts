@@ -97,8 +97,9 @@ export function matchesPhrase(examples: Phrase[], phrase: Phrase) {
   const scores = examples.map(example => phraseDistance(example, phrase)).sort((a, b) => a - b)
   const spread = Math.max(phraseDistance(examples[0], examples[1]),
     phraseDistance(examples[0], examples[2]), phraseDistance(examples[1], examples[2]))
-  // Two good matches, with a conservative cap even for inconsistent examples.
-  return scores[1] <= Math.min(0.06, Math.max(0.024, spread * 1.35))
+  // Require two matches within 15% of the training spread. A wider margin
+  // admitted near homophones in the synthetic speech checks.
+  return scores[1] <= Math.min(0.06, Math.max(0.024, spread * 1.15))
 }
 
 export class WakeSegment {
