@@ -3,11 +3,10 @@ import { useState, useCallback, useContext, useDeferredValue, useEffect, useLayo
 import { useParams, useNavigate, useLocation } from "react-router-dom"
 import { JournalView } from "../components/journal/journal-view"
 import { JOURNAL_ROUTE, isJournalPath, journalPath } from "../lib/journal"
-import { MasterDetailLayout, PanelHeader, Tabs, TabsList, TabsTrigger, useDockController, useToast, useUiEnvironment } from "@redbamboo/ui"
+import { MasterDetailLayout, PanelHeader, Tabs, TabsList, TabsTrigger, useDockController, useDockPanelReceiver, useToast, useUiEnvironment, type DockPanelReceiver } from "@redbamboo/ui"
 import { shouldAutoFocusComposer, useComposerFocusSettings, useOfflineSessionNodes } from "@redbamboo/chat"
 import { ConversationActionsMenu, EditableTitle, MESSAGE_PARAM, SessionInfoButton, ShareDialog, discussionShareSource, messageDeepLinkStep, useConversationShortcuts, useGoToMessage, useShare, useTitleUpdate, withoutMessageParam, usePushToTalkSettings } from "@redbamboo/chat"
 import { useBreadcrumbLabel, runUiSurfaceAction, useCommand, useUiSurface } from "@redbamboo/utility"
-import { DiscussionWindowDropPreview, DiscussionWindowGrip, useDiscussionWindowDrop } from "../components/discussion/discussion-window-grip"
 import { DiscussionSidebar, type DiscussionRowAction } from "../components/discussion/discussion-sidebar"
 import { DiscussionSearchOpenContext, SearchOverlay } from "../components/discussion/search-overlay"
 import { DiscussionThumbnailCacheContext } from "../components/discussion/discussion-thumbnail"
@@ -59,7 +58,7 @@ import { navigateCodeRed, useDiscussionTitleOf, usePaneActions, usePaneEnvironme
 import { useCentreMounted, useFocusOwner } from "../hooks/use-focus-owner"
 import { focusAnchoredPane as focusPane, focusOwnerStore } from "../lib/focus-owner"
 import { anchorsAvailable, useAnchorDragSource } from "../hooks/anchor-drag-source"
-import { ANCHOR_ICON, anchorStillOpen, anchorMenuState, anchorPanelId, anchorsOnScreen, firstFreeSlot, focusedPane, paneInputProps, pressOnSurface, routeCentre, slotOf } from "../lib/anchor-slots"
+import { ANCHOR_ICON, anchorStillOpen, anchorMenuState, anchorPanelId, anchorsOnScreen, firstFreeSlot, focusedPane, isAnchorPanelId, paneInputProps, pressOnSurface, routeCentre, slotOf, transferredDiscussionId } from "../lib/anchor-slots"
 import type { DiscussionInfo } from "../lib/types"
 
 const COMPOSER_INPUT = '[data-slot="composer"] textarea'
@@ -194,6 +193,10 @@ export interface ChatViewProps {
   onDock?: () => void
 }
 
+/** A shell older than the dock's panel receiver has no export for it: panes then simply do not travel here. */
+const useDiscussionReceiver: (receiver: DockPanelReceiver | null) => void =
+  typeof useDockPanelReceiver === "function" ? useDockPanelReceiver : () => {}
+
 export function ChatView({
   presentation = "standard",
   selectedDiscussionId = null,
@@ -289,16 +292,6 @@ export function ChatView({
   } = disc
   // The centre's discussion, as DiscussionPane renders it.
   const activeView = viewOf(activeDiscussionId)
-  const centreForTransfer = useRef(activeDiscussionId)
-  useLayoutEffect(() => {
-    centreForTransfer.current = activeDiscussionId
-    return () => { centreForTransfer.current = null }
-  }, [activeDiscussionId])
-  const closeMovedCentre = useCallback((id: string) => {
-    if (centreForTransfer.current !== id) return
-    setCentreCleared(true)
-    navigate("/apps/nova/chat", { replace: true, state: { novaEmptyAfterPanelMove: true } })
-  }, [navigate])
 
   const { agents, getAgent, defaultAgentId, refreshAgents, avatarRevision } = useNovaAgents()
 
@@ -317,12 +310,19 @@ export function ChatView({
   const dockController = useDockController()
   const dockEnabled = !floating && (dockController?.enabled ?? false)
   const anchorsDocked = anchorsAvailable && dockEnabled
-  const targetReady = anchorsDocked && !dockController?.locked && discussionListLoadState === "ready"
-    && firstFreeSlot(anchors.slots) !== null
-  const discussionDrop = useDiscussionWindowDrop(targetReady, id => {
-    const listed = new Map(discussions.map(discussion => [discussion.id, discussion] as const))
-    return anchorStillOpen(listed, id) && anchors.anchor(id)
-  })
+  // An anchored pane another Nova window moves here (its dock grip or header dragged across, or Open in new
+  // window) lands in this window's first free slot; the dock records where it was dropped first.
+  const freeSlot = anchorsDocked && discussionListLoadState === "ready" ? firstFreeSlot(anchors.slots) : null
+  const discussionReceiver = useMemo<DockPanelReceiver | null>(() => freeSlot === null ? null : {
+    match: panelId => isAnchorPanelId(panelId) ? anchorPanelId(freeSlot) : null,
+    accept: (_panelId, payload, localId) => {
+      const id = transferredDiscussionId(payload)
+      if (!id || localId !== anchorPanelId(freeSlot)) return false
+      const listed = new Map(discussions.map(discussion => [discussion.id, discussion] as const))
+      return anchorStillOpen(listed, id) && anchors.assign(freeSlot, id)
+    },
+  }, [anchors, discussions, freeSlot])
+  useDiscussionReceiver(discussionReceiver)
   const anchoredIds = useMemo(() => anchorsOnScreen(anchors.slots, anchorsDocked), [anchors.slots, anchorsDocked])
   const anchoredSet = useMemo<ReadonlySet<string>>(() => new Set(anchoredIds), [anchoredIds])
   const [centreCleared, setCentreCleared] = useState(false)
@@ -333,7 +333,7 @@ export function ChatView({
     centre: activeDiscussionId,
     order: getSidebarDiscussionOrder(discussions, null).map(discussion => discussion.id),
     anchored: journalOpen ? NO_ANCHORED : anchoredSet,
-    cleared: centreCleared || (!requestedDiscussionId && location.state?.novaEmptyAfterPanelMove === true),
+    cleared: centreCleared,
   })
   const defaultDiscussionId = centreRoute.fallback
   const synchronizedDiscussionId = resolveRequestedDiscussionId(
@@ -931,13 +931,6 @@ export function ChatView({
         )
       }
     >
-      {!floating && !journalOpen && !discussionClosed && !discussionSelectionPending && !dockController?.locked && (
-        <DiscussionWindowGrip
-          discussionId={activeDiscussion.id}
-          discussionTitle={activeDisplayTitle || uiText("discussion")}
-          onMoved={() => closeMovedCentre(activeDiscussion.id)}
-        />
-      )}
       {secondaryWindow && (
         <ChatHeaderAction
           icon="ph-bold ph-chat-circle-dots"
@@ -1240,9 +1233,6 @@ export function ChatView({
     <div
       className="relative h-full w-full"
       data-slot={floating ? "floating-surface-root" : "nova-discussion-window"}
-      onDragOverCapture={discussionDrop.onDragOver}
-      onDragLeaveCapture={discussionDrop.onDragLeave}
-      onDropCapture={discussionDrop.onDrop}
       data-ui-surface={floating ? "nova:floating-chat" : undefined}
       data-surface-state={floating ? "open" : undefined}
       data-view={floating ? (mobileTab === 0 ? "discussions" : "chat") : undefined}
@@ -1250,7 +1240,6 @@ export function ChatView({
       data-streaming={floating ? (isStreaming || undefined) : undefined}
       data-ui-shortcuts={floating ? FLOATING_NOVA_SHORTCUT_LIST : undefined}
     >
-      {discussionDrop.preview && <DiscussionWindowDropPreview preview={discussionDrop.preview} />}
       {floating && floatingSearchOpen && (
         <SearchOverlay agents={agents} onClose={() => setFloatingSearchOpen(false)} onNavigate={id => {
           setFloatingSearchOpen(false)

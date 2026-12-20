@@ -9,6 +9,7 @@ import {
   assignSlot,
   firstFreeSlot,
   focusedPane,
+  isAnchorPanelId,
   freeSlot,
   keepAnchors,
   NO_ANCHORS,
@@ -18,6 +19,7 @@ import {
   routeCentre,
   serializeAnchors,
   slotOf,
+  transferredDiscussionId,
 } from "./anchor-slots.ts"
 
 test("three slots, one dock panel each", () => {
@@ -173,3 +175,12 @@ interface FakeElement {
   closest(selector: string): FakeElement | null
   contains(other: FakeElement): boolean
 }
+
+test("a pane moving in from another window is recognised by its panel id and carries only a discussion id", () => {
+  for (const slot of [0, 1, 2]) assert.equal(isAnchorPanelId(anchorPanelId(slot)), true)
+  for (const id of ["nova:anchor:", "nova:anchor:x", "nova:artifacts", "codered:anchor:0", " nova:anchor:0"]) assert.equal(isAnchorPanelId(id), false, id)
+  assert.equal(transferredDiscussionId({ discussionId: "art-review" }), "art-review")
+  for (const payload of [undefined, null, "art-review", {}, { discussionId: "" }, { discussionId: 7 }, { discussionId: "x".repeat(129) }]) {
+    assert.equal(transferredDiscussionId(payload), null, JSON.stringify(payload))
+  }
+})

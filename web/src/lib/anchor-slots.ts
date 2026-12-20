@@ -19,6 +19,18 @@ export function anchorPanelId(slot: number): string {
   return `nova:anchor:${slot}`
 }
 
+/** An anchored pane's dock panel id, from any window (its slot there may differ from the slot here). */
+export function isAnchorPanelId(panelId: string): boolean {
+  return /^nova:anchor:\d+$/.test(panelId)
+}
+
+/** The discussion a pane moving in from another window carries: its id, or null for anything malformed. */
+export function transferredDiscussionId(payload: unknown): string | null {
+  if (!payload || typeof payload !== "object") return null
+  const id = (payload as { discussionId?: unknown }).discussionId
+  return typeof id === "string" && id.length > 0 && id.length <= 128 ? id : null
+}
+
 export function firstFreeSlot(slots: AnchorSlots): number | null {
   const slot = slots.indexOf(null)
   return slot === -1 ? null : slot

@@ -191,3 +191,19 @@ test("the panes service hands every pane one actions object, built from the runt
   // Open in main chat takes the keyboard with it, so the centre's composer may take focus.
   assert.match(service, /focusOwnerStore\.claim\(id\)\s+void navigate\(`\/apps\/nova\/chat\/\$\{id\}`/)
 })
+
+test("an anchored pane moves between windows through the dock: one grip, the dock's, and the receiver here", () => {
+  // Regression (20 Dec): a second, right-side grip moved panes between windows; the dock's left grip does it now.
+  assert.doesNotMatch(anchored + chatView, /DiscussionWindowGrip|DiscussionWindowDropPreview|useDiscussionWindowDrop|discussion-window-grip/)
+  assert.doesNotMatch(chatView, /onDropCapture|onDragOverCapture/)
+  // The pane travels with its discussion id; its slot frees only once the other window docked it.
+  assert.match(anchored, /payload: \{ discussionId \},\s+onMoved: \(\) => \{\s+if \(anchorStoreFor\(document\)\.read\(\)\[slot\] === discussionId\) close\(\)/)
+  assert.match(anchored, /onClose=\{close\}\s+transfer=\{transfer\}/)
+  // A pane moving in lands in this window's first free slot, only while the list is loaded and the dock is on.
+  assert.match(chatView, /const freeSlot = anchorsDocked && discussionListLoadState === "ready" \? firstFreeSlot\(anchors\.slots\) : null/)
+  assert.match(chatView, /match: panelId => isAnchorPanelId\(panelId\) \? anchorPanelId\(freeSlot\) : null/)
+  assert.match(chatView, /return anchorStillOpen\(listed, id\) && anchors\.assign\(freeSlot, id\)/)
+  assert.match(chatView, /useDiscussionReceiver\(discussionReceiver\)/)
+  // An older shell without the receiver export leaves the page working.
+  assert.match(chatView, /typeof useDockPanelReceiver === "function" \? useDockPanelReceiver : \(\) => \{\}/)
+})

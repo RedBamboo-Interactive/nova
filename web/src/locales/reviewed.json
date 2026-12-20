@@ -288,10 +288,6 @@
       "sourceHash": "cecc6d0815c06f96cf25032cc0274aaa79cedf55ead718dba2424e64247d50ed",
       "status": "machine-drafted"
     },
-    "dropDiscussionToDock": {
-      "sourceHash": "33145cf752643a56cb2bd9e9fc84d3f88529cc1dd21e991735427a9dbd7e7c2b",
-      "status": "machine-drafted"
-    },
     "enterAtLeast2Characters": {
       "sourceHash": "1111343b2779f981738fbcb0049c4223c04871d9bd145dff6853303865ee364d",
       "status": "machine-drafted"
@@ -646,10 +642,6 @@
     },
     "moveDirection": {
       "sourceHash": "87228383384f8cf73c5dff9823db2ab2d8c8864a17fe6921941087aaaabb9d27",
-      "status": "machine-drafted"
-    },
-    "moveDiscussionBetweenWindows": {
-      "sourceHash": "33030820c531f3df1f7f812959436350b01242a21812d75c807b903eb827e612",
       "status": "machine-drafted"
     },
     "nav.chat": {
@@ -1158,10 +1150,6 @@
     "dockInRedleaf": "b6c7be08743ceb9c8bbe4f50adee96ba98d755aa35200e61c97ded01332ec1c1",
     "downloadTheLast7DaysOfConversations": "3080661acece2468627872ead4e0fa1474c2747c6a64cfae3ed0c8d19fe44d7e",
     "dragToReorder": "cecc6d0815c06f96cf25032cc0274aaa79cedf55ead718dba2424e64247d50ed",
-    "dropDiscussionToDock": {
-      "sourceHash": "33145cf752643a56cb2bd9e9fc84d3f88529cc1dd21e991735427a9dbd7e7c2b",
-      "status": "machine-drafted"
-    },
     "enterAtLeast2Characters": "1111343b2779f981738fbcb0049c4223c04871d9bd145dff6853303865ee364d",
     "events": "70e4c7172049cdf7f7e5e2d176dcbf63c2eb5f04e49e2bd6fd19bba38bd296d7",
     "exportConversations": "66ebb3b8bc97b3407e352267c845b59e71ce76240a993da2005ff4792cb89b41",
@@ -1365,10 +1353,6 @@
     "move": "4c752aab8aab344c8f141e661815376b46666d626b39e3e93072493e459997ea",
     "move2": "63250b381372e96b83b3a8446ad601009f21025713678ce5ad678cdf6d7a739e",
     "moveDirection": "87228383384f8cf73c5dff9823db2ab2d8c8864a17fe6921941087aaaabb9d27",
-    "moveDiscussionBetweenWindows": {
-      "sourceHash": "33030820c531f3df1f7f812959436350b01242a21812d75c807b903eb827e612",
-      "status": "machine-drafted"
-    },
     "nav.chat": "fdf45fce6078354237f11fadc7abcc6fa4142c4af70953c63162675eb67d1702",
     "never": "5bbfc00d54a4da0731a39c17a69893a61b273bb882ffcac8c8b38cab5d0ed375",
     "new": "f6030b7395e185daececa164e9b6803a46f10d14db390e8e32ed5816dc2551a3",
@@ -1770,10 +1754,6 @@
       "sourceHash": "cecc6d0815c06f96cf25032cc0274aaa79cedf55ead718dba2424e64247d50ed",
       "status": "machine-drafted"
     },
-    "dropDiscussionToDock": {
-      "sourceHash": "33145cf752643a56cb2bd9e9fc84d3f88529cc1dd21e991735427a9dbd7e7c2b",
-      "status": "machine-drafted"
-    },
     "enterAtLeast2Characters": {
       "sourceHash": "1111343b2779f981738fbcb0049c4223c04871d9bd145dff6853303865ee364d",
       "status": "machine-drafted"
@@ -2128,10 +2108,6 @@
     },
     "moveDirection": {
       "sourceHash": "87228383384f8cf73c5dff9823db2ab2d8c8864a17fe6921941087aaaabb9d27",
-      "status": "machine-drafted"
-    },
-    "moveDiscussionBetweenWindows": {
-      "sourceHash": "33030820c531f3df1f7f812959436350b01242a21812d75c807b903eb827e612",
       "status": "machine-drafted"
     },
     "nav.chat": {
