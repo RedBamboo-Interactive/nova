@@ -380,6 +380,10 @@
       "sourceHash": "ee52e9c356d0e3d0874c1fd5d1597549a77fb59f5e4b09c8d9cc1d143307cd60",
       "status": "machine-drafted"
     },
+    "homeChooseAgent": {
+      "sourceHash": "7d5773a0033a3f80380674921b2aaabe53b3ba1dc7d6738ef5365949612451b1",
+      "status": "machine-drafted"
+    },
     "homeConfirm": {
       "sourceHash": "44bf9145b45851bf0d942f514650be32e0738fce321b647ce08a37c1e62c1c7b",
       "status": "machine-drafted"
@@ -1204,6 +1208,10 @@
       "sourceHash": "ee52e9c356d0e3d0874c1fd5d1597549a77fb59f5e4b09c8d9cc1d143307cd60",
       "status": "machine-drafted"
     },
+    "homeChooseAgent": {
+      "sourceHash": "7d5773a0033a3f80380674921b2aaabe53b3ba1dc7d6738ef5365949612451b1",
+      "status": "machine-drafted"
+    },
     "homeConfirm": {
       "sourceHash": "44bf9145b45851bf0d942f514650be32e0738fce321b647ce08a37c1e62c1c7b",
       "status": "machine-drafted"
@@ -1852,6 +1860,10 @@
     },
     "homeCallAgent": {
       "sourceHash": "ee52e9c356d0e3d0874c1fd5d1597549a77fb59f5e4b09c8d9cc1d143307cd60",
+      "status": "machine-drafted"
+    },
+    "homeChooseAgent": {
+      "sourceHash": "7d5773a0033a3f80380674921b2aaabe53b3ba1dc7d6738ef5365949612451b1",
       "status": "machine-drafted"
     },
     "homeConfirm": {

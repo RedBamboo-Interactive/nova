@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue, SettingRow } from "@redbamboo/ui"
+import { EntityRefField, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, SettingRow } from "@redbamboo/ui"
 import { createLocalStore, useAuth, useLocalStore } from "@redbamboo/utility"
 import { useAgents } from "../hooks/use-agents"
 import { api, ApiError } from "../lib/api"
@@ -41,8 +41,8 @@ export function HomeAgentSettings() {
   const [failed, setFailed] = useState(false)
   const inCall = surface?.showPanel && surface.call.origin && !["ended", "error"].includes(surface.call.phase)
 
-  async function choose(id: unknown) {
-    if (typeof id !== "string" || !id || saving || inCall || !agents.some(agent => agent.id === id)) return
+  async function choose(id: string | undefined) {
+    if (!id || saving || inCall || !agents.some(agent => agent.id === id)) return
     setSaving(true)
     setFailed(false)
     try {
@@ -55,14 +55,17 @@ export function HomeAgentSettings() {
   return (
     <div>
       <SettingRow label={t("agent")} hint={t("homeAgentHint")}>
-        <Select value={selected?.id ?? ""} disabled={saving || !!inCall || !agents.length} onValueChange={choose}>
-          <SelectTrigger className="min-w-0 max-w-[72%]" aria-label={t("agent")} data-setting-path="home.agent">
-            <SelectValue>{selected?.name ?? t("homeNoLive")}</SelectValue>
-          </SelectTrigger>
-          <SelectContent>
-            {agents.map(agent => <SelectItem key={agent.id} value={agent.id}>{agent.name}</SelectItem>)}
-          </SelectContent>
-        </Select>
+        <div className="min-w-0 flex-1" data-setting-path="home.agent">
+          <EntityRefField
+            targetType="agent"
+            title={t("homeChooseAgent")}
+            placeholder={t("homeNoLive")}
+            value={selected?.id}
+            onChange={choose}
+            clearable={false}
+            disabled={saving || !!inCall || !agents.length}
+          />
+        </div>
       </SettingRow>
       {failed && <p role="alert" className="text-sm text-destructive">{t("homeNoLive")}</p>}
       <SettingRow label={t("homeBackground")}>

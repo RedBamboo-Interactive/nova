@@ -35,6 +35,7 @@
   "homeBackground": "Background source for the Home dashboard on this device.",
   "homeAvatar": "Show the selected agent’s avatar as the Home background.",
   "homeAmbience": "Use the existing RedLeaf Ambience wallpaper. Ambience is a product name.",
+  "homeChooseAgent": "Title of the shared picker for the agent whose daily LIVE is used on Home.",
   "homeAgentHint": "Setting that selects whose current daily LIVE receives voice calls on this device.",
   "homeOpenMusic": "Home music card link to the full player.",
   "homePrevious": "Home dashboard. Previous track",
