@@ -107,6 +107,7 @@ export class DiscussionPanelTransfer {
     } else if (kind === "accepted" && address.source === this.windowId && matches(offer?.address, address) && offer?.target === target) {
       this.offer = null
       clearTimeout(this.expiry)
+      this.dragging = false
       offer.onMoved()
     }
   }

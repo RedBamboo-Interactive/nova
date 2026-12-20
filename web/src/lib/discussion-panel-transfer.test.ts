@@ -45,10 +45,10 @@ test("the destination docks before the source removes the discussion", t => {
   assert.equal(f.source.canDrop(f.data), false)
   assert.equal(f.target.canDrop(f.data), true)
   f.target.drop(f.data, id => { actions.push("dock " + id); return true })
-  f.source.end()
   assert.deepEqual(actions, [])
   f.flush()
   assert.deepEqual(actions, ["dock art-review", "remove source"])
+  assert.equal(f.source.canDrop(f.data), true)
 })
 
 test("a declined or cancelled drop leaves the source intact", t => {
