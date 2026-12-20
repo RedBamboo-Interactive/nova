@@ -88,35 +88,17 @@ public static partial class VoiceSessionEndpoints
         }).WithSummary("Prepares remote Voice Pipeline relay credentials for an authorized discussion call.")
             .WithDescription("Returns temporary ICE servers and a Nova relay ticket for the next call. A direct provider returns its provider ID.");
 
-        group.MapPost("/discussions/{id}/voice-sessions", async (string id, HttpContext ctx,
+        group.MapPost("/discussions/{id}/voice-sessions", (string id, HttpContext ctx,
             DiscussionStore store, VoiceSessionService voice) =>
-        {
-            NoStore(ctx);
-            var discussion = await store.GetAsync(id, ctx.RequestAborted);
-            if (discussion is null) return Results.NotFound();
-            if (!DiscussionAccessPolicy.CanRead(discussion, ctx)) return AccessDenied(discussion);
-            JsonElement body;
-            try { body = await ctx.Request.ReadFromJsonAsync<JsonElement>(ctx.RequestAborted); }
-            catch { return Results.BadRequest(new { error = "invalid_body" }); }
-            var offerSdp = String(body, "offerSdp");
-            if (string.IsNullOrWhiteSpace(offerSdp) || offerSdp.Length > 256_000)
-                return Results.BadRequest(new { error = "invalid_sdp", message = "A valid SDP offer is required" });
-            var ticket = String(body, "relayTicket");
-            var hasTicket = body.TryGetProperty("relayTicket", out _);
-            if (hasTicket)
-            {
-                if (RelayAccessDenied(discussion, ctx) is { } denied) return denied;
-                if (!Guid.TryParseExact(ticket, "N", out _))
-                    return Results.UnprocessableEntity(new { error = "invalid_relay_ticket", message = "Request fresh relay credentials and try again." });
-            }
-            if (ReadSelection(body, out var selection, strict: hasTicket) is { } invalid) return invalid;
-            var result = await voice.StartAsync(discussion, offerSdp, ctx.RequestAborted,
-                NovaComputeProvenance.RequestCause(ctx, discussion.OwnerId), selection, ticket, ctx.User.FindFirst("sub")?.Value,
-                VoicePreferences.NormalizeAvatarMode(String(body, "avatarMode")));
-            return Results.Content(result.Content, result.ContentType, statusCode: result.StatusCode);
-        })
+            StartDeviceCallAsync(id, ctx, store, voice, wake: false))
             .WithSummary("Starts a voice session with a WebRTC offer.")
             .WithDescription("An optional selection object specifies provider, speechProvider and voice. A relay call supplies the one-use relayTicket from preflight.");
+
+        group.MapPost("/discussions/{id}/voice-sessions/wake", (string id, HttpContext ctx,
+            DiscussionStore store, VoiceSessionService voice) =>
+            StartDeviceCallAsync(id, ctx, store, voice, wake: true))
+            .WithSummary("Starts a Leaf Voice session from a wake trigger when the discussion has no active call.")
+            .WithDescription("Uses the device voice session request with selection.provider set to voice-pipeline.");
 
         group.MapGet("/discussions/{id}/voice-sessions/{voiceSessionId}", async (string id,
             string voiceSessionId, HttpContext ctx, DiscussionStore store, VoiceSessionService voice) =>
@@ -210,6 +192,34 @@ public static partial class VoiceSessionEndpoints
                 : Results.BadRequest(new { error = "invalid_voice_event" });
         })
             .WithSummary("Voice backend webhook delivering a voice session event for Nova to handle. Loopback callers only and not meant for Agents; the body is the voice event.");
+    }
+
+    private static async Task<IResult> StartDeviceCallAsync(string id, HttpContext ctx,
+        DiscussionStore store, VoiceSessionService voice, bool wake)
+    {
+        NoStore(ctx);
+        var discussion = await store.GetAsync(id, ctx.RequestAborted);
+        if (discussion is null) return Results.NotFound();
+        if (!DiscussionAccessPolicy.CanRead(discussion, ctx)) return AccessDenied(discussion);
+        JsonElement body;
+        try { body = await ctx.Request.ReadFromJsonAsync<JsonElement>(ctx.RequestAborted); }
+        catch { return Results.BadRequest(new { error = "invalid_body" }); }
+        var offerSdp = String(body, "offerSdp");
+        if (string.IsNullOrWhiteSpace(offerSdp) || offerSdp.Length > 256_000)
+            return Results.BadRequest(new { error = "invalid_sdp", message = "A valid SDP offer is required" });
+        var ticket = String(body, "relayTicket");
+        var hasTicket = body.TryGetProperty("relayTicket", out _);
+        if (hasTicket)
+        {
+            if (RelayAccessDenied(discussion, ctx) is { } denied) return denied;
+            if (!Guid.TryParseExact(ticket, "N", out _))
+                return Results.UnprocessableEntity(new { error = "invalid_relay_ticket", message = "Request fresh relay credentials and try again." });
+        }
+        if (ReadSelection(body, out var selection, strict: hasTicket) is { } invalid) return invalid;
+        var result = await voice.StartAsync(discussion, offerSdp, ctx.RequestAborted,
+            NovaComputeProvenance.RequestCause(ctx, discussion.OwnerId), selection, ticket, ctx.User.FindFirst("sub")?.Value,
+            VoicePreferences.NormalizeAvatarMode(String(body, "avatarMode")), wake: wake);
+        return Results.Content(result.Content, result.ContentType, statusCode: result.StatusCode);
     }
 
     private static string? String(JsonElement element, string name)

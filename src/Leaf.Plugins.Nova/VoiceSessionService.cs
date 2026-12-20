@@ -159,21 +159,30 @@ public sealed partial class VoiceSessionService(
 
     internal async Task<RedComputeClient.ProxyResult> StartAsync(DiscussionRead discussion,
         string offerSdp, CancellationToken ct, string? cause, VoiceCallSelection selection,
-        string? relayTicket = null, string? subject = null, string? avatarMode = null, bool roomCall = false)
+        string? relayTicket = null, string? subject = null, string? avatarMode = null, bool roomCall = false,
+        bool wake = false)
     {
+        if (wake && selection.Provider != "voice-pipeline")
+            return Json(422, new { error = "invalid_voice_selection", message = "Select Leaf Voice for a wake call." });
         if (roomCall) selection = selection with { Provider = "voice-pipeline" };
-        var (settings, error) = relayTicket is null ? await ResolveCallAsync(discussion, selection, subject, ct) : (null, null);
+        var (settings, error) = relayTicket is null && !wake
+            ? await ResolveCallAsync(discussion, selection, subject, ct)
+            : (null, null);
         if (error is not null) return error;
         return await _discussionGate.RunAsync(discussion.Id, async () =>
         {
             var current = await store.GetAsync(discussion.Id, ct);
-            if (relayTicket is not null || roomCall)
+            var requiresMutableDiscussion = relayTicket is not null || roomCall;
+            if (requiresMutableDiscussion || wake)
             {
                 if (current is null || current.OwnerId != discussion.OwnerId || current.AgentId != discussion.AgentId
                     || current.Confidential != discussion.Confidential)
                     return Json(404, new { error = "not_found" });
-                if (DiscussionMutationPolicy.RejectSend(current) || DiscussionApplicationOwner.IsForeign(current))
+                if (requiresMutableDiscussion
+                    && (DiscussionMutationPolicy.RejectSend(current) || DiscussionApplicationOwner.IsForeign(current)))
                     return Json(409, new { error = "discussion_read_only" });
+                if (wake && _bindings.Values.Any(binding => binding.DiscussionId == current.Id))
+                    return Json(409, new { error = "voice_call_active" });
                 (settings, error) = await ResolveCallAsync(current, selection, subject, ct);
                 if (error is not null) return error;
             }
@@ -198,12 +207,13 @@ public sealed partial class VoiceSessionService(
                 if (closed.StatusCode is < 200 or >= 300) return closed;
             }
 
+            var entrypointRoute = $"/api/apps/nova/discussions/{discussion.Id}/voice-sessions" + (wake ? "/wake" : "");
             var sessionId = discussion.SessionId;
             if (sessionId is null)
             {
                 sessionId = await pipeline.TryCreateSessionAsync(discussion.AgentId, discussion.OwnerId,
                     discussion.QualityTier, discussion.Provider, ct, discussion.Id,
-                    entrypointRoute: $"/api/apps/nova/discussions/{discussion.Id}/voice-sessions",
+                    entrypointRoute: entrypointRoute,
                     confidential: discussion.Confidential,
                     cause: cause, runOnNodeId: discussion.RunOnNodeId);
                 if (sessionId is null)
@@ -213,7 +223,7 @@ public sealed partial class VoiceSessionService(
 
             var beneficiary = await NovaComputeProvenance.ResolveBeneficiaryAsync(entities, discussion.OwnerId, ct);
             var provenance = await NovaComputeProvenance.CreateAsync(entities, agent, beneficiary,
-                $"/api/apps/nova/discussions/{discussion.Id}/voice-sessions",
+                entrypointRoute,
                 [new ComputeContextReference("discussion", discussion.Id),
                  new ComputeContextReference("session", sessionId)], method: "POST", ct: ct, cause: cause);
             var instructions = BuildVoiceInstructions(agent);

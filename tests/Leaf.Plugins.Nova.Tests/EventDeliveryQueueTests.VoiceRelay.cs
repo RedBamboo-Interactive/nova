@@ -15,6 +15,72 @@ namespace Leaf.Plugins.Nova.Tests;
 
 public sealed partial class EventDeliveryQueueTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Voice_wake_refuses_existing_device_and_room_calls_without_replacing_them(bool roomCall)
+    {
+        using var fixture = new VoiceFixture();
+        fixture.World.Entity.Data["owner_id"] = "wake-owner";
+        var discussion = fixture.World.Discussion();
+        var started = await fixture.Voice.StartAsync(discussion, roomCall ? "" : "fixture", CancellationToken.None,
+            null, new("voice-pipeline", null, "fixture"), roomCall: roomCall);
+        Assert.Equal(200, started.StatusCode);
+        Assert.Equal(roomCall, fixture.AdmissionRequest.TryGetProperty("roomAgentName", out _));
+        var paths = fixture.World.Gateway.Paths.ToArray();
+        await using var app = BuildVoiceRoutes(fixture);
+        var request = new { offerSdp = "wake offer", selection = new { provider = "voice-pipeline" } };
+
+        var conflict = await VoiceRequestAsync(app, discussion.Id, "voice-sessions/wake", "wake-owner", request);
+        Assert.Equal(409, conflict.Status);
+        Assert.Equal("voice_call_active", JsonSerializer.Deserialize<JsonElement>(conflict.Body).GetProperty("error").GetString());
+        Assert.Contains("no-store", conflict.Cache);
+
+        Assert.Equal(403, (await VoiceRequestAsync(app, discussion.Id, "voice-sessions/wake", "someone-else", request)).Status);
+        fixture.World.Entity.Data["confidential"] = true;
+        Assert.Equal(404, (await VoiceRequestAsync(app, discussion.Id, "voice-sessions/wake", "someone-else", request)).Status);
+        Assert.Equal(paths, fixture.World.Gateway.Paths.ToArray());
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("openai-live")]
+    public async Task Voice_wake_requires_explicit_leaf_voice(string? provider)
+    {
+        using var fixture = new VoiceFixture();
+        fixture.World.Entity.Data["owner_id"] = "wake-owner";
+        await using var app = BuildVoiceRoutes(fixture);
+        var result = await VoiceRequestAsync(app, fixture.World.Discussion().Id, "voice-sessions/wake", "wake-owner",
+            new { offerSdp = "fixture", selection = new { provider } });
+        Assert.Equal(422, result.Status);
+        Assert.Empty(fixture.World.Gateway.Paths);
+    }
+
+    [Fact]
+    public async Task Voice_wake_starts_device_call_and_ordinary_start_can_reconnect()
+    {
+        using var fixture = new VoiceFixture();
+        fixture.World.Entity.Data["owner_id"] = "wake-owner";
+        await using var app = BuildVoiceRoutes(fixture);
+        var id = fixture.World.Discussion().Id;
+
+        var started = await VoiceRequestAsync(app, id, "voice-sessions/wake", "wake-owner",
+            new { offerSdp = "wake offer", selection = new { provider = "voice-pipeline", voice = "fixture" } });
+        Assert.Equal(200, started.Status);
+        Assert.Equal("vs_1", JsonSerializer.Deserialize<JsonElement>(started.Body).GetProperty("id").GetString());
+        Assert.Equal("voice-pipeline", fixture.AdmissionRequest.GetProperty("provider").GetString());
+        Assert.Equal("wake offer", fixture.AdmissionRequest.GetProperty("offerSdp").GetString());
+        Assert.False(fixture.AdmissionRequest.TryGetProperty("roomAgentName", out _));
+        Assert.Single(fixture.World.Gateway.Paths, path => path == "/voice-session/sessions");
+
+        var replacement = await VoiceRequestAsync(app, id, "voice-sessions", "wake-owner", new { offerSdp = "manual offer" });
+        Assert.Equal(200, replacement.Status);
+        Assert.Equal("vs_2", JsonSerializer.Deserialize<JsonElement>(replacement.Body).GetProperty("id").GetString());
+        Assert.Equal("manual offer", fixture.AdmissionRequest.GetProperty("offerSdp").GetString());
+        Assert.Equal(new[] { "/voice-session/sessions", "/voice-session/sessions/vs_1/close", "/voice-session/sessions" },
+            fixture.World.Gateway.Paths.Where(path => path == "/voice-session/sessions" || path.EndsWith("/close")));
+    }
+
     [Fact]
     public async Task Voice_relay_http_preflight_and_ticket_validation_preserve_the_current_call()
     {
@@ -94,6 +160,10 @@ public sealed partial class EventDeliveryQueueTests
         });
         Assert.Equal(422, (await VoiceRequestAsync(app, "other123", "voice-sessions", "relay-owner",
             new { offerSdp = "fixture", relayTicket = ticket })).Status);
+        var wake = await VoiceRequestAsync(app, discussionId, "voice-sessions/wake", "relay-owner",
+            new { offerSdp = "fixture", relayTicket = ticket, selection = new { provider = "voice-pipeline" } });
+        Assert.Equal(409, wake.Status);
+        Assert.Equal("voice_call_active", JsonSerializer.Deserialize<JsonElement>(wake.Body).GetProperty("error").GetString());
         Assert.DoesNotContain(fixture.World.Gateway.Paths, path => path.EndsWith("/close"));
         Assert.Null(admissionIdentity);
 
@@ -176,6 +246,14 @@ public sealed partial class EventDeliveryQueueTests
     private static WebApplication BuildVoiceRoutes(VoiceFixture fixture)
     {
         var builder = WebApplication.CreateSlimBuilder();
+        builder.Services.AddAuthentication("fixture").AddCookie("fixture", options =>
+        {
+            options.Events.OnRedirectToAccessDenied = context =>
+            {
+                context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                return Task.CompletedTask;
+            };
+        });
         builder.Services.AddSingleton(fixture.World.Discussions);
         builder.Services.AddSingleton(fixture.Voice);
         builder.Services.AddKeyedSingleton<IEntityStore>(NovaAppPlugin.PluginId, fixture.World.Store);
