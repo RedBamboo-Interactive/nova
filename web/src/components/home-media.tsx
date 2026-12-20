@@ -1,16 +1,12 @@
 import { useEffect, useState } from "react"
+import { Link } from "react-router-dom"
 import { Button } from "@redbamboo/ui"
 import { api } from "../lib/api"
+import { albumCover, samePlayback, type Zone } from "../lib/home-music"
 import { useUiText } from "../localization"
 
 interface Weather {
   data: { fetched_at: string; temperature_c: number; weather_code: number; freshness: string }
-}
-
-interface Player {
-  uuid: string
-  roomName: string
-  state: { playbackState: string; currentTrack?: { title: string; artist: string; albumArtUri: string } }
 }
 
 const sonos = "/api/apps/smart-home/sonos"
@@ -63,58 +59,100 @@ export function HomeWeather() {
 }
 
 async function readPlayer(signal: AbortSignal) {
-  const zones = await api.get<{ coordinator: Player }[]>(sonos + "/zones", signal)
-  const players = zones.map(z => z.coordinator).filter(p => p.state?.currentTrack?.title)
-  const playing = players.filter(p => p.state.playbackState === "PLAYING")
+  const zones = await api.get<Zone[]>(sonos + "/zones", signal)
+  const players = zones.filter(z => z.coordinator.state?.currentTrack?.title)
+  const playing = players.filter(z => z.coordinator.state.playbackState === "PLAYING")
   // Never guess the target of a transport button when several rooms are active.
-  const choices = playing.length ? playing : players.filter(p => p.state.playbackState === "PAUSED_PLAYBACK")
-  return choices.length === 1 ? choices[0] : null
+  const choices = playing.length ? playing : players.filter(z => z.coordinator.state.playbackState === "PAUSED_PLAYBACK")
+  return choices.length === 1 ? { ...choices[0], readAt: Date.now() } : null
+}
+
+function clock(seconds: number) {
+  return Math.floor(seconds / 60) + ":" + String(Math.floor(seconds % 60)).padStart(2, "0")
+}
+
+function Progress({ zone }: { zone: Zone & { readAt: number } }) {
+  const { playbackState, elapsedTime, currentTrack } = zone.coordinator.state
+  const duration = currentTrack?.duration
+  const [now, setNow] = useState(Date.now)
+  const playing = playbackState === "PLAYING"
+  useEffect(() => {
+    if (!playing || !duration) return
+    const timer = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => window.clearInterval(timer)
+  }, [playing, duration])
+  if (!duration || duration < 0 || typeof elapsedTime !== "number") return null
+  const delta = playing ? Math.max(0, now - zone.readAt) / 1000 : 0
+  const position = Math.max(0, Math.min(duration, elapsedTime + delta))
+  return (
+    <div className="nova-home__progress">
+      {clock(position)}
+      <span><b style={{ width: 100 * position / duration + "%" }} /></span>
+      {clock(duration)}
+    </div>
+  )
 }
 
 export function HomeMusic() {
   const { t } = useUiText()
-  const [player, refresh] = useVisibleReading(readPlayer, 15000)
+  const [zone, refresh] = useVisibleReading(readPlayer, 15000)
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
+  const [failedCover, setFailedCover] = useState("")
+  const player = zone?.coordinator
   const track = player?.state.currentTrack
-  if (!player || !track) return null
+  if (!zone || !player || !track) return null
   const playing = player.state.playbackState === "PLAYING"
-  const art = track.albumArtUri
-  const cover = art?.startsWith("https://i.scdn.co/") ? art : art?.startsWith("http://")
-    ? sonos + "/art?url=" + encodeURIComponent(art) : null
+  const cover = albumCover(track)
+  const rooms = zone.members?.map(member => member.roomName).join(" + ") || player.roomName
+  const description = [track.artist, track.album].filter(Boolean).join(" · ")
 
   async function command(action: "play" | "pause" | "previous" | "next") {
-    if (!player || busy) return
+    if (!zone || !player || busy) return
     setBusy(true)
     setFailed(false)
     try {
       const current = await readPlayer(AbortSignal.timeout(4000))
-      if (current?.uuid !== player.uuid || current.roomName !== player.roomName
-        || current.state.currentTrack?.title !== track?.title || current.state.playbackState !== player.state.playbackState) return
+      if (!current || !samePlayback(zone, current)) return
       await api.get(sonos + "/" + encodeURIComponent(player.roomName) + "/" + action, AbortSignal.timeout(5000))
     } catch { setFailed(true) }
     finally { setBusy(false); refresh() }
   }
 
   return (
-    <div className="nova-home__music" title={player.roomName}>
-      <div className="nova-home__album" aria-hidden="true">
-        {cover && <img src={cover} alt="" referrerPolicy="no-referrer" onError={e => { e.currentTarget.hidden = true }} key={cover} />}
+    <div className="nova-home__music">
+      <Link className="nova-home__track" to="/apps/smart-home/music"
+        title={[track.title, description, t("homeOpenMusic")].filter(Boolean).join(" · ")}>
+        <span className="nova-home__album" aria-hidden="true">
+          {cover && cover !== failedCover
+            ? <img src={cover} alt="" referrerPolicy="no-referrer" onError={() => setFailedCover(cover)} key={cover} />
+            : <i className="ph ph-music-notes" />}
+        </span>
+        <span className="nova-home__artist">
+          <strong>{track.title}</strong>
+          {description && <small>{description}</small>}
+        </span>
+        <i className="ph ph-arrow-up-right" aria-hidden="true" />
+        <span className="sr-only">{t("homeOpenMusic")}</span>
+      </Link>
+      <Progress zone={zone} />
+      <div className="nova-home__transport">
+        <span className="nova-home__rooms" title={rooms}>
+          <i className="ph ph-speaker-hifi" aria-hidden="true" />
+          <span>{failed ? t("homeMusicError") : rooms}</span>
+        </span>
+        <Button type="button" variant="ghost" disabled={busy} aria-label={t("homePrevious")} onClick={() => command("previous")}>
+          <i className="ph-fill ph-skip-back" aria-hidden="true" />
+        </Button>
+        <Button type="button" variant="ghost" className="nova-home__play" disabled={busy}
+          aria-label={playing ? t("homePauseMusic") : t("homePlayMusic")}
+          onClick={() => command(playing ? "pause" : "play")}>
+          <i className={playing ? "ph-fill ph-pause" : "ph-fill ph-play"} aria-hidden="true" />
+        </Button>
+        <Button type="button" variant="ghost" disabled={busy} aria-label={t("homeNext")} onClick={() => command("next")}>
+          <i className="ph-fill ph-skip-forward" aria-hidden="true" />
+        </Button>
       </div>
-      <div className="nova-home__artist">
-        <span>{track.title}</span>
-        <small>{failed ? t("homeMusicError") : track.artist || player.roomName}</small>
-      </div>
-      <Button type="button" variant="ghost" disabled={busy} aria-label={t("homePrevious")} onClick={() => command("previous")}>
-        <i className="ph ph-skip-back" aria-hidden="true" />
-      </Button>
-      <Button type="button" variant="ghost" disabled={busy} aria-label={playing ? t("homePauseMusic") : t("homePlayMusic")}
-        onClick={() => command(playing ? "pause" : "play")}>
-        <i className={playing ? "ph ph-pause" : "ph ph-play"} aria-hidden="true" />
-      </Button>
-      <Button type="button" variant="ghost" disabled={busy} aria-label={t("homeNext")} onClick={() => command("next")}>
-        <i className="ph ph-skip-forward" aria-hidden="true" />
-      </Button>
     </div>
   )
 }

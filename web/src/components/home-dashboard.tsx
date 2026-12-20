@@ -1,13 +1,12 @@
 import { useEffect, useLayoutEffect, useState } from "react"
 import { createPortal } from "react-dom"
-import { Link, useLocation } from "react-router-dom"
-import { Button } from "@redbamboo/ui"
+import { useLocation } from "react-router-dom"
 import { useAuth, useWsSubscribe } from "@redbamboo/utility"
-import { useAgents } from "../hooks/use-agents"
+import { useHomeAgent } from "./home-agent-settings"
 import { api } from "../lib/api"
 import { isConnectionRecovered, versionedAvatarSrc } from "../lib/agent-directory-sync"
 import { NOVA_PLUGIN_CSS_SCOPE } from "../lib/floating-css-scope"
-import { homeDiscussions } from "../lib/home-discussions"
+import { homeLive } from "../lib/home-discussions"
 import type { DiscussionInfo } from "../lib/types"
 import { useVoiceCallSurface, type VoiceCallSurface } from "../lib/voice-call-surface"
 import { useUiText } from "../localization"
@@ -27,23 +26,19 @@ export function HomeDashboard() {
   if (!user || !target || pathname !== "/home" || !surface) return null
   return createPortal(
     <div data-plugin-css={NOVA_PLUGIN_CSS_SCOPE} className="flex h-full flex-col">
-      <Dashboard key={user.id} surface={surface} storageKey={`nova-home-override:${user.id}`} />
+      <Dashboard key={user.id} surface={surface} />
     </div>, target,
   )
 }
 
-function Dashboard({ surface, storageKey }: { surface: VoiceCallSurface; storageKey: string }) {
+function Dashboard({ surface }: { surface: VoiceCallSurface }) {
   const { t } = useUiText()
   // The dashboard mounts after the shell's outlets. Older shells keep the scene inline.
   const [backdrop] = useState(() => document.querySelector<HTMLElement>('[data-slot="home-backdrop"]'))
-  const { defaultAgentId, getAgent, avatarRevision } = useAgents()
+  const { selected, avatarRevision } = useHomeAgent()
   const { call, showPanel, mountPanel } = surface
   const { phase, captions, muted, delegating } = call
-  const [choices, setChoices] = useState<DiscussionInfo[] | null>(null)
-  // The old mandatory choice was not an opt-out from following today's LIVE.
-  const [override, setOverride] = useState(() => {
-    try { return localStorage.getItem(storageKey) ?? "" } catch { return "" }
-  })
+  const [lives, setLives] = useState<DiscussionInfo[] | null>(null)
   const [revision, setRevision] = useState(0)
   useWsSubscribe(event => {
     if (event.type === "discussion.rotated" || isConnectionRecovered(event.type)
@@ -69,15 +64,15 @@ function Dashboard({ surface, storageKey }: { surface: VoiceCallSurface; storage
   useEffect(() => {
     if (active) return
     const controller = new AbortController()
-    void api.get<DiscussionInfo[]>("/api/apps/nova/discussions", controller.signal).then(rows => {
-      if (!controller.signal.aborted) setChoices(rows)
-    }, () => { if (!controller.signal.aborted) setChoices([]) })
+    void api.get<DiscussionInfo[]>("/api/apps/nova/discussions/live", controller.signal).then(rows => {
+      if (!controller.signal.aborted) setLives(rows)
+    }, () => { if (!controller.signal.aborted) setLives([]) })
     return () => controller.abort()
-  }, [active, revision])
+  }, [active, revision, selected?.id])
 
-  const { current, chats, live } = homeDiscussions(choices ?? [], defaultAgentId, override)
-  const liveLabel = t("homeLive")
-  const agent = getAgent(current?.agentId ?? defaultAgentId)
+  const current = active
+    ? lives?.find(row => row.id === call.origin?.discussionId)
+    : homeLive(lives ?? [], selected?.id ?? null)
   const settings = useVoiceCallSettings(current?.id ?? null)
   const ownsCall = showPanel && !!current && call.origin?.discussionId === current.id
   const busy = !!call.origin && !ownsCall
@@ -87,22 +82,14 @@ function Dashboard({ surface, storageKey }: { surface: VoiceCallSurface; storage
   useLayoutEffect(() => ownsCall ? mountPanel() : undefined, [mountPanel, ownsCall])
   const state = resolveVoiceSessionVisualState({ phase, muted, delegating,
     assistantActive: captions.speaker === "assistant", userActive: captions.speaker === "user" })
-  const title = current?.type === "live" ? liveLabel : current?.title || t("discussion")
-  const avatarUrl = versionedAvatarSrc(agent?.avatarUrl ?? "/api/apps/nova/avatar", avatarRevision)
-  const agentName = agent?.name ?? "Nova"
+  const title = t("homeLive")
+  const avatarUrl = active ? call.origin?.avatarUrl ?? undefined
+    : selected?.avatarUrl ? versionedAvatarSrc(selected.avatarUrl, avatarRevision) : undefined
+  const agentName = (active ? call.origin?.agentName : selected?.name) ?? ""
   const selection = settings.canCall && settings.selection?.provider === "voice-pipeline" ? settings.selection : null
-  const unavailable = busy ? t("homeOtherCall") : !choices ? t("loading")
-    : !current ? (override ? t("homeChoose") : t("homeNoLive"))
+  const unavailable = busy ? t("homeOtherCall") : !lives ? t("loading")
+    : !current ? t("homeNoLive")
     : settings.loading ? t("loading") : !selection ? t("homeProvider") : null
-
-  function choose(id: string) {
-    if (ownsCall) call.stop()
-    setOverride(id)
-    try {
-      if (id) localStorage.setItem(storageKey, id)
-      else localStorage.removeItem(storageKey)
-    } catch { /* selection remains in memory */ }
-  }
 
   return (
     <VoiceHome key={current?.id} agentName={agentName} backdrop={backdrop} avatarUrl={avatarUrl} discussionName={title}
@@ -117,29 +104,6 @@ function Dashboard({ surface, storageKey }: { surface: VoiceCallSurface; storage
         void call.start(selection, false, "portrait", wake ? "wake" : "home")
       }}
       onMute={call.toggleMute} onStop={call.end}
-      options={<>
-        <Button type="button" variant="ghost" className="nova-home__round" popoverTarget="nova-home-choices"
-          title={t("homeChoose")} aria-label={t("homeChoose")}>
-          <i aria-hidden="true" className="ph ph-dots-three" />
-        </Button>
-        <div popover="auto" id="nova-home-choices" className="nova-home__choices">
-          <label>
-            {t("discussion")}
-            <select aria-label={t("homeChoose")} disabled={active || busy}
-              value={override} onChange={event => choose(event.target.value)}>
-              <option value="">{choices && !live ? t("homeNoLive") : liveLabel}</option>
-              {override && !current && <option value={override} disabled>{t("homeChoose")}</option>}
-              {chats.map(row => <option key={row.id} value={row.id}>{row.title || t("discussion")}</option>)}
-            </select>
-          </label>
-          <Link to={current ? "/apps/nova/chat/" + encodeURIComponent(current.id) : "/apps/nova/chat"}>
-            <i className="ph ph-chat-circle" aria-hidden="true" /> {t("homeChat")}
-          </Link>
-          <Button variant="ghost" popoverTarget="nova-home-choices" popoverTargetAction="hide">
-            {t("homeDone")}
-          </Button>
-        </div>
-      </>}
     />
   )
 }

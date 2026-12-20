@@ -1,0 +1,70 @@
+import { useMemo, useState } from "react"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue, SettingRow } from "@redbamboo/ui"
+import { createLocalStore, useAuth, useLocalStore } from "@redbamboo/utility"
+import { useAgents } from "../hooks/use-agents"
+import { api, ApiError } from "../lib/api"
+import { homeLive } from "../lib/home-discussions"
+import type { DiscussionInfo } from "../lib/types"
+import { useVoiceCallSurface } from "../lib/voice-call-surface"
+import { useUiText } from "../localization"
+
+export function useHomeAgent() {
+  const { user } = useAuth()
+  const store = useMemo(() => createLocalStore(`nova-home-agent:${user?.id}`, { agentId: "" }), [user?.id])
+  const { agentId } = useLocalStore(store)
+  const directory = useAgents()
+  const selected = directory.getAgent(agentId || directory.defaultAgentId)
+  return { agents: directory.agents, selected, avatarRevision: directory.avatarRevision, store }
+}
+
+const discussions = "/api/apps/nova/discussions"
+
+// Only a deliberate selection can create a missing LIVE. Do not start a provider or a call.
+async function prepareLive(agentId: string) {
+  const read = () => api.get<DiscussionInfo[]>(`${discussions}/live?agent=${encodeURIComponent(agentId)}`)
+  const rows = await read()
+  if (homeLive(rows, agentId)) return
+  if (rows.length) throw new Error("LIVE unavailable")
+  try {
+    await api.post(discussions, { agentId, type: "live", deferSession: true })
+  } catch (error) {
+    if (!(error instanceof ApiError && error.status === 409)) throw error
+  }
+  if (!homeLive(await read(), agentId)) throw new Error("LIVE unavailable")
+}
+
+export function HomeAgentSettings() {
+  const { t } = useUiText()
+  const { agents, selected, store } = useHomeAgent()
+  const surface = useVoiceCallSurface()
+  const [saving, setSaving] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const inCall = surface?.showPanel && surface.call.origin && !["ended", "error"].includes(surface.call.phase)
+
+  async function choose(id: unknown) {
+    if (typeof id !== "string" || !id || saving || inCall || !agents.some(agent => agent.id === id)) return
+    setSaving(true)
+    setFailed(false)
+    try {
+      await prepareLive(id)
+      store.set({ agentId: id })
+    } catch { setFailed(true) }
+    finally { setSaving(false) }
+  }
+
+  return (
+    <div>
+      <SettingRow label={t("agent")} hint={t("homeAgentHint")}>
+        <Select value={selected?.id ?? ""} disabled={saving || !!inCall || !agents.length} onValueChange={choose}>
+          <SelectTrigger className="min-w-0 max-w-[72%]" aria-label={t("agent")} data-setting-path="home.agent">
+            <SelectValue>{selected?.name ?? t("homeNoLive")}</SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            {agents.map(agent => <SelectItem key={agent.id} value={agent.id}>{agent.name}</SelectItem>)}
+          </SelectContent>
+        </Select>
+      </SettingRow>
+      {failed && <p role="alert" className="text-sm text-destructive">{t("homeNoLive")}</p>}
+    </div>
+  )
+}

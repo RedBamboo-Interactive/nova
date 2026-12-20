@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { homeDiscussions } from "./home-discussions.ts"
+import { homeLive } from "./home-discussions.ts"
 import { findCurrentLive, findLiveHeartbeatPair, resolveLiveSidebarSelection } from "./live-heartbeat.ts"
 import type { DiscussionInfo } from "./types.ts"
 
@@ -105,25 +105,16 @@ test("selects the same agent's Live sidebar row while viewing Heartbeat", () => 
   assert.equal(resolveLiveSidebarSelection(discussions, agentBLive.id), agentBLive.id)
 })
 
-test("Home follows the default agent's current LIVE, including a titleless rotation", () => {
+test("Home follows only the selected agent’s current LIVE across daily rotations", () => {
   const previous = discussion("previous", "live", "nova")
   const today = discussion("today", "live", "nova", "thinking")
   const other = discussion("other", "live", "agent-b")
-  assert.equal(homeDiscussions([other, previous], "nova", "").current, previous)
   const rows = [other, { ...previous, status: "archiving" as const }, today]
-  assert.equal(homeDiscussions(rows, "nova", "").current, today)
-  assert.equal(homeDiscussions(rows, null, "").current, null)
-  assert.equal(homeDiscussions([other, { ...today, confidential: true }], "nova", "").current, null)
-})
-
-test("Home keeps an explicit chat separate and never redirects an unavailable override", () => {
-  const live = discussion("today", "live", "nova")
-  const chat = discussion("chat", "chat", "nova")
-  const rows = [live, chat, discussion("heartbeat", "heartbeat", "nova"),
-    discussion("old", "chat", "nova", "archived"), { ...chat, id: "private", confidential: true }]
-  assert.deepEqual(homeDiscussions(rows, "nova", chat.id), { current: chat, chats: [chat], live })
-  assert.equal(homeDiscussions(rows, "nova", "").current, live)
-  for (const id of ["old", "private", "heartbeat", "missing"]) {
-    assert.equal(homeDiscussions(rows, "nova", id).current, null)
-  }
+  assert.equal(homeLive([other, previous], "nova"), previous)
+  assert.equal(homeLive(rows, "nova"), today)
+  assert.equal(homeLive(rows, "agent-b"), other)
+  assert.equal(homeLive(rows, null), null)
+  assert.equal(homeLive(rows, "missing"), null)
+  assert.equal(homeLive([other, { ...today, confidential: true }, discussion("chat", "chat", "nova"),
+    discussion("heartbeat", "heartbeat", "nova"), discussion("old", "live", "nova", "archived")], "nova"), null)
 })

@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react"
+import { useEffect, useState } from "react"
 import { createPortal } from "react-dom"
 import { NOVA_PLUGIN_CSS_SCOPE } from "../lib/floating-css-scope"
 import { Button } from "@redbamboo/ui"
@@ -22,7 +22,6 @@ interface Props {
   onStop: () => void
   onMute: () => void
   onBack?: () => void
-  options?: ReactNode
   backdrop?: HTMLElement | null
   unavailable?: string | null
 }
@@ -37,7 +36,7 @@ function Wave() {
 }
 
 export function VoiceHome({ agentName, discussionName, avatarUrl, phase, muted, status, error, caption,
-  onStart, onStop, onMute, onBack, options, backdrop, unavailable }: Props) {
+  onStart, onStop, onMute, onBack, backdrop, unavailable }: Props) {
   const { t, locale } = useUiText()
   const [now, setNow] = useState(() => new Date())
   useEffect(() => {
@@ -86,7 +85,7 @@ export function VoiceHome({ agentName, discussionName, avatarUrl, phase, muted, 
         <div data-plugin-css={NOVA_PLUGIN_CSS_SCOPE} className="h-full">{scene}</div>, backdrop,
       ) : scene}
       <div className="nova-home__content">
-        {!options && (
+        {onBack && (
           <header className="nova-home__top">
             <h2 title={discussionName}>
               <svg viewBox="0 0 36 36" aria-hidden="true">
@@ -107,12 +106,12 @@ export function VoiceHome({ agentName, discussionName, avatarUrl, phase, muted, 
           <div className="nova-home__time">
             <time dateTime={now.toISOString()}>{locale.date(now, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" })}</time>
             <p>{locale.date(now, { weekday: "long", day: "numeric", month: "long" })}
-              {options && <HomeWeather />}
+              {!onBack && <HomeWeather />}
             </p>
           </div>
         )}
         <div className="nova-home__rest">
-          {idle && options && !label && <HomeMusic />}
+          {idle && !onBack && !label && <HomeMusic />}
           {idle && label && <div role="status"><strong>{label}</strong>{hint && <p>{hint}</p>}</div>}
           {!idle && <div role="status"><strong>{status}</strong>{caption && <p>{caption}</p>}</div>}
           <div className="nova-home__actions">
@@ -120,8 +119,7 @@ export function VoiceHome({ agentName, discussionName, avatarUrl, phase, muted, 
               {wake.state === "confirm" && <Button className="nova-home__wake" variant="ghost" onClick={wake.arm}>
                 <Wave />{t("homeArm")}
               </Button>}
-              {(!label || failed) && <Button disabled={wake.state === "calling"} type="button" variant="ghost" className="nova-home__wake"
-                popoverTarget={unavailable ? "nova-home-choices" : undefined}
+              {(!label || failed) && <Button disabled={!!unavailable || wake.state === "calling"} type="button" variant="ghost" className="nova-home__wake"
                 title={unavailable || discussionName}
                 onClick={() => {
                   if (!unavailable) { wake.stop(); onStart(false) }
@@ -135,8 +133,7 @@ export function VoiceHome({ agentName, discussionName, avatarUrl, phase, muted, 
                 <i className="ph-fill ph-stop" aria-hidden="true" />{t("homeStop")}
               </Button>
             )}
-            {options && mic}
-            {options}
+            {!onBack && mic}
           </div>
         </div>
         {error && <p role="alert">{error}</p>}

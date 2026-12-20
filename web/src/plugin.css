@@ -748,7 +748,7 @@
   font-size: clamp(1rem, 1.57cqw, 1.5rem);
   letter-spacing: -.018em;
 }
-.nova-home__top, .nova-home h2, .nova-home__time p, .nova-home__weather, .nova-home__music {
+.nova-home__top, .nova-home h2, .nova-home__time p, .nova-home__weather {
   display: flex;
   align-items: center;
 }
@@ -816,30 +816,61 @@
 }
 .nova-home__actions .nova-home__round { flex: none; }
 .nova-home__music {
-  width: min(100%,max(23rem,37.25cqw));
-  padding: max(.65rem,1.2cqw);
-  gap: max(.5rem,1.3cqw);
-  background: linear-gradient(118deg,#fcdae714,#ffffff09);
-  border-radius: max(1rem,1.85cqw);
+  width: 100%;
+  display: grid;
+  gap: .7em;
+  padding: clamp(.85rem,1.35cqw,1.65rem);
+  font-size: clamp(1rem,1.33cqw,1.45rem);
+  background: linear-gradient(118deg,#fddce515,#ffffff08), #29212c73;
+  border-radius: clamp(1.3rem,1.85cqw,2rem);
   box-shadow: var(--home-glass);
   backdrop-filter: blur(22px);
 }
+.nova-home__track, .nova-home__transport, .nova-home__rooms, .nova-home__progress {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+}
+.nova-home__track { position: relative; color: inherit; gap: .9em; text-decoration: none; border-radius: .7em; }
+.nova-home__track > i { align-self: flex-start; color: #e2d6e1; }
+.nova-home__track:hover > i { color: #ffcf92; }
 .nova-home__album {
-  width: clamp(3rem,5.3cqw,5.5rem);
+  display: grid;
+  place-items: center;
+  width: clamp(3.7rem,5.7cqw,6.4rem);
   aspect-ratio: 1;
   flex: none;
-  border-radius: max(.5rem,.9cqw);
+  border-radius: .7em;
   overflow: hidden;
-  background: radial-gradient(circle at 60% 39%, #fff1c4 0 11%, transparent 12%),
-              linear-gradient(165deg,#8592aa,#ffc294 45%,#bf7871 46% 53%,#825a6d 54% 62%,#514661 63% 75%,#322e48 76%);
+  background: #ffffff12;
 }
+.nova-home__album i { font-size: 1.65em; color: #d5c9d7; }
 .nova-home__album img { width: 100%; height: 100%; object-fit: cover; }
-.nova-home__artist { display: flex; flex: 1; min-width: 0; gap: .17em; flex-direction: column; }
-.nova-home__artist span, .nova-home__artist small { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.nova-home__artist span { font-size: .975em; font-weight: 570; letter-spacing: -.02em; }
-.nova-home__artist small { font-size: .81em; color: #d5c9d7; font-weight: 420; }
-.nova-home__music button { width: max(2.25rem,3cqw); height: max(2.75rem,3.8cqw); padding: 0; color: inherit; font-size: 1.2em; }
-.nova-home__music button:nth-of-type(2) { font-size: 1.5em; }
+.nova-home__artist { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.nova-home__artist strong, .nova-home__artist small, .nova-home__rooms span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.nova-home__artist strong { font-size: 1.05em; font-weight: 620; line-height: 1.22; letter-spacing: -.028em; }
+.nova-home__artist small { font-size: .85em; line-height: 1.35; margin-top: .28em; color: #ded3dd; font-weight: 420; }
+.nova-home__progress { gap: .8em; color: #d8cdd8; font-size: .75em; font-variant-numeric: tabular-nums; }
+.nova-home__progress span { flex: 1; background: #ffffff24; border-radius: 1em; height: .28em; overflow: hidden; }
+.nova-home__progress b { display: block; height: 100%; background: #ebbe63; border-radius: inherit; }
+.nova-home__transport { gap: .3em; }
+.nova-home__rooms { flex: 1; gap: .48em; color: #f2cc82; font-size: .81em; line-height: 1.3; overflow-wrap: anywhere; }
+.nova-home__rooms i { font-size: 1.22em; }
+.nova-home__music button { flex: none; width: max(2.75rem,2.35em); height: max(2.75rem,2.35em); border-radius: 50%; padding: 0; color: inherit; font-size: 1.12em; }
+.nova-home__music button.nova-home__play { background: #ebbe63; color: #251e26; }
+@container (max-width: 28rem) {
+  .nova-home__track { gap: .65em; }
+  .nova-home__track > i { position: absolute; right: 0; top: .14em; font-size: .85em; }
+  .nova-home__artist strong { padding-right: 1em; }
+  .nova-home__artist small { -webkit-line-clamp: 3; }
+  .nova-home__transport { gap: .12em; }
+  .nova-home__rooms span { -webkit-line-clamp: 3; }
+}
 .nova-home button.nova-home__wake {
   gap: max(.65rem,1.15cqw);
   border-radius: 6rem;
@@ -862,23 +893,6 @@
 .nova-home button:hover { filter: brightness(1.15); }
 .nova-home [role="status"] p { margin-top: .6rem; overflow-wrap: anywhere; }
 .nova-home [role="alert"] { color: #ffc7be; margin-top: 1rem; }
-.nova-home__choices {
-  margin: auto;
-  background: #24202a;
-  border: 1px solid #ffffff28;
-  color: #fff;
-  border-radius: 1.4rem;
-  width: min(23rem,92vw);
-  padding: 1.4rem;
-  font-size: 1rem;
-}
-.nova-home__choices:popover-open { display: grid; gap: 1rem; }
-.nova-home__choices::backdrop { background: #110e1a88; }
-.nova-home__choices label { display: grid; min-width: 0; gap: .5rem; font-size: .9rem; }
-.nova-home__choices select, .nova-home__choices input {
-  width: 100%; min-width: 0; color-scheme: dark; background: #191622;
-  color: white; height: 2.8rem; padding-inline: .7rem; border-radius: .6rem; border: 1px solid #ffffff33;
-}
 @container (max-width: 42rem) {
   .nova-home__content { padding: max(1.2rem, env(safe-area-inset-top)) 5cqw max(1.5rem, env(safe-area-inset-bottom)); }
   .nova-home__portrait { width: 100%; object-position: center 20%; }
@@ -886,7 +900,17 @@
   .nova-home__time, .nova-home__top + .nova-home__time { margin-top: auto; }
   .nova-home__rest { margin-top: 0; gap: 1.3rem; }
   .nova-home__time + .nova-home__rest { padding-top: 1.4rem; }
-  .nova-home__music { gap: .33rem; }
+  .nova-home__rest { width: min(100%, 31rem); }
+}
+@media (max-height: 820px) {
+  @container (min-width: 42rem) {
+    .nova-home__content { padding-block: 2.5vh 3.3vh; }
+    .nova-home__time { margin-top: 1.8vh; }
+    .nova-home__rest { gap: 3.4vh; }
+  }
+}
+@container (max-width: 22rem) {
+  .nova-home__rooms span, .nova-home__artist small { -webkit-line-clamp: 4; }
 }
 @container (max-width: 25rem) {
   .nova-home__actions { gap: .55rem; }
