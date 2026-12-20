@@ -30,7 +30,8 @@
     "@redbamboo/chat": "link:../../redbamboo-packages/packages/chat",
     "@redbamboo/ui": "link:../../redbamboo-packages/packages/ui",
     "@redbamboo/utility": "link:../../redbamboo-packages/packages/utility",
-    "@redbamboo/workflow": "link:../../redbamboo-packages/packages/workflow"
+    "@redbamboo/workflow": "link:../../redbamboo-packages/packages/workflow",
+    "@sherpaw/kws": "0.3.0"
   },
   "peerDependencies": {
     "react": "^19.0.0",

@@ -3,7 +3,7 @@ import { Button } from "@redbamboo/ui"
 import { useRoomWake } from "../hooks/use-room-wake"
 import { useScreenWakeLock } from "../hooks/use-screen-wake-lock"
 import type { VoiceSessionPhase } from "../hooks/use-voice-session"
-import { examplesNeeded } from "../lib/voice-wake"
+import { wakePhrase } from "../lib/voice-wake"
 import { useUiText } from "../localization"
 import { HomeMusic, HomeWeather } from "./home-media"
 
@@ -45,20 +45,19 @@ export function VoiceHome({ agentName, discussionName, avatarUrl, phase, muted, 
 
   const idle = phase === "ready" || phase === "ended" || phase === "error"
   const wake = useRoomWake(phase, !unavailable, () => onStart(true))
-  const standby = wake.state !== "off" && wake.state !== "failed"
+  const failed = wake.state === "failed" || wake.state === "unavailable"
+  const standby = wake.state !== "off" && !failed
   useScreenWakeLock(standby && idle)
-  const training = wake.state === "training" || wake.state === "retry"
-  const phrase = `Hey ${agentName}`
-  const off = idle ? !standby || wake.state === "confirm" : muted
-  const label = training ? t("homeTraining", { count: wake.count, total: examplesNeeded, phrase })
+  const phrase = wakePhrase
+  const off = idle ? wake.state !== "armed" && wake.state !== "request" : muted
+  const label = wake.state === "loading" ? t("homeLoadingWake")
     : wake.state === "request" ? t("homeOpening")
-    : wake.state === "confirm" ? t("homeConfirm")
-    : wake.state === "failed" ? t("homeFailed") : null
-  const hint = wake.state === "retry" ? t("homeRetry")
-    : training ? t("homePause")
-    : wake.state === "confirm" ? t("homeCost")
+    : wake.state === "confirm" ? t("homeConfirm", { phrase })
+    : failed ? t("homeFailed") : null
+  const hint = wake.state === "confirm" ? t("homeCost")
+    : wake.state === "unavailable" ? t("homeWakeUnavailable")
     : wake.state === "failed" ? t("homePermission") : null
-  const micLabel = idle ? standby ? t("homeStop") : t("homeTrain", { phrase })
+  const micLabel = idle ? standby ? t("homeStop") : t("homeSetWake", { phrase })
     : muted ? t("homeUnmute") : t("homeMute")
 
   function stop() {
@@ -80,8 +79,8 @@ export function VoiceHome({ agentName, discussionName, avatarUrl, phase, muted, 
           </h2>
           <span className="nova-home__place">{place || discussionName}</span>
           <Button type="button" variant="ghost" className="nova-home__round"
-            disabled={!!unavailable || phase === "starting"} aria-label={micLabel} title={micLabel}
-            onClick={idle ? standby ? stop : wake.train : onMute}>
+            disabled={!!unavailable || phase === "starting" || wake.state === "calling" && idle} aria-label={micLabel} title={micLabel}
+            onClick={idle ? standby ? stop : wake.confirm : onMute}>
             <i aria-hidden="true" className={off ? "ph ph-microphone-slash" : "ph ph-microphone"} />
           </Button>
           {options ?? (
@@ -104,7 +103,7 @@ export function VoiceHome({ agentName, discussionName, avatarUrl, phase, muted, 
             {wake.state === "confirm" && <Button className="nova-home__wake" variant="ghost" onClick={wake.arm}>
               <Wave />{t("homeArm")}
             </Button>}
-            {!label && <Button type="button" variant="ghost" className="nova-home__wake"
+            {(!label || failed) && <Button disabled={wake.state === "calling"} type="button" variant="ghost" className="nova-home__wake"
               popoverTarget={unavailable ? "nova-home-choices" : undefined}
               title={unavailable || discussionName}
               onClick={() => {
@@ -114,9 +113,6 @@ export function VoiceHome({ agentName, discussionName, avatarUrl, phase, muted, 
             </Button>}
             {wake.state === "armed" && <span className="sr-only" role="status">{t("homeCue")}</span>}
             {standby && label && <Button variant="ghost" className="nova-home__wake" onClick={stop}>{t("homeStop")}</Button>}
-            {wake.state === "failed" && <Button variant="ghost" className="nova-home__wake" onClick={wake.train}>
-              {t("homeTrain", { phrase })}
-            </Button>}
           </div>
         </>}
         {!idle && (

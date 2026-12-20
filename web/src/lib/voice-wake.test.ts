@@ -1,68 +1,57 @@
 import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
 import test from "node:test"
-import { matchesPhrase, phraseDistance, WakeReader, WakeSegment, type Phrase } from "./voice-wake.ts"
+import { runInNewContext } from "node:vm"
+import { createKeywordSpotter } from "@sherpaw/kws/node"
+import { wakeConfig, wakePhrase, wakeRate } from "./voice-wake.ts"
 
-// Short sweeps in four non-overlapping bands stand in for isolated syllables.
-function sample(length: number, bins = [6, 22, 53, 14], volume = -34) {
-  const segment = new WakeSegment()
-  const results: Phrase[] = []
-  for (let i = 0; i < length + 40; i++) {
-    const spectrum = new Float32Array(256).fill(-Infinity)
-    if (i < length) spectrum[bins[Math.floor(i * bins.length / length)]] = volume
-    const next = segment.push(spectrum)
-    if (next) results.push(next)
-  }
-  return results
-}
+const pack = readFileSync(new URL("../../public/wake/gigaspeech-en-int8.bin", import.meta.url))
 
-test("wake requires three examples and tolerates modest timing and volume changes", () => {
-  const examples = [32, 36, 40].map(n => sample(n)[0])
-  const [candidate] = sample(38, undefined, -55)
-  assert.equal(matchesPhrase(examples.slice(0, 2), candidate), false)
-  assert.equal(matchesPhrase(examples, candidate), true)
-  assert.equal(matchesPhrase(examples, [...candidate].reverse()), false)
-  assert.equal(matchesPhrase(examples, sample(40, [6, 22, 14, 53])[0]), false)
-  assert.equal(phraseDistance(candidate, []), Infinity)
+test("the room model refuses an incomplete asset", () => {
+  assert.throws(() => wakeConfig(new ArrayBuffer(128)), /Invalid wake model/)
 })
 
-test("reject silence, short spikes, steady tones and long speech, then recover", () => {
-  assert.deepEqual(sample(0), [])
-  assert.deepEqual(sample(6), [])
-  assert.deepEqual(sample(35, [11]), [])
-  assert.deepEqual(sample(55, undefined, -80), [])
-  assert.deepEqual(sample(900), [])
-  const segment = new WakeSegment()
-  const quiet = new Float32Array(256).fill(-Infinity)
-  const frames = [6, 22, 53, 14].map(bin => {
-    const frame = quiet.slice()
-    frame[bin] = -32
-    return frame
-  })
-  for (let i = 0; i < 230; i++) assert.equal(segment.push(frames[i % 4]), null)
-  for (let i = 0; i < 60; i++) assert.equal(segment.push(quiet), null)
-  for (const frame of frames) for (let i = 0; i < 10; i++) assert.equal(segment.push(frame), null)
-  const tails = Array.from({ length: 30 }, () => segment.push(quiet)).filter(Boolean)
-  assert.equal(tails.length, 1)
-  assert.equal(tails[0]?.length, 40)
-})
-
-test("the same audio produces the same pattern despite late UI timers", () => {
-  const audio = new Float32Array(32000)
-  for (let i = 9600; i < 20800; i++) {
-    const bin = [7, 33, 14, 90][Math.floor((i - 9600) / 2800)]
-    audio[i] = 0.2 * Math.sin(2 * Math.PI * i * bin / 512)
-  }
-  function read(steps: number[]) {
-    const reader = new WakeReader()
-    const found: Phrase[] = []
-    for (let i = 0, at = 8192; at < audio.length; at += steps[i++ % steps.length]) {
-      const phrase = reader.read(audio.subarray(at - 8192, at), at)
-      if (phrase) found.push(phrase)
+test("the packaged recognizer finds Hey Nova, ignoring silence, a meow and Hey Nora", async () => {
+  const controller = new AbortController()
+  const detector = await createKeywordSpotter({ ...wakeConfig(Uint8Array.from(pack).buffer), signal: controller.signal })
+  try {
+    for (const [name, expected] of [["cat", 0], ["hey-nora", 0], ["hey-nova", 1]] as const) {
+      const file = readFileSync(new URL(`../../tests/voice-session-runtime/wake/${name}.pcm`, import.meta.url))
+      const pcm = new Float32Array(2400 + file.byteLength / 2 + 24000)
+      for (let i = 0; i < file.byteLength / 2; i++) pcm[2400 + i] = file.readInt16LE(i * 2) / 32768
+      const hits = []
+      for (let i = 0; i < pcm.length; i += 1600) {
+        hits.push(...await detector.processAudio(pcm.subarray(i, i + 1600), wakeRate))
+      }
+      assert.deepEqual(hits.map(hit => hit.label), expected ? [wakePhrase] : [], name)
     }
-    return found
+    controller.abort()
+    await assert.rejects(detector.processAudio(new Float32Array(1600), wakeRate))
+  } finally {
+    detector.dispose()
   }
-  const expected = read([960])
-  assert.equal(expected.length, 1)
-  assert.deepEqual(read([1920, 640, 3840, 384]), expected)
-  assert.deepEqual(read([9600]), [])
+})
+
+test("the worklet batches across render quanta, bounds PCM and leaves output silent", () => {
+  const blocks: Float32Array[] = []
+  let capture
+  runInNewContext(readFileSync(new URL("../../public/wake/capture.js", import.meta.url), "utf8"), {
+    AudioWorkletProcessor: class {
+      port = { postMessage: (pcm: Float32Array) => blocks.push(pcm) }
+    },
+    registerProcessor(name, ctor) {
+      assert.equal(name, "nova-room-capture")
+      capture = new ctor()
+    },
+  })
+  const output = new Float32Array(128)
+  for (let i = 0; i < 25; i++) {
+    const samples = new Float32Array(128).fill(i === 0 ? -1.2 : i === 24 ? 1.2 : i / 32)
+    assert.equal(capture.process([[samples]], [[output]]), true)
+  }
+  assert.deepEqual(blocks.map(block => block.length), [1600, 1600])
+  assert.equal(blocks[0][0], -1)
+  assert.equal(blocks[1][0], 12 / 32)
+  assert.equal(blocks[1][1599], 1)
+  assert.ok(output.every(sample => sample === 0))
 })

@@ -1,0 +1,22 @@
+Home wake phrase recognition
+
+The browser runtime uses @sherpaw/kws 0.3.0 by Makito and sherpa-onnx by the
+k2-fsa contributors. The English GigaSpeech Zipformer model by pkufool and
+these packages use the Apache License 2.0, included in LICENSE.txt.
+
+https://github.com/sumimakito/sherpaw
+https://github.com/k2-fsa/sherpa-onnx
+https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01.tar.bz2
+Source archive SHA-256 f170013b4716e41b62b9bfd809687c207cef798ef9bc6534d524e17af9b6561a
+
+gigaspeech-en-int8.bin is a byte-for-byte concatenation of the following
+unmodified archive members in order, with no separators or line conversion.
+encoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx
+decoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx
+joiner-epoch-12-avg-2-chunk-16-left-64.int8.onnx
+tokens.txt
+
+Pack SHA-256 ccac2191d3751346abd57fb90af3b6328688aca7f15f59b32898c95d8279a0ab
+
+Encode HEY NOVA using the archive's bpe.model with SentencePiece. The token
+sequence and pack offsets live in web/src/lib/voice-wake.ts.

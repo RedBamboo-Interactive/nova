@@ -1,20 +1,17 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { getSettings } from "../lib/settings-store"
 import { buildVoiceAudioConstraints } from "../lib/voice-audio-devices"
-import { examplesNeeded, matchesPhrase, phraseDistance, WakeReader, wakeRate, type Phrase } from "../lib/voice-wake"
+import { captureUrl, openWakeDetector, wakePhrase, wakeRate } from "../lib/voice-wake"
 import type { VoiceSessionPhase } from "./use-voice-session"
 
-type WakeState = "off" | "request" | "training" | "retry" | "confirm" | "armed" | "calling" | "failed"
+type WakeState = "off" | "confirm" | "loading" | "request" | "armed" | "calling" | "failed" | "unavailable"
 
-// Only exists while the room surface is visible. Patterns live in memory for
-// that surface. Standby never connects a microphone to a peer or audio output.
+// Only the visible room surface owns standby. The AudioContext survives a
+// wake call for its ready cue. The worker and microphone do not.
 export function useRoomWake(phase: VoiceSessionPhase, enabled: boolean, start: () => void) {
   const [state, setState] = useState<WakeState>("off")
-  const [count, setCount] = useState(0)
-  const examples = useRef<Phrase[]>([])
   const context = useRef<AudioContext | null>(null)
   const capture = useRef<AbortController | null>(null)
-  const armed = useRef(false)
   const onStart = useRef(start)
   useLayoutEffect(() => { onStart.current = start })
 
@@ -24,77 +21,84 @@ export function useRoomWake(phase: VoiceSessionPhase, enabled: boolean, start: (
   }, [])
 
   const stop = useCallback((next: WakeState = "off") => {
-    armed.current = false
     release()
     const ctx = context.current
     context.current = null
     if (ctx) void ctx.close().catch(() => {})
-    examples.current = []
-    setCount(0)
     setState(next)
   }, [release])
 
   const listen = useCallback(async () => {
-    release()
+    if (capture.current || document.visibilityState !== "visible") return
     const control = new AbortController()
     capture.current = control
     const { signal } = control
-    setState("request")
     const fail = () => { if (!signal.aborted) stop("failed") }
+    const unavailable = () => { if (!signal.aborted) stop("unavailable") }
+    setState("loading")
+    let openingMic = false
+    let timer = window.setTimeout(unavailable, 30000)
+    signal.addEventListener("abort", () => window.clearTimeout(timer))
     try {
-      if (document.visibilityState !== "visible") return fail()
+      const existing = context.current
       const ctx = context.current ??= new AudioContext({ sampleRate: wakeRate })
-      await ctx.resume()
+      if (ctx.sampleRate !== wakeRate || !ctx.audioWorklet) return unavailable()
+      // Register once per context, including after a normal call expiry.
+      const [detector] = await Promise.all([
+        openWakeDetector(signal),
+        ctx.resume(),
+        existing ? undefined : ctx.audioWorklet.addModule(captureUrl),
+      ])
+      window.clearTimeout(timer)
       if (signal.aborted) return
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: buildVoiceAudioConstraints(getSettings()) })
+      if (document.visibilityState !== "visible" || ctx.state !== "running") return fail()
+      setState("request")
+      openingMic = true
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { ...buildVoiceAudioConstraints(getSettings()), channelCount: 1 },
+      })
       const dispose = () => stream.getTracks().forEach(track => track.stop())
       if (signal.aborted) return dispose()
       signal.addEventListener("abort", dispose)
       const track = stream.getAudioTracks()[0]
-      if (track?.readyState !== "live" || ctx.state !== "running") return fail()
+      const visible = () => document.visibilityState === "visible" && ctx.state === "running"
+      if (!visible() || track?.readyState !== "live") return fail()
       track.addEventListener("ended", fail, { signal })
       track.addEventListener("mute", fail, { signal })
-      const analyser = ctx.createAnalyser()
-      analyser.fftSize = 8192
+      ctx.addEventListener("statechange", () => { if (!visible()) fail() }, { signal })
+
       const source = ctx.createMediaStreamSource(stream)
-      source.connect(analyser)
-      const wave = new Float32Array(analyser.fftSize)
-      const reader = new WakeReader()
-      setState(armed.current ? "armed" : "training")
-      const timer = window.setInterval(() => {
+      const node = new AudioWorkletNode(ctx, "nova-room-capture", { channelCount: 1, channelCountMode: "explicit" })
+      signal.addEventListener("abort", () => {
+        node.port.close()
+        source.disconnect()
+        node.disconnect()
+      })
+      node.onprocessorerror = unavailable
+      // A frozen processor must not leave a live mic labelled as listening.
+      const resetTimeout = () => {
+        window.clearTimeout(timer)
+        timer = window.setTimeout(unavailable, 5000)
+      }
+      node.port.onmessage = async ({ data }: MessageEvent<Float32Array>) => {
         if (signal.aborted) return
-        if (document.visibilityState !== "visible" || ctx.state !== "running") return fail()
-        const at = Math.round(ctx.currentTime * wakeRate)
-        analyser.getFloatTimeDomainData(wave)
-        const phrase = reader.read(wave, at)
-        wave.fill(0)
-        if (!phrase) return
-        const samples = examples.current
-        if (armed.current) {
-          if (!matchesPhrase(samples, phrase)) return
+        if (!visible()) return fail()
+        try {
+          const hits = await detector.processAudio(data, wakeRate)
+          if (signal.aborted) return
+          if (!visible() || track.readyState !== "live" || track.muted) return fail()
+          resetTimeout()
+          if (!hits.some(hit => hit.label === wakePhrase)) return
+          // Invalidate every outstanding block before the call requests its own mic.
           release()
           setState("calling")
           onStart.current()
-          return
-        }
-        if (samples.some(sample => phraseDistance(sample, phrase) > 0.06)) {
-          setState("retry")
-          return
-        }
-        samples.push(phrase)
-        setCount(samples.length)
-        setState("training")
-        if (samples.length === examplesNeeded) {
-          release()
-          setState("confirm")
-        }
-      }, 60)
-      signal.addEventListener("abort", () => {
-        window.clearInterval(timer)
-        source.disconnect()
-        analyser.disconnect()
-      })
-    } catch { fail() }
+        } catch { unavailable() }
+      }
+      source.connect(node).connect(ctx.destination) // The worklet has silent output.
+      resetTimeout()
+      setState("armed")
+    } catch { if (openingMic) fail(); else unavailable() }
   }, [release, stop])
 
   useLayoutEffect(() => {
@@ -110,15 +114,14 @@ export function useRoomWake(phase: VoiceSessionPhase, enabled: boolean, start: (
   }, [stop])
 
   useLayoutEffect(() => {
-    if (!enabled || phase === "paused" || phase === "error" || phase === "degraded" || phase === "closing") stop()
+    if (!enabled || phase === "paused" || phase === "error" || phase === "degraded" || phase === "closing" || phase === "closed") stop()
     else if (phase === "starting") release()
   }, [enabled, phase, release, stop])
 
   useEffect(() => {
     const ctx = context.current
-    if (!armed.current || !ctx) return
+    if (!ctx) return
     if (phase === "connected") {
-      // One short cue after connection. Never route microphone audio to the speaker.
       const tone = ctx.createOscillator()
       const gain = ctx.createGain()
       const now = ctx.currentTime
@@ -135,12 +138,8 @@ export function useRoomWake(phase: VoiceSessionPhase, enabled: boolean, start: (
   }, [phase, listen])
 
   return {
-    state, count, stop: () => stop(),
-    train: () => { stop(); void listen() },
-    arm: () => {
-      if (examples.current.length !== examplesNeeded) return
-      armed.current = true
-      void listen()
-    },
+    state, stop: () => stop(),
+    confirm: () => setState("confirm"),
+    arm: () => { if (enabled && state === "confirm") void listen() },
   }
 }

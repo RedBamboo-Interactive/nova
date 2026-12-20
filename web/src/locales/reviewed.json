@@ -377,7 +377,7 @@
       "status": "machine-drafted"
     },
     "homeConfirm": {
-      "sourceHash": "4befacdfde39b0dc95e0c533de1f0fe197a89db5e8c8d12832d0f0dbd5953d3e",
+      "sourceHash": "44bf9145b45851bf0d942f514650be32e0738fce321b647ce08a37c1e62c1c7b",
       "status": "machine-drafted"
     },
     "homeCost": {
@@ -398,6 +398,10 @@
     },
     "homeFailed": {
       "sourceHash": "f8cf06035585b2de9bea41b1f961f6469d4d070771fea77768f333a50b8d96cc",
+      "status": "machine-drafted"
+    },
+    "homeLoadingWake": {
+      "sourceHash": "8a2f9a73e26828877902872e553d7a6de3ba62a209958ce3b71ac6161605eb8c",
       "status": "machine-drafted"
     },
     "homeMode": {
@@ -424,10 +428,6 @@
       "sourceHash": "dbca4616a13d3e9654f359b5966446bb950725f0fb6abb08a175cbf49bf891a9",
       "status": "machine-drafted"
     },
-    "homePause": {
-      "sourceHash": "ec9dccad0ba51fd4cc8d1aee9817ed76d9bf5e6d4e714cd20dc06f1fda899a59",
-      "status": "machine-drafted"
-    },
     "homePauseMusic": {
       "sourceHash": "9904bd331184f5bcc34aba621f1bfd2107ca90b9b6ff3e1e4de1cbacc47a1635",
       "status": "machine-drafted"
@@ -448,10 +448,6 @@
       "sourceHash": "fb44684339a69c684275a04867510b9907e22355cd75d8fb8a766dfa9ecb5178",
       "status": "machine-drafted"
     },
-    "homeRetry": {
-      "sourceHash": "263e39c2c84a6bfd62f6c9ad0be3067ea73697af4899cc3b8d542fc199927d51",
-      "status": "machine-drafted"
-    },
     "homeRoom": {
       "sourceHash": "ff09ab320d43259c893e3b0e8983c735e75b3bfeea2b61359b6c4c24014d9ce3",
       "status": "machine-drafted"
@@ -460,20 +456,20 @@
       "sourceHash": "4263520d7ca9aacd14c22624c6f9da1f177b24ea75045226e773da399ac8eb97",
       "status": "machine-drafted"
     },
+    "homeSetWake": {
+      "sourceHash": "9763ee8b9b6ff2eeec0d909037d0b6d5216961f8b27f1f30257c02c776054474",
+      "status": "machine-drafted"
+    },
     "homeStop": {
       "sourceHash": "6529dfdb139fd81d18bfa6ddf6cd71a9bd3aaa5937ff18369691f1be0edbc0f8",
       "status": "machine-drafted"
     },
-    "homeTrain": {
-      "sourceHash": "85f7715dab91e18120dc6a9fcba77aa1f622d483cfa3c794c0e4d4d08bad9573",
-      "status": "machine-drafted"
-    },
-    "homeTraining": {
-      "sourceHash": "56b79e4064817ec838543ffb5d5649222d824daddb6f9474d84c0eaa16b69490",
-      "status": "machine-drafted"
-    },
     "homeUnmute": {
       "sourceHash": "de0ebadc5bf30660939c85434b83f431ddc80f34ed6f166e97349be2214ae694",
+      "status": "machine-drafted"
+    },
+    "homeWakeUnavailable": {
+      "sourceHash": "89dd154b69f7aa5a6863568295f08f6824e44b9c2cc6bbecb436439f979deb4e",
       "status": "machine-drafted"
     },
     "howMuchOfNovasWorkShowsUnder": {
@@ -1181,7 +1177,7 @@
       "status": "machine-drafted"
     },
     "homeConfirm": {
-      "sourceHash": "4befacdfde39b0dc95e0c533de1f0fe197a89db5e8c8d12832d0f0dbd5953d3e",
+      "sourceHash": "44bf9145b45851bf0d942f514650be32e0738fce321b647ce08a37c1e62c1c7b",
       "status": "machine-drafted"
     },
     "homeCost": {
@@ -1202,6 +1198,10 @@
     },
     "homeFailed": {
       "sourceHash": "f8cf06035585b2de9bea41b1f961f6469d4d070771fea77768f333a50b8d96cc",
+      "status": "machine-drafted"
+    },
+    "homeLoadingWake": {
+      "sourceHash": "8a2f9a73e26828877902872e553d7a6de3ba62a209958ce3b71ac6161605eb8c",
       "status": "machine-drafted"
     },
     "homeMode": {
@@ -1228,10 +1228,6 @@
       "sourceHash": "dbca4616a13d3e9654f359b5966446bb950725f0fb6abb08a175cbf49bf891a9",
       "status": "machine-drafted"
     },
-    "homePause": {
-      "sourceHash": "ec9dccad0ba51fd4cc8d1aee9817ed76d9bf5e6d4e714cd20dc06f1fda899a59",
-      "status": "machine-drafted"
-    },
     "homePauseMusic": {
       "sourceHash": "9904bd331184f5bcc34aba621f1bfd2107ca90b9b6ff3e1e4de1cbacc47a1635",
       "status": "machine-drafted"
@@ -1252,10 +1248,6 @@
       "sourceHash": "fb44684339a69c684275a04867510b9907e22355cd75d8fb8a766dfa9ecb5178",
       "status": "machine-drafted"
     },
-    "homeRetry": {
-      "sourceHash": "263e39c2c84a6bfd62f6c9ad0be3067ea73697af4899cc3b8d542fc199927d51",
-      "status": "machine-drafted"
-    },
     "homeRoom": {
       "sourceHash": "ff09ab320d43259c893e3b0e8983c735e75b3bfeea2b61359b6c4c24014d9ce3",
       "status": "machine-drafted"
@@ -1264,20 +1256,20 @@
       "sourceHash": "4263520d7ca9aacd14c22624c6f9da1f177b24ea75045226e773da399ac8eb97",
       "status": "machine-drafted"
     },
+    "homeSetWake": {
+      "sourceHash": "9763ee8b9b6ff2eeec0d909037d0b6d5216961f8b27f1f30257c02c776054474",
+      "status": "machine-drafted"
+    },
     "homeStop": {
       "sourceHash": "6529dfdb139fd81d18bfa6ddf6cd71a9bd3aaa5937ff18369691f1be0edbc0f8",
       "status": "machine-drafted"
     },
-    "homeTrain": {
-      "sourceHash": "85f7715dab91e18120dc6a9fcba77aa1f622d483cfa3c794c0e4d4d08bad9573",
-      "status": "machine-drafted"
-    },
-    "homeTraining": {
-      "sourceHash": "56b79e4064817ec838543ffb5d5649222d824daddb6f9474d84c0eaa16b69490",
-      "status": "machine-drafted"
-    },
     "homeUnmute": {
       "sourceHash": "de0ebadc5bf30660939c85434b83f431ddc80f34ed6f166e97349be2214ae694",
+      "status": "machine-drafted"
+    },
+    "homeWakeUnavailable": {
+      "sourceHash": "89dd154b69f7aa5a6863568295f08f6824e44b9c2cc6bbecb436439f979deb4e",
       "status": "machine-drafted"
     },
     "howMuchOfNovasWorkShowsUnder": "1a08b8f8609a180802482fda42bb082b1e82f69cfe9c8be3a9bc189ce5c26c6a",
@@ -1811,7 +1803,7 @@
       "status": "machine-drafted"
     },
     "homeConfirm": {
-      "sourceHash": "4befacdfde39b0dc95e0c533de1f0fe197a89db5e8c8d12832d0f0dbd5953d3e",
+      "sourceHash": "44bf9145b45851bf0d942f514650be32e0738fce321b647ce08a37c1e62c1c7b",
       "status": "machine-drafted"
     },
     "homeCost": {
@@ -1832,6 +1824,10 @@
     },
     "homeFailed": {
       "sourceHash": "f8cf06035585b2de9bea41b1f961f6469d4d070771fea77768f333a50b8d96cc",
+      "status": "machine-drafted"
+    },
+    "homeLoadingWake": {
+      "sourceHash": "8a2f9a73e26828877902872e553d7a6de3ba62a209958ce3b71ac6161605eb8c",
       "status": "machine-drafted"
     },
     "homeMode": {
@@ -1858,10 +1854,6 @@
       "sourceHash": "dbca4616a13d3e9654f359b5966446bb950725f0fb6abb08a175cbf49bf891a9",
       "status": "machine-drafted"
     },
-    "homePause": {
-      "sourceHash": "ec9dccad0ba51fd4cc8d1aee9817ed76d9bf5e6d4e714cd20dc06f1fda899a59",
-      "status": "machine-drafted"
-    },
     "homePauseMusic": {
       "sourceHash": "9904bd331184f5bcc34aba621f1bfd2107ca90b9b6ff3e1e4de1cbacc47a1635",
       "status": "machine-drafted"
@@ -1882,10 +1874,6 @@
       "sourceHash": "fb44684339a69c684275a04867510b9907e22355cd75d8fb8a766dfa9ecb5178",
       "status": "machine-drafted"
     },
-    "homeRetry": {
-      "sourceHash": "263e39c2c84a6bfd62f6c9ad0be3067ea73697af4899cc3b8d542fc199927d51",
-      "status": "machine-drafted"
-    },
     "homeRoom": {
       "sourceHash": "ff09ab320d43259c893e3b0e8983c735e75b3bfeea2b61359b6c4c24014d9ce3",
       "status": "machine-drafted"
@@ -1894,20 +1882,20 @@
       "sourceHash": "4263520d7ca9aacd14c22624c6f9da1f177b24ea75045226e773da399ac8eb97",
       "status": "machine-drafted"
     },
+    "homeSetWake": {
+      "sourceHash": "9763ee8b9b6ff2eeec0d909037d0b6d5216961f8b27f1f30257c02c776054474",
+      "status": "machine-drafted"
+    },
     "homeStop": {
       "sourceHash": "6529dfdb139fd81d18bfa6ddf6cd71a9bd3aaa5937ff18369691f1be0edbc0f8",
       "status": "machine-drafted"
     },
-    "homeTrain": {
-      "sourceHash": "85f7715dab91e18120dc6a9fcba77aa1f622d483cfa3c794c0e4d4d08bad9573",
-      "status": "machine-drafted"
-    },
-    "homeTraining": {
-      "sourceHash": "56b79e4064817ec838543ffb5d5649222d824daddb6f9474d84c0eaa16b69490",
-      "status": "machine-drafted"
-    },
     "homeUnmute": {
       "sourceHash": "de0ebadc5bf30660939c85434b83f431ddc80f34ed6f166e97349be2214ae694",
+      "status": "machine-drafted"
+    },
+    "homeWakeUnavailable": {
+      "sourceHash": "89dd154b69f7aa5a6863568295f08f6824e44b9c2cc6bbecb436439f979deb4e",
       "status": "machine-drafted"
     },
     "howMuchOfNovasWorkShowsUnder": {

@@ -5,6 +5,20 @@ import tailwindcss from "@tailwindcss/vite"
 import { federation } from "@module-federation/vite"
 
 export default defineConfig({
+  // Nova's assets live below /plugin-assets/nova/, including nested workers.
+  base: "./",
+  worker: {
+    // In library mode Vite otherwise inlines the 12 MB binary at both URL sites.
+    plugins: () => [{
+      name: "external-wake-wasm",
+      enforce: "pre",
+      transform(code, id) {
+        if (id.includes("/@sherpaw/kws/")) {
+          return code.replaceAll("./prebuilt/kws.wasm", "./prebuilt/kws.wasm?no-inline")
+        }
+      },
+    }],
+  },
   plugins: [
     react(),
     tailwindcss(),
