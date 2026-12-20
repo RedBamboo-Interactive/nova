@@ -1,7 +1,7 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { useLocation, useNavigate } from "react-router-dom"
-import { Button, useToast } from "@redbamboo/ui"
+import { Button, useAppearanceTheme, useToast } from "@redbamboo/ui"
 import { runUiSurfaceAction, useAuth } from "@redbamboo/utility"
 import { useVoiceSession, type VoiceCallOrigin } from "../hooks/use-voice-session"
 import { NOVA_PLUGIN_CSS_SCOPE } from "../lib/floating-css-scope"
@@ -153,22 +153,27 @@ export function VoiceCallService() {
 function VoiceCallBar({ call, inHeader, showDiscussion, onOpen }: {
   call: VoiceCallSurface["call"]; inHeader: boolean; showDiscussion: boolean; onOpen: () => void
 }) {
+  const theme = useAppearanceTheme()
   const paused = call.phase === "paused"
 
   return (
-    <div className="nova-voice-call-bar-scope" data-plugin-css={NOVA_PLUGIN_CSS_SCOPE} data-in-header={inHeader || undefined}>
-      <aside className="nova-voice-call-bar" data-slot="leaf-voice-call-bar" data-in-header={inHeader || undefined} data-state={call.phase} aria-label="Leaf Voice controls">
-        {paused ? <VoiceCallIdentity call={call} showDiscussion={showDiscussion} /> : (
-          <Button type="button" variant="ghost" className="nova-voice-call-bar__open"
+    <div className="nova-voice-call-bar-scope" data-theme={theme.id} data-plugin-css={NOVA_PLUGIN_CSS_SCOPE} data-in-header={inHeader || undefined}>
+      <aside className="nova-voice-call-bar" data-slot="leaf-voice-call-bar" data-header-activity={inHeader ? "voice" : undefined} data-in-header={inHeader || undefined} data-state={call.phase} aria-label="Leaf Voice controls">
+        {paused ? (
+          <span data-activity-open={inHeader || undefined} className={inHeader ? undefined : "contents"}>
+            <VoiceCallIdentity call={call} showDiscussion={showDiscussion} inHeader={inHeader} />
+          </span>
+        ) : (
+          <Button type="button" variant="ghost" className="nova-voice-call-bar__open" data-activity-open={inHeader || undefined}
             aria-label="Open voice conversation" aria-description={call.origin?.discussionName} onClick={onOpen}>
-            <VoiceCallIdentity call={call} showDiscussion={showDiscussion} />
-            <i className="ph-bold ph-caret-up" aria-hidden="true" />
+            <VoiceCallIdentity call={call} showDiscussion={showDiscussion} inHeader={inHeader} />
+            {!inHeader && <i className="ph-bold ph-caret-up" aria-hidden="true" />}
           </Button>
         )}
         {paused && (
           <Button type="button" size="sm" onClick={call.resume}>Resume call</Button>
         )}
-        <VoiceCallControls call={call} />
+        <VoiceCallControls call={call} inHeader={inHeader} />
       </aside>
     </div>
   )

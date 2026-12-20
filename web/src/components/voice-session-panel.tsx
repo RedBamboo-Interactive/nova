@@ -18,6 +18,7 @@ import type { VoiceDestination, VoiceRoomAddressInput } from "../lib/voice-rooms
 import { VoiceVisualImage } from "./voice-visual-image"
 import { VoiceHome } from "./voice-home"
 import { useUiText } from "../localization"
+import { useCallElapsed, useVoiceMeter } from "./use-voice-meter"
 import { voiceBandCount } from "../lib/voice-playback-spectrum"
 
 interface Props {
@@ -98,12 +99,6 @@ export function voiceSessionPanelProps(call: ReturnType<typeof useVoiceSession>)
   }
 }
 
-function formatElapsed(startedAt: number | null, now: number) {
-  if (!startedAt) return "0:00"
-  const seconds = Math.max(0, Math.floor((now - startedAt) / 1000))
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`
-}
-
 const ACTIVITY_TAIL_MS = 850
 const VOICE_PANE_QUERY = "(min-width: 1024px)"
 
@@ -157,7 +152,7 @@ export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedA
   getTranscriptPayloadDownloadUrl, onApplyVoice, onStart, onHomeStart, onMute, onEnd, onClose, onMinimize, onFloat,
   visualSurface, visualModes, visualError, floating, onOpenDiscussion, readPlaybackSpectrum }: Props) {
   const settings = useVoiceCallSettings(discussionId ?? null)
-  const [now, setNow] = useState(Date.now())
+  const elapsed = useCallElapsed(startedAt)
   const ui = useUiEnvironment()
   const [settingsPortal, setSettingsPortal] = useState<HTMLDivElement | null>(null)
   const wide = useVoicePaneViewport()
@@ -171,52 +166,10 @@ export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedA
   const panelRef = useRef<HTMLDivElement>(null)
   const endRef = useRef<HTMLButtonElement>(null)
   const assistantActive = useRecentActivity(assistantCaption)
-  const meterRef = useRef<HTMLDivElement>(null)
-  const [playbackActive, setPlaybackActive] = useState<boolean | null>(null)
-  useEffect(() => {
-    setPlaybackActive(null)
-    if (phase !== "connected" || !readPlaybackSpectrum || destination || !meterRef.current) return
-    const meter = meterRef.current
-    const owner = meter.ownerDocument.defaultView
-    if (!owner) return
-    const motion = owner.matchMedia("(prefers-reduced-motion: reduce)")
-    let frame = 0
-    let lastSample = -Infinity
-    let lastSpeech = -Infinity
-    let active: boolean | null = null
-    const sample = (now: number) => {
-      frame = owner.requestAnimationFrame(sample)
-      if (now - lastSample < 32) return
-      lastSample = now
-      const levels = readPlaybackSpectrum()
-      if (levels?.some(level => level > 0.12)) lastSpeech = now
-      const next = levels ? now - lastSpeech < 230 : null
-      if (next !== active) {
-        active = next
-        setPlaybackActive(next)
-        if (next === null) {
-          for (let index = 0; index < voiceBandCount; index++) meter.style.removeProperty("--voice-band-" + index)
-        }
-      }
-      if (next && levels && !motion.matches) {
-        levels.forEach((level, index) => {
-          meter.style.setProperty("--voice-band-" + index, level.toFixed(2))
-        })
-      }
-    }
-    frame = owner.requestAnimationFrame(sample)
-    return () => {
-      owner.cancelAnimationFrame(frame)
-      for (let index = 0; index < voiceBandCount; index++) meter.style.removeProperty("--voice-band-" + index)
-    }
-  }, [destination, phase, readPlaybackSpectrum])
+  const { meterRef, playbackActive } = useVoiceMeter<HTMLDivElement>(
+    phase === "connected" && !destination ? readPlaybackSpectrum : undefined,
+  )
   const userActive = useRecentActivity(userCaption)
-
-  useEffect(() => {
-    if (!startedAt) return
-    const interval = window.setInterval(() => setNow(Date.now()), 1000)
-    return () => window.clearInterval(interval)
-  }, [startedAt])
 
   useEffect(() => {
     const previousFocus = panelRef.current?.ownerDocument.activeElement as HTMLElement | null
@@ -363,7 +316,7 @@ export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedA
           {avatarUrl ? <VoiceVisualImage className="nova-voice-stage__photo" fallback={avatarUrl} surface={visualSurface} /> : (
             <div className="nova-voice-stage__placeholder" aria-hidden="true"><i className="ph ph-waveform" /></div>
           )}
-          {compact && startedAt && <span className="nova-voice-mode__timer font-mono text-xs tabular-nums">{formatElapsed(startedAt, now)}</span>}
+          {compact && startedAt && <span className="nova-voice-mode__timer font-mono text-xs tabular-nums">{elapsed}</span>}
           <div className="nova-voice-stage__overlay">
             {visualError && <p className="text-xs" role="status">{visualError}</p>}
             {canStart && needsPipeline && <p className="text-xs" role="status">Select Leaf Voice to join a room.</p>}
