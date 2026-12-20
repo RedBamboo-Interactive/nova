@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useState } from "react"
 import { createPortal } from "react-dom"
 import { NOVA_PLUGIN_CSS_SCOPE } from "../lib/floating-css-scope"
-import { Button, Switch } from "@redbamboo/ui"
+import { Button } from "@redbamboo/ui"
 import { useRoomWake } from "../hooks/use-room-wake"
 import { useScreenWakeLock } from "../hooks/use-screen-wake-lock"
 import type { VoiceSessionPhase } from "../hooks/use-voice-session"
@@ -63,6 +63,12 @@ export function VoiceHome({ widget, wakePreference, agentName, discussionName, a
     if (wakePreference?.enabled) wakePreference.set(false)
   }
 
+  function toggleWake() {
+    if (armed || pending) disableWake()
+    else if (wakePreference?.enabled) wake.arm()
+    else wake.confirm()
+  }
+
   function hangUp() {
     wake.stop()
     onStop()
@@ -100,31 +106,31 @@ export function VoiceHome({ widget, wakePreference, agentName, discussionName, a
               {t("homeArm")}
             </Button>
             <Button type="button" variant="ghost" className="nova-home__pill" onClick={wake.stop}>{t("cancel")}</Button>
-          </> : pending && !restoring ? (
-            <Button type="button" variant="ghost" className="nova-home__pill" onClick={disableWake}>{t("cancel")}</Button>
-          ) : <>
-            <Button type="button" disabled={!!unavailable || wake.state === "calling"}
+          </> : <>
+            <Button type="button" disabled={!!unavailable || wake.state === "calling" || (pending && !restoring)}
               className="nova-voice-mode__control nova-voice-mode__control--call nova-home__pill"
               title={unavailable || discussionName}
               onClick={() => { wake.stop(); onStart(false) }}>
               <i className="ph-bold ph-phone" aria-hidden="true" />
               <span>{unavailable || t("homeCallAgent", { agent: agentName })}</span>
             </Button>
-            <label className="nova-home__pill nova-home__wake" title={armed ? t("homeCue") : t("homeSetWake", { phrase })}>
-              {phrase}
-              {restoring ? (
-                <Button type="button" variant="ghost" size="icon-sm" onClick={disableWake} aria-label={t("cancel")} title={t("cancel")}>
-                  <i className="ph-bold ph-spinner animate-spin" aria-hidden="true" />
-                </Button>
-              ) : (
-                <Switch aria-label={phrase} checked={armed} disabled={!!unavailable || wake.state === "calling"}
-                  onCheckedChange={on => {
-                    if (!on) disableWake()
-                    else if (wakePreference?.enabled) wake.arm()
-                    else wake.confirm()
-                  }} />
-              )}
-            </label>
+            <Button type="button" variant="ghost" className="nova-home__pill nova-home__wake"
+              role="switch" aria-checked={armed} aria-busy={pending} disabled={!!unavailable || wake.state === "calling"}
+              title={pending ? t("cancel") : armed ? t("homeCue") : t("homeSetWake", { phrase })}
+              onClick={toggleWake}>
+              <span className="nova-home__wake-thumb" aria-hidden="true">
+                {pending ? <i className="ph-bold ph-spinner motion-safe:animate-spin" /> : <>
+                  <i className="ph-bold ph-microphone-slash" />
+                  <i className="ph-fill ph-microphone" />
+                </>}
+              </span>
+              <span className="nova-home__wake-label" onTransitionRun={event => {
+                // Hide the lettering only while the moving microphone crosses it.
+                if (event.nativeEvent.propertyName === "transform") event.currentTarget.animate([
+                  { opacity: 1 }, { opacity: 0, offset: .19 }, { opacity: 0, offset: .51 }, { opacity: 1, offset: .91 },
+                ], 320)
+              }}>{phrase}</span>
+            </Button>
             {armed && <span className="sr-only" role="status">{t("homeSay", { phrase })} {t("homeCue")}</span>}
             {!armed && wakePreference?.enabled && (failed || wake.state === "resume" || phase === "error") &&
               <Button type="button" variant="ghost" className="nova-home__pill" onClick={disableWake}>{t("homeDisableWake")}</Button>}
