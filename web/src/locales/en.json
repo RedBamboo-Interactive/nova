@@ -276,7 +276,7 @@
   "homePlayMusic": "Play music",
   "homePauseMusic": "Pause music",
   "homeMusicError": "Player unavailable",
-  "localProviders": "Manage providers",
+  "localProviders": "Manage ACP agents",
   "localUnassigned": "Unassigned",
   "localSignIn": "Check sign-in",
   "localComputer": "This computer",

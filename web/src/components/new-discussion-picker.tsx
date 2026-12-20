@@ -203,8 +203,9 @@ export function NewDiscussionPicker({ open, onClose, onSelect }: Props) {
   const blocked = !!profile && (!!profile.error || !profile.modes[qualityTier])
   const manage = (slug?: string) => {
     if (slug) sessionStorage.setItem("leaf.providerSettings", slug)
+    else sessionStorage.removeItem("leaf.providerSettings")
     onClose()
-    window.dispatchEvent(new CustomEvent("open-settings", { detail: { section: "providers" } }))
+    window.dispatchEvent(new CustomEvent("open-settings", { detail: { section: "auto:provider-acp" } }))
   }
   // Keep profiles that only have, for example, a Deep mapping reachable from Standard.
   const unavailable = providers.filter(p => p.profile && (p.profile.error || !p.profile.modes[qualityTier]))
