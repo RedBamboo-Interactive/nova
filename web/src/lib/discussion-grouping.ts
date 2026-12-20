@@ -97,10 +97,15 @@ export function groupingInputKey(discussions: readonly DiscussionInfo[]): string
     .map(d => [d.id, d.title, d.agentId, d.sessionId, contextRevision(d.messageCount), d.worktrees?.map(w => [w.repositoryId, w.repositoryName])]).sort((a, b) => String(a[0]).localeCompare(String(b[0]))))
 }
 
-/** Match derived labels against current facts; never decorate a confidential, changed or closed row. */
+/**
+ * Match derived labels against current facts by discussion ID; never decorate a confidential or closed row.
+ * A retitled row keeps its group, but its refined label described the old title, so its live title shows
+ * (empty label) until a pass names it again.
+ */
 export function discussionLabel(discussion: DiscussionInfo, view: DiscussionGroupingView | null): DiscussionGroupLabel | undefined {
   if (discussion.confidential || discussion.type !== "chat" || discussion.status === "archived" || discussion.status === "archiving") return undefined
-  return view?.assignments.find(a => a.discussionId === discussion.id && a.sourceTitle === discussion.title)
+  const assignment = view?.assignments.find(a => a.discussionId === discussion.id)
+  return assignment && assignment.sourceTitle !== discussion.title ? { ...assignment, label: "" } : assignment
 }
 
 export function sidebarDiscussionTitle(discussion: DiscussionInfo, refinedTitle?: string): string {
@@ -200,13 +205,16 @@ export function moveDiscussionGroup(
   return order.map(name => visible.has(name) ? reordered[index++] : name)
 }
 
-export function groupingStillVisible(view: DiscussionGroupingView, discussions: readonly DiscussionInfo[],
-  isArchivePending: (id: string) => boolean = () => false): boolean {
+/**
+ * Rows are filtered one by one by discussionLabel: a row missing from the list (deleted, dismissed) simply leaves
+ * its section. Only a listed member that became confidential or stopped being a chat withdraws the whole view,
+ * as the server does on its next read, because the group names and visuals were derived alongside it.
+ */
+export function groupingStillVisible(view: DiscussionGroupingView, discussions: readonly DiscussionInfo[]): boolean {
   const byId = new Map(discussions.map(discussion => [discussion.id, discussion]))
   return view.assignments.every(assignment => {
     const discussion = byId.get(assignment.discussionId)
-    if (!discussion) return isArchivePending(assignment.discussionId)
-    return !discussion.confidential && discussion.type === "chat"
+    return !discussion || (!discussion.confidential && discussion.type === "chat")
   })
 }
 

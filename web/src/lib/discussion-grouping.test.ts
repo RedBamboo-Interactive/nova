@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { discussionGroupingMode, discussionLabel, discussionSections, metadataDiscussionGroup, groupingInputKey, groupingStillVisible, moveDiscussionGroup, type DiscussionGroupingSort, type DiscussionGroupSortMode, type DiscussionGroupingView } from "./discussion-grouping.ts"
+import { discussionGroupingMode, discussionLabel, discussionSections, metadataDiscussionGroup, groupingInputKey, groupingStillVisible, moveDiscussionGroup, sidebarDiscussionTitle, type DiscussionGroupingSort, type DiscussionGroupSortMode, type DiscussionGroupingView } from "./discussion-grouping.ts"
 import { getAdjacentSidebarDiscussion, getSidebarDiscussionOrder } from "./discussion-navigation.ts"
 import type { DiscussionInfo } from "./types.ts"
 const make = (id: string, title = id, extra: Partial<DiscussionInfo> = {}): DiscussionInfo => ({ id, entityId: id, title, type: "chat", status: "idle", sessionId: null, agentId: "nova", messageCount: 1, lastReadAt: null, createdAt: "2026-11-19T00:00:00Z", lastActivity: "2026-11-19T00:00:00Z", ...extra })
@@ -79,11 +79,15 @@ test("agent filtering cannot introduce hidden discussion IDs", () => {
   const mixed = rows.map(d => d.id === "icons" ? { ...d, agentId: "another" } : d)
   assert.equal(getSidebarDiscussionOrder(mixed, "nova", view).some(d => d.id === "icons"), false)
 })
-test("labels never replace canonical titles, confidential or renamed rows", () => {
+test("labels never replace canonical titles or decorate confidential rows; a renamed row keeps only its group", () => {
   assert.equal(discussionLabel(rows[1], view)?.label, "Inventory")
   assert.equal(rows[1].title, "hud")
   assert.equal(discussionLabel({ ...rows[1], confidential: true }, view), undefined)
-  assert.equal(discussionLabel({ ...rows[1], title: "New subject" }, view), undefined)
+  const renamed = discussionLabel({ ...rows[1], title: "New subject" }, view)
+  assert.equal(renamed?.group, "Lands of Lore")
+  assert.equal(renamed?.icon, "layout")
+  assert.equal(renamed?.label, "")
+  assert.equal(sidebarDiscussionTitle({ ...rows[1], title: "New subject" }, renamed?.label), "New subject")
   assert.equal(discussionLabel({ ...rows[1], status: "archiving" }, view), undefined)
 })
 test("status, read markers and activity do not cause classifier work", () => {
@@ -106,27 +110,43 @@ test("grouping refreshes only when a discussion crosses the 1, 3 and 8 message s
 test("closing a row leaves the other sections visible through the pending archive and undo", () => {
   const closing = rows.map(row => row.id === "hud" ? { ...row, status: "archiving" as const } : row)
   const without = rows.filter(row => row.id !== "hud")
-  const locallyClosing = (id: string) => id === "hud"
-  assert.equal(groupingStillVisible(view, closing, locallyClosing), true)
-  assert.equal(groupingStillVisible(view, without, locallyClosing), true)
+  assert.equal(groupingStillVisible(view, closing), true)
+  assert.equal(groupingStillVisible(view, without), true)
   assert.deepEqual(discussionSections(closing, view).map(section => section.name), ["Lands of Lore", "Leaf", null])
   assert.equal(discussionSections(closing, view)[0].items.some(row => row.id === "hud"), false)
-  assert.equal(groupingStillVisible(view, rows, locallyClosing), true)
-  assert.equal(groupingStillVisible(view, closing.map(row => row.id === "hud" ? { ...row, confidential: true } : row), locallyClosing), false)
+  assert.equal(groupingStillVisible(view, rows), true)
+  assert.equal(groupingStillVisible(view, closing.map(row => row.id === "hud" ? { ...row, confidential: true } : row)), false)
 })
-test("an added or renamed row stays loose while the other categories stay visible", () => {
+test("an added row stays loose and a renamed row keeps its section with its live title", () => {
   const latest = [...rows.map(row => row.id === "hud" ? { ...row, title: "Renamed subject" } : row), make("new")]
   assert.equal(groupingStillVisible(view, latest), true)
   const sections = discussionSections(latest, view)
   assert.deepEqual(sections.map(section => section.name), ["Lands of Lore", "Leaf", null])
-  assert.deepEqual(sections[0].items.map(row => row.id), ["icons"])
-  assert(sections[2].items.some(row => row.id === "hud"))
-  assert(sections[2].items.some(row => row.id === "new"))
+  assert.deepEqual(sections[0].items.map(row => row.id), ["hud", "icons"])
+  assert.deepEqual(sections[2].items.map(row => row.id), ["roleplay", "live", "heartbeat", "new"])
+  const hud = sections[0].items.find(row => row.id === "hud")!
+  assert.equal(sidebarDiscussionTitle(hud, discussionLabel(hud, view)?.label), "Renamed subject")
+  // Alphabetical row sorting also uses the live title rather than the stale label "Inventory".
+  const sorted = discussionSections(latest, view, { mode: "activity", manualOrder: [], discussionMode: "alphabetical" })
+  assert.deepEqual(sorted.find(section => section.name === "Lands of Lore")!.items.map(row => row.id), ["icons", "hud"])
 })
-test("a removed or newly confidential source invalidates the derived cache", () => {
+test("one missing row no longer blanks the other groups; a newly confidential source still withdraws the view", () => {
   assert.equal(groupingStillVisible(view, rows), true)
-  assert.equal(groupingStillVisible(view, rows.filter(d => d.id !== "hud")), false)
+  const deleted = rows.filter(d => d.id !== "hud")
+  assert.equal(groupingStillVisible(view, deleted), true)
+  const sections = discussionSections(deleted, view)
+  assert.deepEqual(sections.map(section => section.name), ["Lands of Lore", "Leaf", null])
+  assert.deepEqual(sections[0].items.map(row => row.id), ["icons"])
+  assert.deepEqual(sections[1].items.map(row => row.id), ["triage", "cloud"])
   assert.equal(groupingStillVisible(view, rows.map(d => d.id === "hud" ? { ...d, confidential: true } : d)), false)
+  assert.equal(groupingStillVisible(view, rows.map(d => d.id === "hud" ? { ...d, type: "live" as const } : d)), false)
+})
+test("a group whose only member left draws no empty section or foreign thumbnail", () => {
+  const withThumbnail: DiscussionGroupingView = { ...view, groups: [{ name: "Leaf", icon: "cloud", thumbnailDiscussionId: "cloud" }] }
+  const remaining = rows.filter(d => d.id !== "hud" && d.id !== "icons" && d.id !== "cloud")
+  const sections = discussionSections(remaining, withThumbnail)
+  assert.deepEqual(sections.map(section => section.name), ["Leaf", null])
+  assert.equal(sections[0].thumbnailDiscussionId, undefined)
 })
 
 

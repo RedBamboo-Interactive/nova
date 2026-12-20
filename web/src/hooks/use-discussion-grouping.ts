@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { api } from "../lib/api"
 import { createGroupingRefresh, groupingInputKey, groupingStillVisible, type DiscussionGroupingView } from "../lib/discussion-grouping"
-import { isDiscussionArchivePending } from "../lib/discussion-list-store"
 import type { DiscussionInfo } from "../lib/types"
 
 /** Keep one refresh alive through list changes. Disabling or unmounting still cancels it. */
@@ -26,7 +25,7 @@ export function useDiscussionGrouping(enabled: boolean, discussions: DiscussionI
       refresh: signal => api.post<DiscussionGroupingView>("/api/apps/nova/discussion-groups/refresh", undefined, signal),
       inputKey: () => latest.current.inputKey,
       accept: result => {
-        if (groupingStillVisible(result, latest.current.discussions, isDiscussionArchivePending)) setView(result)
+        if (groupingStillVisible(result, latest.current.discussions)) setView(result)
       },
       setLoading,
       setUnavailable,
@@ -42,7 +41,7 @@ export function useDiscussionGrouping(enabled: boolean, discussions: DiscussionI
 
   useEffect(() => { control.current?.listChanged() }, [inputKey])
   const retry = useCallback(() => control.current?.retry(), [])
-  const visible = useMemo(() => enabled && view && groupingStillVisible(view, discussions, isDiscussionArchivePending) ? view : null,
+  const visible = useMemo(() => enabled && view && groupingStillVisible(view, discussions) ? view : null,
     [enabled, view, discussions])
   return { view: visible, loading, unavailable, retryPending, retry }
 }

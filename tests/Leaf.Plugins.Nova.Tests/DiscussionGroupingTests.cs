@@ -129,12 +129,13 @@ public sealed class DiscussionGroupingTests
     }
 
     [Fact]
-    public void A_changed_title_or_removed_member_invalidates_cached_derived_metadata()
+    public void Cached_metadata_is_retained_by_id_and_a_removed_member_invalidates_it()
     {
         var previous = DiscussionGroupingPolicy.Parse(Output, Inputs, null, Now);
         Assert.True(DiscussionGroupingPolicy.StillReadable(previous, Inputs.Append(new("c", "New", "agent", [])).ToArray()));
         Assert.False(DiscussionGroupingPolicy.StillReadable(previous, Inputs.Take(1).ToArray()));
-        Assert.False(DiscussionGroupingPolicy.StillReadable(previous, [Inputs[0] with { Title = "Private subject" }, Inputs[1]]));
+        // An eligible row's identity may change: the view goes stale, it is not withdrawn.
+        Assert.True(DiscussionGroupingPolicy.StillReadable(previous, [Inputs[0] with { Title = "New subject", Repositories = ["RedLeaf"], SessionId = "s2" }, Inputs[1]]));
     }
 
     [Fact]
@@ -550,9 +551,12 @@ public sealed class DiscussionGroupingTests
         var renamed = world.Entities.Items.Single(e => e.Slug == DiscussionStore.Slug("b"));
         renamed.Data["title"] = "A changed subject";
         var pending = await world.Read();
-        Assert.Equal("a", Assert.Single(pending.Assignments).DiscussionId);
+        // The renamed row keeps its group while a pass decides; it shows its live title, not the stale label.
+        Assert.Equal(["a", "b"], pending.Assignments.Select(a => a.DiscussionId).Order().ToArray());
+        Assert.All(pending.Assignments, a => Assert.Equal("Lands of Lore", a.Group));
+        Assert.Equal("A changed subject", pending.Assignments.Single(a => a.DiscussionId == "b").Label);
         Assert.Equal("Lands of Lore", Assert.Single(pending.GroupOrder));
-        Assert.Null(Assert.Single(pending.Groups!).ThumbnailDiscussionId);
+        Assert.Equal("b", Assert.Single(pending.Groups!).ThumbnailDiscussionId);
         Assert.NotEqual(pending.Fingerprint, pending.SourceFingerprint);
 
         world.Gateway.Output = "Incomplete JSON";
@@ -607,9 +611,12 @@ public sealed class DiscussionGroupingTests
         Assert.Equal(established.SourceFingerprint, (await world.Refresh()).SourceFingerprint);
         Assert.Equal(3, world.Gateway.Calls);
 
+        // A shrunken discussion keeps its group; the changed step only makes the view stale.
         var member = world.Entities.Items.Single(entity => entity.Slug == DiscussionStore.Slug("b"));
         member.Data["message_count"] = 2;
-        Assert.DoesNotContain((await world.Read()).Assignments, row => row.DiscussionId == "b");
+        var shrunk = await world.Read();
+        Assert.Equal("Lands of Lore", shrunk.Assignments.Single(row => row.DiscussionId == "b").Group);
+        Assert.NotEqual(shrunk.Fingerprint, shrunk.SourceFingerprint);
     }
 
     [Theory]
@@ -647,13 +654,17 @@ public sealed class DiscussionGroupingTests
         Assert.Equal(saved.Groups, upgraded.Groups);
         Assert.NotEqual(upgraded.Fingerprint, upgraded.SourceFingerprint);
 
-        GroupingInput Old(int revision) => new("a", "Lands of Lore inventory", "agent", [], revision);
-        Assert.True(DiscussionGroupingPolicy.CanRetainAssignment(Old(28), Old(DiscussionGroupingPolicy.ContextRevision(9))));
-        Assert.True(DiscussionGroupingPolicy.CanRetainAssignment(Old(12), Old(DiscussionGroupingPolicy.ContextRevision(8))));
-        Assert.True(DiscussionGroupingPolicy.CanRetainAssignment(Old(5), Old(DiscussionGroupingPolicy.ContextRevision(7))));
-        // A shrunken discussion still loses its stale grouping.
-        Assert.False(DiscussionGroupingPolicy.CanRetainAssignment(Old(5), Old(DiscussionGroupingPolicy.ContextRevision(2))));
-        Assert.False(DiscussionGroupingPolicy.CanRetainAssignment(Old(20), Old(DiscussionGroupingPolicy.ContextRevision(7))));
+        // A legacy raw count is compared as its step, so the upgrade alone never frees a row to move.
+        var label = new DiscussionGroupLabel("a", "Lands of Lore inventory", "Lands of Lore", "Inventory", "layout");
+        bool Changed(int stored, int current) => DiscussionGroupingPolicy.MeaningChanged(label,
+            new("v9", [new("a", "Lands of Lore inventory", "agent", [], stored)], [label], ["Lands of Lore"], Now),
+            new("a", "Lands of Lore inventory", "agent", [], DiscussionGroupingPolicy.ContextRevision(current)));
+        Assert.False(Changed(28, 9));
+        Assert.False(Changed(12, 8));
+        Assert.False(Changed(5, 7));
+        Assert.False(Changed(5, 2));
+        Assert.True(Changed(2, 3));
+        Assert.True(Changed(5, 8));
     }
 
     [Fact]
@@ -906,6 +917,244 @@ public sealed class DiscussionGroupingTests
         Assert.Single(world.Records.Rows);
     }
 
+    // Stable membership: a row changes group only when its meaning changed, and never drops to Ungrouped.
+
+    private static string Assign(params (string Id, string Group)[] rows) => JsonSerializer.Serialize(new
+    {
+        assignments = rows.Select(row => new { discussionId = row.Id, group = row.Group, label = "Label " + row.Id, icon = "layout" }),
+        groups = rows.Select(row => row.Group).Where(group => group.Length > 0).Distinct().Select(group => new { name = group, icon = "cube" }),
+    });
+
+    private static string? GroupOf(DiscussionGroupingView view, string id) => view.Assignments.SingleOrDefault(a => a.DiscussionId == id)?.Group;
+    private static string? GroupOf(DiscussionGroupingSnapshot snapshot, string id) => snapshot.Assignments.SingleOrDefault(a => a.DiscussionId == id)?.Group;
+
+    [Theory]
+    [InlineData("Lands of Lore \u2014 Inventory")]
+    [InlineData("Lands of Lore\u2014Inventory")]
+    [InlineData("Lands of Lore \u2013 Inventory")]
+    [InlineData("Lands of Lore \u00B7 Inventory")]
+    [InlineData("Lands of Lore | Inventory")]
+    public void Typographic_separators_after_the_group_name_are_compacted(string label)
+    {
+        var result = DiscussionGroupingPolicy.Parse(Output.Replace("\"Inventory\"", JsonSerializer.Serialize(label)), Inputs, null, Now);
+        Assert.Equal("Inventory", result.Assignments.Single(a => a.DiscussionId == "a").Label);
+    }
+
+    [Fact]
+    public async Task Attaching_and_detaching_a_worktree_never_shows_a_grouped_row_ungrouped_or_moves_it()
+    {
+        var world = new World();
+        var saved = await world.Refresh();
+        world.AttachWorktree("a", "RedLeaf");
+        var attached = await world.Read();
+        Assert.Equal(saved.Assignments, attached.Assignments);
+        Assert.Equal(saved.Groups, attached.Groups);
+        Assert.NotEqual(attached.Fingerprint, attached.SourceFingerprint);
+
+        // The pass the repository change triggers suggests another group: repositories alone never move a row.
+        world.Gateway.Output = Assign(("a", "RedLeaf"), ("b", "Lands of Lore"));
+        world.Later();
+        var refreshed = await world.Refresh();
+        Assert.Equal(refreshed.Fingerprint, refreshed.SourceFingerprint);
+        Assert.Equal("Lands of Lore", GroupOf(refreshed, "a"));
+        Assert.Equal(["Lands of Lore"], refreshed.GroupOrder);
+
+        world.DetachWorktrees("a");
+        var detached = await world.Read();
+        Assert.Equal("Lands of Lore", GroupOf(detached, "a"));
+        Assert.Equal("Inventory", detached.Assignments.Single(a => a.DiscussionId == "a").Label);
+        Assert.NotEqual(detached.Fingerprint, detached.SourceFingerprint);
+        world.Gateway.Output = Assign(("a", "RedCompute"), ("b", ""));
+        world.Later();
+        var again = await world.Refresh();
+        Assert.All(again.Assignments, a => Assert.Equal("Lands of Lore", a.Group));
+        Assert.Equal(3, world.Gateway.Calls);
+    }
+
+    [Fact]
+    public async Task A_session_change_keeps_the_group_and_drops_only_the_session_bound_thumbnail()
+    {
+        var world = new World();
+        world.AttachSession("b", "session-1");
+        var saved = await world.Refresh();
+        Assert.Equal("b", Assert.Single(saved.Groups!).ThumbnailDiscussionId);
+
+        world.AttachSession("b", "session-2");
+        var moved = await world.Read();
+        Assert.Equal(saved.Assignments, moved.Assignments);
+        Assert.Null(Assert.Single(moved.Groups!).ThumbnailDiscussionId);
+        Assert.NotEqual(moved.Fingerprint, moved.SourceFingerprint);
+
+        world.Gateway.Output = Assign(("a", "Lands of Lore"), ("b", "Smart Home"));
+        world.Later();
+        var refreshed = await world.Refresh();
+        Assert.Equal("Lands of Lore", GroupOf(refreshed, "b"));
+        var hinted = world.PromptData()["existingAssignments"]!.AsArray().Single(a => a!["discussionId"]!.GetValue<string>() == "b")!;
+        Assert.True(hinted["groupFixed"]!.GetValue<bool>());
+    }
+
+    [Fact]
+    public async Task A_retitled_row_keeps_its_group_with_its_live_title_until_a_pass_may_move_it()
+    {
+        var world = new World();
+        await world.Refresh();
+        world.Discussion("a").Data["title"] = "Palette exploration";
+        var pending = await world.Read();
+        var row = pending.Assignments.Single(a => a.DiscussionId == "a");
+        Assert.Equal("Lands of Lore", row.Group);
+        Assert.Equal("Palette exploration", row.Label);
+        Assert.NotEqual(pending.Fingerprint, pending.SourceFingerprint);
+
+        // The model leaves the retitled row out: it stays grouped and still shows its live title.
+        world.Gateway.Output = Assign(("b", "Lands of Lore"));
+        world.Later();
+        var omitted = await world.Refresh();
+        Assert.Equal("Lands of Lore", GroupOf(omitted, "a"));
+        Assert.Equal("Palette exploration", omitted.Assignments.Single(a => a.DiscussionId == "a").Label);
+        Assert.Equal(omitted.Fingerprint, omitted.SourceFingerprint);
+
+        // Its meaning changed since the group was decided, so a later pass may still move it.
+        world.Discussion("b").Data["title"] = "Lands of Lore icon set";
+        world.Gateway.Output = Assign(("a", "Art"), ("b", "Lands of Lore"));
+        world.Later();
+        var movedPass = await world.Refresh();
+        var hinted = world.PromptData()["existingAssignments"]!.AsArray().Single(a => a!["discussionId"]!.GetValue<string>() == "a")!;
+        Assert.False(hinted["groupFixed"]!.GetValue<bool>());
+        Assert.Equal("Art", GroupOf(movedPass, "a"));
+        Assert.Equal("Label a", movedPass.Assignments.Single(a => a.DiscussionId == "a").Label);
+        Assert.Equal("Lands of Lore", GroupOf(movedPass, "b"));
+
+        // Once decided under the new title, the row is fixed again.
+        world.Add("c", "Something else");
+        world.Gateway.Output = Assign(("a", "Lands of Lore"), ("b", "Lands of Lore"), ("c", ""));
+        world.Later();
+        Assert.Equal("Art", GroupOf(await world.Refresh(), "a"));
+    }
+
+    [Fact]
+    public void Without_a_meaning_change_a_different_empty_or_missing_model_group_keeps_the_row()
+    {
+        var inputs = new GroupingInput[] { new("a", "Inventory", "agent", [], 1, "s1"), new("b", "Icons", "agent", [], 1), new("c", "Maps", "agent", [], 1) };
+        var first = DiscussionGroupingPolicy.Parse(Assign(("a", "Lands of Lore"), ("b", "Lands of Lore"), ("c", "Lands of Lore")), inputs, null, Now);
+        // Repositories, session and agent changes are not meaning changes.
+        var changed = new GroupingInput[] { inputs[0] with { Repositories = ["RedLeaf"], SessionId = "s2", AgentId = "other" }, inputs[1], inputs[2] };
+        var next = DiscussionGroupingPolicy.Parse(Assign(("a", "RedLeaf"), ("b", "")), changed, first, Now);
+        Assert.Equal("Lands of Lore", GroupOf(next, "a"));
+        Assert.Equal("Lands of Lore", GroupOf(next, "b"));
+        Assert.Equal("Lands of Lore", GroupOf(next, "c"));
+        Assert.Equal(["Lands of Lore"], next.GroupOrder);
+        // "Other" style headings are an empty choice too.
+        var generic = DiscussionGroupingPolicy.Parse(Assign(("a", "Other"), ("b", "General"), ("c", "Miscellaneous")), changed, next, Now);
+        Assert.All(generic.Assignments, a => Assert.Equal("Lands of Lore", a.Group));
+    }
+
+    [Fact]
+    public void A_context_step_increase_lets_the_model_move_a_row_and_then_fixes_it_again()
+    {
+        var inputs = new GroupingInput[] { new("a", "Inventory", "agent", [], 1), new("b", "Icons", "agent", [], 1) };
+        var first = DiscussionGroupingPolicy.Parse(Assign(("a", "Lands of Lore"), ("b", "Lands of Lore")), inputs, null, Now);
+        var grown = new GroupingInput[] { inputs[0] with { OpeningRevision = 3 }, inputs[1] };
+        // The grown row's first pass leaves it out: it stays, and its freedom to move is not spent.
+        var omitted = DiscussionGroupingPolicy.Parse(Assign(("b", "Lands of Lore")), grown, first, Now);
+        Assert.Equal("Lands of Lore", GroupOf(omitted, "a"));
+        var moved = DiscussionGroupingPolicy.Parse(Assign(("a", "Art"), ("b", "Art")), grown, omitted, Now);
+        Assert.Equal("Art", GroupOf(moved, "a"));
+        Assert.Equal("Lands of Lore", GroupOf(moved, "b"));
+        Assert.Equal(3, moved.Assignments.Single(a => a.DiscussionId == "a").DecidedRevision);
+        var settled = DiscussionGroupingPolicy.Parse(Assign(("a", "Games"), ("b", "Games")), grown, moved, Now);
+        Assert.Equal("Art", GroupOf(settled, "a"));
+        Assert.Equal("Lands of Lore", GroupOf(settled, "b"));
+    }
+
+    [Fact]
+    public async Task User_corrections_override_sticky_membership_in_both_directions()
+    {
+        var world = new World();
+        await world.Refresh();
+        var service = world.Service();
+        Assert.True(await service.CorrectAsync("owner", Human(), [new("a", null), new("b", "RedLeaf")], default));
+        world.Add("c", "A new topic");
+        world.Gateway.Output = Assign(("a", "Lands of Lore"), ("b", "Lands of Lore"), ("c", "Lands of Lore"));
+        world.Later();
+        var refreshed = await world.Refresh();
+        Assert.Null(GroupOf(refreshed, "a"));
+        Assert.Equal("RedLeaf", GroupOf(refreshed, "b"));
+        Assert.Equal("Lands of Lore", GroupOf(refreshed, "c"));
+    }
+
+    [Fact]
+    public async Task A_deleted_discussion_leaving_the_list_keeps_every_other_group_and_the_hints()
+    {
+        var world = new World();
+        world.Add("c", "Smart home lights");
+        world.Gateway.Output = Assign(("a", "Lands of Lore"), ("b", "Lands of Lore"), ("c", "Smart Home"));
+        await world.Refresh();
+        world.Entities.Items.Remove(world.Discussion("b"));
+        world.Add("d", "Another thread");
+
+        var cached = await world.Read();
+        Assert.Equal("Lands of Lore", GroupOf(cached, "a"));
+        Assert.Equal("Smart Home", GroupOf(cached, "c"));
+        Assert.DoesNotContain(cached.Assignments, a => a.DiscussionId == "b");
+        Assert.NotEqual(cached.Fingerprint, cached.SourceFingerprint);
+
+        world.Gateway.Output = Assign(("a", "Games"), ("c", ""), ("d", ""));
+        world.Later();
+        var refreshed = await world.Refresh();
+        Assert.Equal("Lands of Lore", GroupOf(refreshed, "a"));
+        Assert.Equal("Smart Home", GroupOf(refreshed, "c"));
+        var hints = world.PromptData()["existingAssignments"]!.AsArray().Select(a => a!["discussionId"]!.GetValue<string>()).Order().ToArray();
+        Assert.Equal(["a", "c"], hints);
+    }
+
+    [Fact]
+    public async Task A_member_leaving_by_becoming_confidential_still_discards_the_view_and_the_hints()
+    {
+        var world = new World();
+        await world.Refresh();
+        world.Discussion("b").Data["confidential"] = true;
+        var read = await world.Read();
+        Assert.Empty(read.Assignments);
+        Assert.Empty(read.GroupOrder);
+
+        world.Gateway.Output = Assign(("a", ""));
+        world.Later();
+        var cold = await world.Refresh();
+        Assert.Empty(world.PromptData()["existingAssignments"]!.AsArray());
+        Assert.Empty(world.PromptData()["existingGroups"]!.AsArray());
+        Assert.Null(GroupOf(cold, "a"));
+    }
+
+    [Fact]
+    public async Task A_stored_snapshot_without_decision_basis_loads_and_keeps_its_memberships()
+    {
+        var world = new World();
+        world.AddMessage("a", "Opening");
+        var saved = await world.Refresh();
+        var projection = world.Records.Rows[0].Data["projection"]!.AsObject();
+        foreach (var assignment in projection["assignments"]!.AsArray())
+        {
+            assignment!.AsObject().Remove("decidedTitle");
+            assignment.AsObject().Remove("decidedRevision");
+        }
+
+        var upgraded = await world.Service().ReadAsync("owner", Human(), default);
+        Assert.Equal(saved.Assignments, upgraded.Assignments);
+        Assert.Equal(upgraded.Fingerprint, upgraded.SourceFingerprint);
+
+        // Unchanged rows stay put; the stored input revision is the basis for the row that grew.
+        world.AddMessage("b", "First");
+        world.AddMessage("b", "Second");
+        world.AddMessage("b", "Third");
+        world.Gateway.Output = Assign(("a", "Games"), ("b", "Art"));
+        world.Later();
+        var refreshed = await world.Refresh();
+        Assert.Equal("Lands of Lore", GroupOf(refreshed, "a"));
+        Assert.Equal("Art", GroupOf(refreshed, "b"));
+        var stored = world.Records.Rows[^1].Data["projection"]!["assignments"]!.AsArray();
+        Assert.All(stored, a => Assert.NotNull(a!["decidedTitle"]));
+    }
+
     private sealed class GroupingClock : TimeProvider
     {
         private DateTimeOffset _now = Now;
@@ -967,6 +1216,14 @@ public sealed class DiscussionGroupingTests
             Entities.Items.Add(new(Guid.NewGuid(), "ai-session", sessionId, sessionId,
                 new JsonObject { ["session_id"] = sessionId, ["confidential"] = confidential }, Now, Now, null));
         }
+        public LeafEntity Discussion(string id) => Entities.Items.Single(e => e.Slug == DiscussionStore.Slug(id));
+        public void AttachWorktree(string id, string repository)
+        {
+            var items = (WorktreeAttachment.Read(Discussion(id).Data) ?? []).Append(
+                new WorktreeAttachment(repository.ToLowerInvariant(), repository, "main", $"C:/work/{id}/{repository}", Now));
+            Discussion(id).Data[WorktreeAttachment.DataKey] = WorktreeAttachment.ToJson(items);
+        }
+        public void DetachWorktrees(string id) => Discussion(id).Data[WorktreeAttachment.DataKey] = new JsonArray();
         public DiscussionGrouping Service(TimeProvider? time = null, ILogger<DiscussionGrouping>? logger = null)
             => new(new DiscussionStore(Entities, Messages), Records,
                 Agents, new RedComputeClient(Gateway), Entities, Messages, time: time ?? Clock, logger: logger);

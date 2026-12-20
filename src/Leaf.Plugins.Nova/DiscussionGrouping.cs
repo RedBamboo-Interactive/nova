@@ -16,7 +16,13 @@ namespace Leaf.Plugins.Nova;
 public sealed record GroupingInput(string Id, string Title, string? AgentId, string[] Repositories,
     int OpeningRevision = 0, string? SessionId = null);
 public sealed record DiscussionGroupCorrection(string DiscussionId, string? Group);
-public sealed record DiscussionGroupLabel(string DiscussionId, string SourceTitle, string? Group, string Label, string Icon, string? ThumbnailTarget = null);
+/// <param name="SourceTitle">The title the label was written for. A different live title makes the label stale.</param>
+/// <param name="DecidedTitle">Title when the group was last chosen or confirmed by a pass. Absent in older snapshots,
+/// where it falls back to <paramref name="SourceTitle"/>.</param>
+/// <param name="DecidedRevision">Context step when the group was last chosen or confirmed. Absent in older snapshots,
+/// where it falls back to the stored input's revision.</param>
+public sealed record DiscussionGroupLabel(string DiscussionId, string SourceTitle, string? Group, string Label, string Icon,
+    string? ThumbnailTarget = null, string? DecidedTitle = null, int? DecidedRevision = null);
 public sealed record DiscussionGroupVisual(string Name, string Icon, string? ThumbnailDiscussionId, string? ThumbnailTarget = null);
 public sealed record DiscussionGroupingSnapshot(string Fingerprint, GroupingInput[] Inputs,
     DiscussionGroupLabel[] Assignments, string[] GroupOrder, DateTimeOffset UpdatedAt, DiscussionGroupVisual[]? Groups = null);
@@ -59,25 +65,78 @@ public static class DiscussionGroupingPolicy
     public static string Fingerprint(GroupingInput[] inputs)
         => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("group-labels-v10:" + JsonSerializer.Serialize(inputs, Json))));
 
+    /// <summary>
+    /// A snapshot stays displayable while every discussion it covers is still eligible (open, chat, not
+    /// confidential, readable). Retention is by discussion id: repositories, session, agent, title and size may
+    /// change, which only makes the view stale so a pass runs. A retitled row keeps its group, not its label.
+    /// </summary>
     public static bool StillReadable(DiscussionGroupingSnapshot snapshot, GroupingInput[] current)
-    {
-        var byId = current.ToDictionary(d => d.Id, StringComparer.Ordinal);
-        return snapshot.Inputs.All(old => byId.TryGetValue(old.Id, out var now) && CanRetainAssignment(old, now));
-    }
+        => StillCovers(snapshot.Inputs, current);
 
     /// <summary>
-    /// A result is still safe to store when every discussion the model saw is still eligible with the
-    /// same identity. Added discussions and grown context only make it stale, and the next pass covers them.
+    /// A result is still safe to store when every discussion the model saw is still eligible. Changed identities,
+    /// added discussions and grown context only make it stale, and the next pass covers them.
     /// </summary>
     public static bool StillCovers(GroupingInput[] seen, GroupingInput[] current)
     {
-        var byId = current.ToDictionary(d => d.Id, StringComparer.Ordinal);
-        return seen.All(old => byId.TryGetValue(old.Id, out var now) && CanRetainAssignment(old, now));
+        var ids = current.Select(input => input.Id).ToHashSet(StringComparer.Ordinal);
+        return seen.All(old => ids.Contains(old.Id));
+    }
+
+    /// <summary>The title and context step at which a grouped row's group was last chosen or confirmed.</summary>
+    internal static (string Title, int Revision) GroupBasis(DiscussionGroupLabel assignment,
+        DiscussionGroupingSnapshot snapshot, GroupingInput current)
+    {
+        var stored = snapshot.Inputs.FirstOrDefault(input => input.Id == assignment.DiscussionId);
+        return (assignment.DecidedTitle ?? assignment.SourceTitle,
+            ContextRevision(assignment.DecidedRevision ?? stored?.OpeningRevision ?? current.OpeningRevision));
+    }
+
+    /// <summary>
+    /// The only signals that let a pass move a grouped row: its title changed, or its context crossed a later step
+    /// since its group was decided. Repositories, session and agent never do.
+    /// </summary>
+    public static bool MeaningChanged(DiscussionGroupLabel assignment, DiscussionGroupingSnapshot snapshot, GroupingInput current)
+    {
+        var (title, revision) = GroupBasis(assignment, snapshot, current);
+        return title != current.Title || ContextRevision(current.OpeningRevision) > revision;
+    }
+
+    /// <summary>
+    /// What a reader may see of retained assignments: a row whose title moved on keeps its group and icon but shows
+    /// its live title instead of the stale refined label. Decision bookkeeping stays server-side.
+    /// </summary>
+    internal static DiscussionGroupLabel[] Present(DiscussionGroupLabel[] assignments, GroupingInput[] current)
+    {
+        var titles = current.ToDictionary(input => input.Id, input => input.Title, StringComparer.Ordinal);
+        return assignments.Select(assignment => assignment with
+        {
+            Label = titles.TryGetValue(assignment.DiscussionId, out var title) && title != assignment.SourceTitle
+                ? title : assignment.Label,
+            DecidedTitle = null,
+            DecidedRevision = null,
+        }).ToArray();
+    }
+
+    /// <summary>
+    /// An output-index thumbnail only means something inside the session it was chosen from; a row that moved to
+    /// another session drops it, and so does any group that borrowed it.
+    /// </summary>
+    internal static DiscussionGroupingSnapshot WithoutThumbnails(DiscussionGroupingSnapshot snapshot, IReadOnlySet<string> ids)
+    {
+        if (ids.Count == 0) return snapshot;
+        return snapshot with
+        {
+            Assignments = snapshot.Assignments.Select(assignment => ids.Contains(assignment.DiscussionId)
+                ? assignment with { ThumbnailTarget = null } : assignment).ToArray(),
+            Groups = snapshot.Groups?.Select(group => group.ThumbnailDiscussionId is { } member && ids.Contains(member)
+                ? group with { ThumbnailDiscussionId = null, ThumbnailTarget = null } : group).ToArray(),
+        };
     }
 
     /// <summary>
     /// Prior choices for discussions that are still eligible, including rows whose title or session moved on.
-    /// They are suggestions for the model, never pinned memberships.
+    /// The model is told which memberships are fixed; <see cref="Parse"/> enforces it regardless.
     /// </summary>
     public static DiscussionGroupingSnapshot Hints(DiscussionGroupingSnapshot snapshot, GroupingInput[] current)
     {
@@ -91,14 +150,6 @@ public static class DiscussionGroupingPolicy
             Groups = snapshot.Groups?.Where(group => names.Contains(group.Name)).ToArray(),
         };
     }
-
-    // Growing context can make classification stale while its previous result stays visible. Revisions are
-    // compared as steps: snapshots saved before the step policy hold raw counts such as 20 or 28.
-    internal static bool CanRetainAssignment(GroupingInput left, GroupingInput right)
-        => left.Id == right.Id && left.Title == right.Title && left.AgentId == right.AgentId
-            && (left.SessionId is null || left.SessionId == right.SessionId)
-            && ContextRevision(left.OpeningRevision) <= ContextRevision(right.OpeningRevision) && left.Repositories is not null
-            && left.Repositories.SequenceEqual(right.Repositories, StringComparer.Ordinal);
 
     public static DiscussionGroupingSnapshot RetainOpen(DiscussionGroupingSnapshot snapshot, GroupingInput[] remaining)
     {
@@ -175,8 +226,9 @@ public static class DiscussionGroupingPolicy
         if (string.IsNullOrEmpty(group) || !label.StartsWith(group, StringComparison.OrdinalIgnoreCase)
             || label.Length == group.Length) return label;
         var next = label[group.Length];
-        if (!char.IsWhiteSpace(next) && !":-|/·–—".Contains(next)) return label;
-        var shortened = label[group.Length..].Trim().TrimStart(':', '-', '|', '/', '·', '–', '—').Trim();
+        // Middle dot, en dash and em dash, kept as escapes so the source stays plain ASCII.
+        if (!char.IsWhiteSpace(next) && !":-|/\u00B7\u2013\u2014".Contains(next)) return label;
+        var shortened = label[group.Length..].Trim().TrimStart(':', '-', '|', '/', '\u00B7', '\u2013', '\u2014').Trim();
         return shortened.Length > 0 ? shortened : label;
     }
 
@@ -234,24 +286,55 @@ public static class DiscussionGroupingPolicy
                 label.Length > 0 ? label : source.Title, icon, selected?.DiscussionId == id ? selected.Target : null));
         }
         if (assignments.Count == 0 && inputs.Length > 0) throw new JsonException("No usable grouping assignments");
-        // Existing meaningful memberships are stable when another thread arrives.
+        // A grouped row keeps its group until its meaning changes (title, or a later context step). Leaving it out
+        // or returning no group never ungroups it: only a user correction does, and corrections apply on top.
+        var decided = new HashSet<string>(StringComparer.Ordinal);
+        for (var index = 0; index < assignments.Count; index++)
+        {
+            var model = assignments[index];
+            var input = known[model.DiscussionId];
+            var revision = ContextRevision(input.OpeningRevision);
+            var old = previous?.Assignments.FirstOrDefault(a => a.DiscussionId == model.DiscussionId);
+            decided.Add(model.DiscussionId);
+            if (old is null)
+            {
+                assignments[index] = model.Group is null ? model : model with { DecidedTitle = input.Title, DecidedRevision = revision };
+                continue;
+            }
+            var group = model.Group;
+            string? decidedTitle = input.Title;
+            int? decidedRevision = revision;
+            if (old.Group is not null && !string.Equals(model.Group, old.Group, StringComparison.OrdinalIgnoreCase))
+            {
+                if (model.Group is null || !MeaningChanged(old, previous!, input))
+                {
+                    group = old.Group;
+                    (decidedTitle, decidedRevision) = GroupBasis(old, previous!, input);
+                }
+            }
+            else if (old.Group is not null) group = old.Group;
+            else if (group is null) (decidedTitle, decidedRevision) = (null, null);
+            var sameTitle = old.SourceTitle == input.Title;
+            assignments[index] = model with
+            {
+                Group = group,
+                // A row is named once per canonical title. Later passes, including those triggered by
+                // new messages, only place loose rows; rewording an unchanged title made the list flicker.
+                SourceTitle = sameTitle ? old.SourceTitle : model.SourceTitle,
+                Label = sameTitle ? old.Label : model.Label,
+                ThumbnailTarget = reviewed.Contains(old.DiscussionId) ? model.ThumbnailTarget : old.ThumbnailTarget,
+                DecidedTitle = decidedTitle,
+                DecidedRevision = decidedRevision,
+            };
+        }
+        // Grouped rows the model left out keep everything, including a stale label for a retitled row: readers see
+        // its live title until a pass names it again.
         foreach (var old in previous?.Assignments ?? [])
         {
-            if (!known.TryGetValue(old.DiscussionId, out var source) || old.SourceTitle != source.Title) continue;
-            var index = assignments.FindIndex(a => a.DiscussionId == old.DiscussionId);
-            if (index >= 0)
-            {
-                var assignment = assignments[index];
-                assignments[index] = assignment with
-                {
-                    Group = old.Group ?? assignment.Group,
-                    // A row is named once per canonical title. Later passes, including those triggered by
-                    // new messages, only place loose rows; rewording an unchanged title made the list flicker.
-                    Label = old.Label,
-                    ThumbnailTarget = reviewed.Contains(old.DiscussionId) ? assignment.ThumbnailTarget : old.ThumbnailTarget,
-                };
-            }
-            else if (old.Group is not null) assignments.Add(old);
+            if (old.Group is null || decided.Contains(old.DiscussionId) || !known.TryGetValue(old.DiscussionId, out var input)) continue;
+            var (title, revision) = GroupBasis(old, previous!, input);
+            assignments.Add(old with { DecidedTitle = title, DecidedRevision = revision });
+            decided.Add(old.DiscussionId);
         }
         var projectNames = assignments.Select(a => a.Group).OfType<string>().ToHashSet(StringComparer.Ordinal);
         var final = assignments.Select(a => a with { Label = CompactLabel(a.Label, a.Group) }).ToArray();
@@ -418,21 +501,30 @@ public sealed class DiscussionGrouping(
 
         var byId = inputs.ToDictionary(input => input.Id, StringComparer.Ordinal);
         var remaining = new List<GroupingInput>();
+        var movedSession = new HashSet<string>(StringComparer.Ordinal);
         foreach (var input in snapshot.Inputs)
         {
             if (byId.TryGetValue(input.Id, out var current))
             {
-                if (DiscussionGroupingPolicy.CanRetainAssignment(input, current)) remaining.Add(input);
+                // Still eligible, so its group stays visible whatever happened to its repositories, session, agent,
+                // title or size. The changed identity makes the view stale and a pass decides whether it moves.
+                remaining.Add(input);
+                if (input.SessionId is not null && input.SessionId != current.SessionId) movedSession.Add(input.Id);
                 continue;
             }
 
-            var closed = await store.GetAsync(input.Id, ct);
-            if (closed is null || closed.Id != input.Id || closed.Type != "chat" || closed.Confidential
-                || !DiscussionStatus.IsClosed(closed.Status) || !DiscussionAccessPolicy.CanRead(closed, context)) return null;
+            var left = await store.GetAsync(input.Id, ct);
+            // A deleted discussion has nothing left to protect: it simply leaves, and the rest survives.
+            if (left is null) continue;
+            // A row that still exists must have left by closing; becoming private, unreadable or another type
+            // discards everything derived alongside it.
+            if (left.Id != input.Id || left.Type != "chat" || left.Confidential
+                || !DiscussionStatus.IsClosed(left.Status) || !DiscussionAccessPolicy.CanRead(left, context)) return null;
         }
 
         // Keep the original stored dependencies so future privacy changes can invalidate the view.
-        return remaining.Count == snapshot.Inputs.Length ? snapshot : DiscussionGroupingPolicy.RetainOpen(snapshot, remaining.ToArray());
+        var retained = remaining.Count == snapshot.Inputs.Length ? snapshot : DiscussionGroupingPolicy.RetainOpen(snapshot, remaining.ToArray());
+        return DiscussionGroupingPolicy.WithoutThumbnails(retained, movedSession);
     }
 
     private DiscussionGroupingView View(string subject, GroupingInput[] inputs, DiscussionGroupingSnapshot? previous,
@@ -445,7 +537,7 @@ public sealed class DiscussionGrouping(
         var nextPass = _passStartedAt.TryGetValue(subject, out var started) ? SecondsUntil(started + MinimumPassInterval, now) : 0;
         var fingerprint = DiscussionGroupingPolicy.Fingerprint(inputs);
         var view = new DiscussionGroupingView(fingerprint, inputs.Length == 0 ? fingerprint : valid && previous!.Groups is not null ? previous.Fingerprint : null,
-            valid ? previous!.Assignments : [], valid ? previous!.GroupOrder : [], valid ? previous!.UpdatedAt : null, retry, valid ? previous!.Groups : [],
+            valid ? DiscussionGroupingPolicy.Present(previous!.Assignments, inputs) : [], valid ? previous!.GroupOrder : [], valid ? previous!.UpdatedAt : null, retry, valid ? previous!.Groups : [],
             NextPassAfterSeconds: nextPass);
         return DiscussionGroupingPolicy.ApplyCorrections(view, inputs, corrections);
     }
@@ -477,8 +569,8 @@ public sealed class DiscussionGrouping(
             if (view.RetryAfterSeconds > 0 || view.NextPassAfterSeconds > 0) return view with { AttemptFailed = false };
             _passStartedAt[subject] = _time.GetUtcNow();
             // Prior choices for still-eligible rows keep names and memberships stable across passes. They are
-            // only offered when every row that left the list is verified closed (display is not null), so
-            // nothing derived from a now-private source reaches the model.
+            // only offered when every row that left the list is verified closed or deleted (display is not null),
+            // so nothing derived from a now-private source reaches the model.
             var hints = stored is not null && display is not null ? DiscussionGroupingPolicy.Hints(stored, inputs) : null;
             string? provider = null;
             long? preparationMs = null;
@@ -550,6 +642,7 @@ public sealed class DiscussionGrouping(
             if (!DiscussionGroupingPolicy.StillCovers(inputs, checkedInputs))
                 return View(subject, checkedInputs, await ProjectAsync(stored, checkedInputs, context, ct), corrections);
 
+            var byInput = inputs.ToDictionary(input => input.Id, StringComparer.Ordinal);
             var promptInputs = inputs.Select(d => new
             {
                 discussionId = d.Id,
@@ -588,6 +681,10 @@ public sealed class DiscussionGrouping(
                 Choose useful sidebar categories using the title, repositories, opening user messages and recent final replies.
                 Later discussion can identify the project behind a generic request. Ignore incidental project mentions.
                 Respect userGroupChoice. A null group in that choice means the user wants the row ungrouped.
+                Prior placements are stable. In existingAssignments, a row with groupFixed true keeps its group: return
+                that same group for it. Only when groupFixed is false (its title changed or its conversation reached a
+                later stage) may you choose a different group, and only when the old one no longer fits. Repositories,
+                sessions and agents attaching or detaching never justify a move. Loose rows can join any group.
                 For engineering discussions, group by the project that owns the thing being changed.
                 An agent, model, harness, provider, editor, or other tool used in the work does not identify that project.
                 Codex is a harness, never an automatic sidebar group. Session scratch support implemented by
@@ -612,7 +709,12 @@ public sealed class DiscussionGrouping(
                     discussions = promptInputs,
                     existingGroups = hints?.GroupOrder ?? [],
                     existingGroupVisuals = (hints?.Groups ?? []).Select(group => new { group.Name, group.Icon }),
-                    existingAssignments = (hints?.Assignments ?? []).Select(a => new { a.DiscussionId, a.Group, a.Label, a.Icon }),
+                    existingAssignments = (hints?.Assignments ?? []).Select(a => new
+                    {
+                        a.DiscussionId, a.Group, a.Label, a.Icon,
+                        groupFixed = a.Group is not null && byInput.TryGetValue(a.DiscussionId, out var input)
+                            && !DiscussionGroupingPolicy.MeaningChanged(a, hints!, input),
+                    }),
                     imageCandidates = attachments.Select(image => new { image.Choice.Id, image.Choice.DiscussionId, image.Caption }),
                     allowedIcons = DiscussionGroupingPolicy.Icons,
                 }, Json);
