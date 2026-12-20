@@ -201,9 +201,20 @@ test("an anchored pane moves between windows through the dock: one grip, the doc
   assert.match(anchored, /onClose=\{close\}\s+transfer=\{transfer\}/)
   // A pane moving in lands in this window's first free slot, only while the list is loaded and the dock is on.
   assert.match(chatView, /const freeSlot = anchorsDocked && discussionListLoadState === "ready" \? firstFreeSlot\(anchors\.slots\) : null/)
-  assert.match(chatView, /match: panelId => isAnchorPanelId\(panelId\) \? anchorPanelId\(freeSlot\) : null/)
+  assert.match(chatView, /match: panelId => isDiscussionTransferId\(panelId\) \? anchorPanelId\(freeSlot\) : null/)
   assert.match(chatView, /return anchorStillOpen\(listed, id\) && anchors\.assign\(freeSlot, id\)/)
   assert.match(chatView, /useDiscussionReceiver\(discussionReceiver\)/)
   // An older shell without the receiver export leaves the page working.
   assert.match(chatView, /typeof useDockPanelReceiver === "function" \? useDockPanelReceiver : \(\) => \{\}/)
+})
+
+test("the centre discussion moves to another window by the dock's grip, left of its title, and the centre then empties", () => {
+  const header = chatView.slice(chatView.indexOf("const chatHeader = activeDiscussion && ("), chatView.indexOf("const chatHeader = activeDiscussion && (") + 3000)
+  // The dock's own grip component (no Nova look-alike), first in the header's leading slot, before the title.
+  assert.match(header, /leading=\{<>[\s\S]*?<CentreWindowGrip\s+panelId=\{CENTRE_TRANSFER_ID\}[\s\S]*?payload=\{\{ discussionId: activeDiscussion\.id \}\}\s+onMoved=\{\(\) => closeMovedCentre\(activeDiscussion\.id\)\}[\s\S]*?<EditableTitle/)
+  assert.match(chatView, /const CentreWindowGrip: typeof DockTransferGrip = typeof DockTransferGrip === "function" \? DockTransferGrip : \(\) => null/)
+  assert.doesNotMatch(header, /ph-dots-six-vertical/)
+  // f53d2ce: the source centre ends empty once the other window confirmed, and stays empty on its route.
+  assert.match(chatView, /navigate\("\/apps\/nova\/chat", \{ replace: true, state: \{ novaEmptyAfterPanelMove: true \} \}\)/)
+  assert.match(chatView, /cleared: centreCleared \|\| \(!requestedDiscussionId && location\.state\?\.novaEmptyAfterPanelMove === true\)/)
 })

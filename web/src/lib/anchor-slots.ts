@@ -24,6 +24,14 @@ export function isAnchorPanelId(panelId: string): boolean {
   return /^nova:anchor:\d+$/.test(panelId)
 }
 
+/** What the centre discussion moves to another window as: the receiver there docks it as an anchored pane. */
+export const CENTRE_TRANSFER_ID = "nova:centre"
+
+/** A discussion moving in from another window: an anchored pane, or that window's centre. */
+export function isDiscussionTransferId(panelId: string): boolean {
+  return panelId === CENTRE_TRANSFER_ID || isAnchorPanelId(panelId)
+}
+
 /** The discussion a pane moving in from another window carries: its id, or null for anything malformed. */
 export function transferredDiscussionId(payload: unknown): string | null {
   if (!payload || typeof payload !== "object") return null

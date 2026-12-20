@@ -9,7 +9,9 @@ import {
   assignSlot,
   firstFreeSlot,
   focusedPane,
+  CENTRE_TRANSFER_ID,
   isAnchorPanelId,
+  isDiscussionTransferId,
   freeSlot,
   keepAnchors,
   NO_ANCHORS,
@@ -183,4 +185,10 @@ test("a pane moving in from another window is recognised by its panel id and car
   for (const payload of [undefined, null, "art-review", {}, { discussionId: "" }, { discussionId: 7 }, { discussionId: "x".repeat(129) }]) {
     assert.equal(transferredDiscussionId(payload), null, JSON.stringify(payload))
   }
+})
+
+test("a discussion moving in is an anchored pane or another window's centre", () => {
+  assert.equal(isDiscussionTransferId(CENTRE_TRANSFER_ID), true)
+  assert.equal(isDiscussionTransferId(anchorPanelId(2)), true)
+  for (const id of ["nova:artifacts", "nova:centre:1", "centre", "list"]) assert.equal(isDiscussionTransferId(id), false, id)
 })

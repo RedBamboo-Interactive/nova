@@ -3,7 +3,7 @@ import { useState, useCallback, useContext, useDeferredValue, useEffect, useLayo
 import { useParams, useNavigate, useLocation } from "react-router-dom"
 import { JournalView } from "../components/journal/journal-view"
 import { JOURNAL_ROUTE, isJournalPath, journalPath } from "../lib/journal"
-import { MasterDetailLayout, PanelHeader, Tabs, TabsList, TabsTrigger, useDockController, useDockPanelReceiver, useToast, useUiEnvironment, type DockPanelReceiver } from "@redbamboo/ui"
+import { DockTransferGrip, MasterDetailLayout, PanelHeader, Tabs, TabsList, TabsTrigger, useDockController, useDockPanelReceiver, useToast, useUiEnvironment, type DockPanelReceiver } from "@redbamboo/ui"
 import { shouldAutoFocusComposer, useComposerFocusSettings, useOfflineSessionNodes } from "@redbamboo/chat"
 import { ConversationActionsMenu, EditableTitle, MESSAGE_PARAM, SessionInfoButton, ShareDialog, discussionShareSource, messageDeepLinkStep, useConversationShortcuts, useGoToMessage, useShare, useTitleUpdate, withoutMessageParam, usePushToTalkSettings } from "@redbamboo/chat"
 import { useBreadcrumbLabel, runUiSurfaceAction, useCommand, useUiSurface } from "@redbamboo/utility"
@@ -58,7 +58,7 @@ import { navigateCodeRed, useDiscussionTitleOf, usePaneActions, usePaneEnvironme
 import { useCentreMounted, useFocusOwner } from "../hooks/use-focus-owner"
 import { focusAnchoredPane as focusPane, focusOwnerStore } from "../lib/focus-owner"
 import { anchorsAvailable, useAnchorDragSource } from "../hooks/anchor-drag-source"
-import { ANCHOR_ICON, anchorStillOpen, anchorMenuState, anchorPanelId, anchorsOnScreen, firstFreeSlot, focusedPane, isAnchorPanelId, paneInputProps, pressOnSurface, routeCentre, slotOf, transferredDiscussionId } from "../lib/anchor-slots"
+import { ANCHOR_ICON, anchorStillOpen, anchorMenuState, anchorPanelId, anchorsOnScreen, firstFreeSlot, focusedPane, CENTRE_TRANSFER_ID, isDiscussionTransferId, paneInputProps, pressOnSurface, routeCentre, slotOf, transferredDiscussionId } from "../lib/anchor-slots"
 import type { DiscussionInfo } from "../lib/types"
 
 const COMPOSER_INPUT = '[data-slot="composer"] textarea'
@@ -193,9 +193,10 @@ export interface ChatViewProps {
   onDock?: () => void
 }
 
-/** A shell older than the dock's panel receiver has no export for it: panes then simply do not travel here. */
+/** A shell older than the dock's panel transfer has no exports for it: discussions then simply do not travel. */
 const useDiscussionReceiver: (receiver: DockPanelReceiver | null) => void =
   typeof useDockPanelReceiver === "function" ? useDockPanelReceiver : () => {}
+const CentreWindowGrip: typeof DockTransferGrip = typeof DockTransferGrip === "function" ? DockTransferGrip : () => null
 
 export function ChatView({
   presentation = "standard",
@@ -292,6 +293,16 @@ export function ChatView({
   } = disc
   // The centre's discussion, as DiscussionPane renders it.
   const activeView = viewOf(activeDiscussionId)
+  const centreForTransfer = useRef(activeDiscussionId)
+  useLayoutEffect(() => {
+    centreForTransfer.current = activeDiscussionId
+    return () => { centreForTransfer.current = null }
+  }, [activeDiscussionId])
+  const closeMovedCentre = useCallback((id: string) => {
+    if (centreForTransfer.current !== id) return
+    setCentreCleared(true)
+    navigate("/apps/nova/chat", { replace: true, state: { novaEmptyAfterPanelMove: true } })
+  }, [navigate])
 
   const { agents, getAgent, defaultAgentId, refreshAgents, avatarRevision } = useNovaAgents()
 
@@ -310,11 +321,12 @@ export function ChatView({
   const dockController = useDockController()
   const dockEnabled = !floating && (dockController?.enabled ?? false)
   const anchorsDocked = anchorsAvailable && dockEnabled
-  // An anchored pane another Nova window moves here (its dock grip or header dragged across, or Open in new
-  // window) lands in this window's first free slot; the dock records where it was dropped first.
+  // A discussion another Nova window moves here (an anchored pane by its dock grip or header, the centre by its
+  // grip, either dragged across or by Open in new window) lands in this window's first free slot; the dock
+  // records where it was dropped first.
   const freeSlot = anchorsDocked && discussionListLoadState === "ready" ? firstFreeSlot(anchors.slots) : null
   const discussionReceiver = useMemo<DockPanelReceiver | null>(() => freeSlot === null ? null : {
-    match: panelId => isAnchorPanelId(panelId) ? anchorPanelId(freeSlot) : null,
+    match: panelId => isDiscussionTransferId(panelId) ? anchorPanelId(freeSlot) : null,
     accept: (_panelId, payload, localId) => {
       const id = transferredDiscussionId(payload)
       if (!id || localId !== anchorPanelId(freeSlot)) return false
@@ -333,7 +345,7 @@ export function ChatView({
     centre: activeDiscussionId,
     order: getSidebarDiscussionOrder(discussions, null).map(discussion => discussion.id),
     anchored: journalOpen ? NO_ANCHORED : anchoredSet,
-    cleared: centreCleared,
+    cleared: centreCleared || (!requestedDiscussionId && location.state?.novaEmptyAfterPanelMove === true),
   })
   const defaultDiscussionId = centreRoute.fallback
   const synchronizedDiscussionId = resolveRequestedDiscussionId(
@@ -915,8 +927,21 @@ export function ChatView({
     {/* `contents`: the header lays out as before; the wrapper only hears the press that may drag it out. */}
     <div data-slot="nova-centre-header" className="contents" onPointerDown={anchorsDocked ? handleHeaderPointerDown : undefined}>
     <PanelHeader
-      leading={
-        liveHeartbeatTabs ? <div className="flex flex-1 min-w-0 self-stretch">{liveHeartbeatTabs}</div> : discussionClosed || owningApp ? (
+      leading={<>
+        {/* The dock's own grip, left of the title: dragged to another window or Open in new window, the
+            discussion docks there and this centre empties once that window confirmed. */}
+        {!floating && !journalOpen && !discussionClosed && !discussionSelectionPending && (
+          <CentreWindowGrip
+            panelId={CENTRE_TRANSFER_ID}
+            title={activeDisplayTitle || uiText("discussion")}
+            icon={ANCHOR_ICON}
+            tabs={false}
+            payload={{ discussionId: activeDiscussion.id }}
+            onMoved={() => closeMovedCentre(activeDiscussion.id)}
+            className="-ml-1"
+          />
+        )}
+        {liveHeartbeatTabs ? <div className="flex flex-1 min-w-0 self-stretch">{liveHeartbeatTabs}</div> : discussionClosed || owningApp ? (
           <span className="truncate text-sm font-medium text-contrast">{activeDisplayTitle || (activeDiscussion.type === "heartbeat" ? uiText("heartbeat") : uiText("untitledDiscussion"))}</span>
         ) : (
           <EditableTitle
@@ -928,8 +953,8 @@ export function ChatView({
             buttonTitle="Rename discussion"
             name="discussion-title"
           />
-        )
-      }
+        )}
+      </>}
     >
       {secondaryWindow && (
         <ChatHeaderAction
