@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useState } from "react"
 import { createPortal } from "react-dom"
 import { NOVA_PLUGIN_CSS_SCOPE } from "../lib/floating-css-scope"
-import { Button } from "@redbamboo/ui"
+import { Button, Switch } from "@redbamboo/ui"
 import { useRoomWake } from "../hooks/use-room-wake"
 import { useScreenWakeLock } from "../hooks/use-screen-wake-lock"
 import type { VoiceSessionPhase } from "../hooks/use-voice-session"
@@ -10,6 +10,7 @@ import { useUiText } from "../localization"
 import { HomeMusic, HomeWeather } from "./home-media"
 
 interface Props {
+  wakePreference?: { enabled: boolean; set: (value: boolean) => void }
   widget?: Readonly<Record<string, unknown>>
   agentName: string
   discussionName: string
@@ -28,16 +29,7 @@ interface Props {
   unavailable?: string | null
 }
 
-function Wave() {
-  return (
-    <span className="nova-home__wave" aria-hidden="true">
-      {[16, 38, 65, 40, 93, 69, 28, 44, 78, 100, 55, 36, 65, 39, 18].map((height, i) =>
-        <b key={i} style={{ height: height + "%" }} />)}
-    </span>
-  )
-}
-
-export function VoiceHome({ widget, agentName, discussionName, avatarUrl, useAmbience, phase, muted, status, error, caption,
+export function VoiceHome({ widget, wakePreference, agentName, discussionName, avatarUrl, useAmbience, phase, muted, status, error, caption,
   onStart, onStop, onMute, onBack, backdrop, unavailable }: Props) {
   const { t, locale } = useUiText()
   const [now, setNow] = useState(() => new Date())
@@ -48,25 +40,32 @@ export function VoiceHome({ widget, agentName, discussionName, avatarUrl, useAmb
   }, [widget])
 
   const idle = phase === "ready" || phase === "ended" || phase === "error"
-  const wake = useRoomWake(phase, !unavailable, () => onStart(true))
+  const wake = useRoomWake(phase, !unavailable, () => onStart(true), wakePreference?.enabled)
   const failed = wake.state === "failed" || wake.state === "unavailable"
-  const standby = wake.state !== "off" && !failed
-  useScreenWakeLock(standby && idle)
+  const armed = wake.state === "armed"
+  const pending = wake.state === "loading" || wake.state === "request"
+  const restoring = pending && wakePreference?.enabled
+  useScreenWakeLock((armed || pending) && idle)
   const phrase = wakePhrase
-  const off = idle ? wake.state !== "armed" && wake.state !== "request" : muted
-  const label = wake.state === "loading" ? t("homeLoadingWake")
+  const label = restoring ? null
+    : wake.state === "loading" ? t("homeLoadingWake")
     : wake.state === "request" ? t("homeOpening")
     : wake.state === "confirm" ? t("homeConfirm", { phrase })
+    : wake.state === "resume" ? t("homeResumeWake", { phrase })
     : failed ? t("homeFailed") : null
-  const hint = wake.state === "confirm" ? t("homeCost")
+  const hint = wake.state === "confirm" ? t(wakePreference ? "homeRememberWake" : "homeCost")
     : wake.state === "unavailable" ? t("homeWakeUnavailable")
     : wake.state === "failed" ? t("homePermission") : null
-  const micLabel = idle ? standby ? t("homeStop") : t("homeSetWake", { phrase })
-    : muted ? t("homeUnmute") : t("homeMute")
+  const micLabel = muted ? t("homeUnmute") : t("homeMute")
 
-  function stop() {
+  function disableWake() {
     wake.stop()
-    if (!idle) onStop()
+    if (wakePreference?.enabled) wakePreference.set(false)
+  }
+
+  function hangUp() {
+    wake.stop()
+    onStop()
   }
 
   const scene = (
@@ -74,11 +73,11 @@ export function VoiceHome({ widget, agentName, discussionName, avatarUrl, useAmb
       {!useAmbience && avatarUrl && <img className="nova-home__portrait" alt="" src={avatarUrl} />}
     </div>
   )
-  const mic = (
+  const mic = !idle && (
     <Button type="button" variant="ghost" className="nova-home__round"
-      disabled={!!unavailable || phase === "starting" || wake.state === "calling" && idle} aria-label={micLabel} title={micLabel}
-      onClick={idle ? standby ? stop : wake.confirm : onMute}>
-      <i aria-hidden="true" className={off ? "ph ph-microphone-slash" : "ph ph-microphone"} />
+      disabled={!!unavailable || phase === "starting"} aria-label={micLabel} title={micLabel}
+      onClick={onMute}>
+      <i aria-hidden="true" className={muted ? "ph ph-microphone-slash" : "ph ph-microphone"} />
     </Button>
   )
 
@@ -96,21 +95,43 @@ export function VoiceHome({ widget, agentName, discussionName, avatarUrl, useAmb
       {!idle && <div role="status"><strong>{status}</strong>{caption && <p>{caption}</p>}</div>}
       <div className="nova-home__actions">
         {idle ? <>
-          {wake.state === "confirm" && <Button className="nova-home__wake" variant="ghost" onClick={wake.arm}>
-            <Wave />{t("homeArm")}
-          </Button>}
-          {(!label || failed) && <Button disabled={!!unavailable || wake.state === "calling"} type="button" variant="ghost" className="nova-home__wake"
-            title={unavailable || discussionName}
-            onClick={() => {
-              if (!unavailable) { wake.stop(); onStart(false) }
-            }}>
-            <Wave />{unavailable || (wake.state === "armed" ? t("homeSay", { phrase }) : t("homeCallAgent", { agent: agentName }))}
-          </Button>}
-          {wake.state === "armed" && <span className="sr-only" role="status">{t("homeCue")}</span>}
-          {standby && label && <Button variant="ghost" className="nova-home__wake" onClick={stop}>{t("homeStop")}</Button>}
+          {wake.state === "confirm" ? <>
+            <Button type="button" className="nova-home__pill" onClick={() => wake.arm(() => wakePreference?.set(true))}>
+              {t("homeArm")}
+            </Button>
+            <Button type="button" variant="ghost" className="nova-home__pill" onClick={wake.stop}>{t("cancel")}</Button>
+          </> : pending && !restoring ? (
+            <Button type="button" variant="ghost" className="nova-home__pill" onClick={disableWake}>{t("cancel")}</Button>
+          ) : <>
+            <Button type="button" disabled={!!unavailable || wake.state === "calling"}
+              className="nova-voice-mode__control nova-voice-mode__control--call nova-home__pill"
+              title={unavailable || discussionName}
+              onClick={() => { wake.stop(); onStart(false) }}>
+              <i className="ph-bold ph-phone" aria-hidden="true" />
+              <span>{unavailable || t("homeCallAgent", { agent: agentName })}</span>
+            </Button>
+            <label className="nova-home__pill nova-home__wake" title={armed ? t("homeCue") : t("homeSetWake", { phrase })}>
+              {phrase}
+              {restoring ? (
+                <Button type="button" variant="ghost" size="icon-sm" onClick={disableWake} aria-label={t("cancel")} title={t("cancel")}>
+                  <i className="ph-bold ph-spinner animate-spin" aria-hidden="true" />
+                </Button>
+              ) : (
+                <Switch aria-label={phrase} checked={armed} disabled={!!unavailable || wake.state === "calling"}
+                  onCheckedChange={on => {
+                    if (!on) disableWake()
+                    else if (wakePreference?.enabled) wake.arm()
+                    else wake.confirm()
+                  }} />
+              )}
+            </label>
+            {armed && <span className="sr-only" role="status">{t("homeSay", { phrase })} {t("homeCue")}</span>}
+            {!armed && wakePreference?.enabled && (failed || wake.state === "resume" || phase === "error") &&
+              <Button type="button" variant="ghost" className="nova-home__pill" onClick={disableWake}>{t("homeDisableWake")}</Button>}
+          </>}
         </> : (
-          <Button type="button" variant="ghost" className="nova-home__wake" onClick={stop}>
-            <i className="ph-fill ph-stop" aria-hidden="true" />{t("homeStop")}
+          <Button type="button" variant="destructive" className="nova-voice-mode__control nova-voice-mode__control--end nova-home__pill" onClick={hangUp}>
+            <i className="ph-bold ph-phone-disconnect" aria-hidden="true" />{t("homeHangUp")}
           </Button>
         )}
         {!onBack && mic}

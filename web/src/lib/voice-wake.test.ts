@@ -3,9 +3,23 @@ import { readFileSync } from "node:fs"
 import test from "node:test"
 import { runInNewContext } from "node:vm"
 import { createKeywordSpotter } from "@sherpaw/kws/node"
-import { wakeConfig, wakePhrase, wakeRate } from "./voice-wake.ts"
+import { microphoneAlreadyGranted, wakeConfig, wakePhrase, wakeRate } from "./voice-wake.ts"
 
 const pack = readFileSync(new URL("../../public/wake/gigaspeech-en-int8.bin", import.meta.url))
+
+test("Home can only restore listening with an existing microphone grant", async () => {
+  for (const state of ["granted", "denied", "prompt"] as const) {
+    const granted = await microphoneAlreadyGranted({
+      async query(descriptor) {
+        assert.equal(descriptor.name, "microphone")
+        return { state } as PermissionStatus
+      },
+    })
+    assert.equal(granted, state === "granted")
+  }
+  assert.equal(await microphoneAlreadyGranted(undefined), false)
+  assert.equal(await microphoneAlreadyGranted({ async query() { throw new TypeError("unsupported") } }), false)
+})
 
 test("the room model refuses an incomplete asset", () => {
   assert.throws(() => wakeConfig(new ArrayBuffer(128)), /Invalid wake model/)

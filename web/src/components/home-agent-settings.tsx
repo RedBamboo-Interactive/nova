@@ -10,11 +10,11 @@ import { useUiText } from "../localization"
 
 export function useHomeAgent() {
   const { user } = useAuth()
-  const store = useMemo(() => createLocalStore(`nova-home-agent:${user?.id}`, { agentId: "", useAmbience: false }), [user?.id])
-  const { agentId, useAmbience } = useLocalStore(store)
+  const store = useMemo(() => createLocalStore(`nova-home-agent:${user?.id}`, { agentId: "", useAmbience: false, wakeOnHome: false }), [user?.id])
+  const { agentId, useAmbience, wakeOnHome } = useLocalStore(store)
   const directory = useAgents()
   const selected = directory.getAgent(agentId || directory.defaultAgentId)
-  return { agents: directory.agents, selected, useAmbience: useAmbience === true, avatarRevision: directory.avatarRevision, store }
+  return { agents: directory.agents, selected, useAmbience: useAmbience === true, wakeOnHome: wakeOnHome === true, avatarRevision: directory.avatarRevision, store }
 }
 
 const discussions = "/api/apps/nova/discussions"

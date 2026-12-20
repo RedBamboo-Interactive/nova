@@ -5,6 +5,17 @@ export const wakeRate = 16000
 export const captureUrl = "/plugin-assets/nova/wake/capture.js"
 export const modelUrl = "/plugin-assets/nova/wake/gigaspeech-en-int8.bin"
 
+// Only an explicit interaction may prompt for a new microphone permission.
+export async function microphoneAlreadyGranted(permissions: Pick<Permissions, "query"> | undefined) {
+  try {
+    const microphone = await permissions?.query({ name: "microphone" as PermissionName })
+    return microphone?.state === "granted"
+  } catch {
+    // Some browsers support microphone capture but cannot query its permission.
+    return false
+  }
+}
+
 export function wakeConfig(data: ArrayBuffer) {
   // Offsets in the concatenated upstream INT8 pack. See public/wake/NOTICE.txt.
   const metadata = {

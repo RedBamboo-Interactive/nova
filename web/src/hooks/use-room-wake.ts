@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { getSettings } from "../lib/settings-store"
 import { buildVoiceAudioConstraints } from "../lib/voice-audio-devices"
-import { captureUrl, openWakeDetector, wakePhrase, wakeRate } from "../lib/voice-wake"
+import { captureUrl, microphoneAlreadyGranted, openWakeDetector, wakePhrase, wakeRate } from "../lib/voice-wake"
 import type { VoiceSessionPhase } from "./use-voice-session"
 
-type WakeState = "off" | "confirm" | "loading" | "request" | "armed" | "calling" | "failed" | "unavailable"
+type WakeState = "off" | "confirm" | "loading" | "request" | "armed" | "calling" | "resume" | "failed" | "unavailable"
 
 // Only the visible room surface owns standby. The AudioContext survives a
 // wake call for its ready cue. The worker and microphone do not.
-export function useRoomWake(phase: VoiceSessionPhase, enabled: boolean, start: () => void) {
+export function useRoomWake(phase: VoiceSessionPhase, enabled: boolean, start: () => void, remember?: boolean) {
   const [state, setState] = useState<WakeState>("off")
   const context = useRef<AudioContext | null>(null)
   const capture = useRef<AbortController | null>(null)
@@ -28,7 +28,7 @@ export function useRoomWake(phase: VoiceSessionPhase, enabled: boolean, start: (
     setState(next)
   }, [release])
 
-  const listen = useCallback(async () => {
+  const listen = useCallback(async (automatic = false, onArmed?: () => void) => {
     if (capture.current || document.visibilityState !== "visible") return
     const control = new AbortController()
     capture.current = control
@@ -40,9 +40,22 @@ export function useRoomWake(phase: VoiceSessionPhase, enabled: boolean, start: (
     let timer = window.setTimeout(unavailable, 30000)
     signal.addEventListener("abort", () => window.clearTimeout(timer))
     try {
+      // Never present a fresh permission prompt on navigation or tab restore.
+      if (automatic) {
+        const granted = await microphoneAlreadyGranted(navigator.permissions)
+        if (signal.aborted) return
+        if (!granted) return stop("resume")
+      }
       const existing = context.current
       const ctx = context.current ??= new AudioContext({ sampleRate: wakeRate })
       if (ctx.sampleRate !== wakeRate || !ctx.audioWorklet) return unavailable()
+      // Autoplay policies may leave resume() pending until a user gesture.
+      if (automatic && ctx.state === "suspended") {
+        const retry = window.setTimeout(() => {
+          if (!signal.aborted && ctx.state === "suspended") stop("resume")
+        }, 750)
+        signal.addEventListener("abort", () => window.clearTimeout(retry), { once: true })
+      }
       // Register once per context, including after a normal call expiry.
       const [detector] = await Promise.all([
         openWakeDetector(signal),
@@ -98,6 +111,7 @@ export function useRoomWake(phase: VoiceSessionPhase, enabled: boolean, start: (
       source.connect(node).connect(ctx.destination) // The worklet has silent output.
       resetTimeout()
       setState("armed")
+      onArmed?.()
     } catch { if (openingMic) fail(); else unavailable() }
   }, [release, stop])
 
@@ -112,6 +126,21 @@ export function useRoomWake(phase: VoiceSessionPhase, enabled: boolean, start: (
       stop()
     }
   }, [stop])
+
+  // Only the Home dashboard supplies a saved choice. A discussion's voice
+  // panel must never inherit permission to listen for a different LIVE.
+  useLayoutEffect(() => {
+    if (remember === false) stop()
+    if (!remember || !enabled || (phase !== "ready" && phase !== "ended")) return
+    const restore = () => { void listen(true) }
+    document.addEventListener("visibilitychange", restore)
+    window.addEventListener("pageshow", restore)
+    restore()
+    return () => {
+      document.removeEventListener("visibilitychange", restore)
+      window.removeEventListener("pageshow", restore)
+    }
+  }, [enabled, listen, phase, remember, stop])
 
   useLayoutEffect(() => {
     if (!enabled || phase === "paused" || phase === "error" || phase === "degraded" || phase === "closing" || phase === "closed") stop()
@@ -132,14 +161,14 @@ export function useRoomWake(phase: VoiceSessionPhase, enabled: boolean, start: (
       tone.connect(gain).connect(ctx.destination)
       tone.start(now)
       tone.stop(now + 0.17)
-    } else if (phase === "ended") {
+    } else if (phase === "ended" && remember === undefined) {
       void listen()
     }
-  }, [phase, listen])
+  }, [phase, listen, remember])
 
   return {
     state, stop: () => stop(),
     confirm: () => setState("confirm"),
-    arm: () => { if (enabled && state === "confirm") void listen() },
+    arm: (onArmed?: () => void) => { if (enabled) void listen(false, onArmed) },
   }
 }

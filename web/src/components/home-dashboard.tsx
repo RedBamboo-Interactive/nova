@@ -43,7 +43,7 @@ function Dashboard({ surface, widget }: { surface: VoiceCallSurface; widget?: Re
   const { t } = useUiText()
   // The dashboard mounts after the shell's outlets. Older shells keep the scene inline.
   const [backdrop] = useState(() => document.querySelector<HTMLElement>('[data-slot="home-backdrop"]'))
-  const { selected, avatarRevision, useAmbience } = useHomeAgent()
+  const { selected, avatarRevision, useAmbience, wakeOnHome, store } = useHomeAgent()
   const { call, showPanel, mountPanel } = surface
   const { phase, captions, muted, delegating } = call
   const [lives, setLives] = useState<DiscussionInfo[] | null>(null)
@@ -101,6 +101,7 @@ function Dashboard({ surface, widget }: { surface: VoiceCallSurface; widget?: Re
 
   return (
     <VoiceHome widget={widget} key={current?.id} agentName={agentName} backdrop={backdrop} useAmbience={useAmbience} avatarUrl={avatarUrl} discussionName={title}
+      wakePreference={{ enabled: wakeOnHome, set: value => store.set({ wakeOnHome: value }) }}
       phase={ownsCall ? phase : "ready"} error={ownsCall ? call.error : null}
       muted={ownsCall && muted} status={voiceSessionStatusLabel(state)}
       caption={captions.speaker === "assistant" ? captions.assistant : captions.user}
