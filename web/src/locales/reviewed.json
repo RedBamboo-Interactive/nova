@@ -376,12 +376,20 @@
       "sourceHash": "ee52e9c356d0e3d0874c1fd5d1597549a77fb59f5e4b09c8d9cc1d143307cd60",
       "status": "machine-drafted"
     },
+    "homeCallReady": {
+      "sourceHash": "9563f254e877cb57941f3a9785d3517e3ab360dfad3b23db90d614436d002341",
+      "status": "machine-drafted"
+    },
     "homeChooseAgent": {
       "sourceHash": "7d5773a0033a3f80380674921b2aaabe53b3ba1dc7d6738ef5365949612451b1",
       "status": "machine-drafted"
     },
     "homeConfirm": {
       "sourceHash": "44bf9145b45851bf0d942f514650be32e0738fce321b647ce08a37c1e62c1c7b",
+      "status": "machine-drafted"
+    },
+    "homeConnecting": {
+      "sourceHash": "aae12a14adadad66a99974eff6feefe2d696ecbbf12ca95e4196693b19deb6d3",
       "status": "machine-drafted"
     },
     "homeCost": {
@@ -396,12 +404,28 @@
       "sourceHash": "bc73ed0ef0f9ee8b80cf4b7a5355c832531bc37d02f53c3cbca8ed5150928130",
       "status": "machine-drafted"
     },
+    "homeEnded": {
+      "sourceHash": "b2ddbe914ba470d6aced85908e495c27d04d5fad5919ee8957005055dd9087ac",
+      "status": "machine-drafted"
+    },
+    "homeEnding": {
+      "sourceHash": "64ee4a0986958be63c760b7f252de5f0c891fdbadbad9ddbe5d76a54daaaa123",
+      "status": "machine-drafted"
+    },
     "homeFailed": {
       "sourceHash": "f8cf06035585b2de9bea41b1f961f6469d4d070771fea77768f333a50b8d96cc",
       "status": "machine-drafted"
     },
     "homeHangUp": {
       "sourceHash": "4ceeaadd3db44b9bcb14cf149862357284f3a47b0fffe5c887e5a35d90a1f9dd",
+      "status": "machine-drafted"
+    },
+    "homeInterrupted": {
+      "sourceHash": "7c6c9adc1cae40405524d7f6c70cc2bf776c524fa63b35fc36f0aaee54261353",
+      "status": "machine-drafted"
+    },
+    "homeListening": {
+      "sourceHash": "e7b936dd202521502a8ba2a6ce2d62a2c562ce72c6271bacdacedae00a198499",
       "status": "machine-drafted"
     },
     "homeLive": {
@@ -422,6 +446,10 @@
     },
     "homeMute": {
       "sourceHash": "fb39bb569a87a9089a9a070bb71b37b0453916ab9ea2023071921b9a137fc6c7",
+      "status": "machine-drafted"
+    },
+    "homeMuted": {
+      "sourceHash": "7a0a72215e3b313d55e10982590fac3af6d6f541c08e015e7edc03944bbe6570",
       "status": "machine-drafted"
     },
     "homeNext": {
@@ -480,16 +508,36 @@
       "sourceHash": "9763ee8b9b6ff2eeec0d909037d0b6d5216961f8b27f1f30257c02c776054474",
       "status": "machine-drafted"
     },
+    "homeSpeaking": {
+      "sourceHash": "e675a027392c1427ec85e335f45098ec8e9aacce097de8791e4d3341ce127b1a",
+      "status": "machine-drafted"
+    },
+    "homeSpoken": {
+      "sourceHash": "a91ed8d714a12df17a8c6de4e4606c9d06ec5e6edec129c1721dd176053cd490",
+      "status": "machine-drafted"
+    },
     "homeStop": {
       "sourceHash": "6529dfdb139fd81d18bfa6ddf6cd71a9bd3aaa5937ff18369691f1be0edbc0f8",
+      "status": "machine-drafted"
+    },
+    "homeTranscript": {
+      "sourceHash": "08689f3f65b48f6d635b4a86ce02111d5e9ebda9d083f471c5fb4ff8013c5c1f",
       "status": "machine-drafted"
     },
     "homeUnmute": {
       "sourceHash": "de0ebadc5bf30660939c85434b83f431ddc80f34ed6f166e97349be2214ae694",
       "status": "machine-drafted"
     },
+    "homeWaiting": {
+      "sourceHash": "c4eefba8a138bd04c6dc8a38fd53b0cd501b4ed18ee84251efbee1701f094932",
+      "status": "machine-drafted"
+    },
     "homeWakeUnavailable": {
       "sourceHash": "89dd154b69f7aa5a6863568295f08f6824e44b9c2cc6bbecb436439f979deb4e",
+      "status": "machine-drafted"
+    },
+    "homeWorking": {
+      "sourceHash": "83acde771073da8e4bcadef98b722c246749a2089109262656b8bd232adfa157",
       "status": "machine-drafted"
     },
     "howMuchOfNovasWorkShowsUnder": {
@@ -1212,12 +1260,20 @@
       "sourceHash": "ee52e9c356d0e3d0874c1fd5d1597549a77fb59f5e4b09c8d9cc1d143307cd60",
       "status": "machine-drafted"
     },
+    "homeCallReady": {
+      "sourceHash": "9563f254e877cb57941f3a9785d3517e3ab360dfad3b23db90d614436d002341",
+      "status": "machine-drafted"
+    },
     "homeChooseAgent": {
       "sourceHash": "7d5773a0033a3f80380674921b2aaabe53b3ba1dc7d6738ef5365949612451b1",
       "status": "machine-drafted"
     },
     "homeConfirm": {
       "sourceHash": "44bf9145b45851bf0d942f514650be32e0738fce321b647ce08a37c1e62c1c7b",
+      "status": "machine-drafted"
+    },
+    "homeConnecting": {
+      "sourceHash": "aae12a14adadad66a99974eff6feefe2d696ecbbf12ca95e4196693b19deb6d3",
       "status": "machine-drafted"
     },
     "homeCost": {
@@ -1232,12 +1288,28 @@
       "sourceHash": "bc73ed0ef0f9ee8b80cf4b7a5355c832531bc37d02f53c3cbca8ed5150928130",
       "status": "machine-drafted"
     },
+    "homeEnded": {
+      "sourceHash": "b2ddbe914ba470d6aced85908e495c27d04d5fad5919ee8957005055dd9087ac",
+      "status": "machine-drafted"
+    },
+    "homeEnding": {
+      "sourceHash": "64ee4a0986958be63c760b7f252de5f0c891fdbadbad9ddbe5d76a54daaaa123",
+      "status": "machine-drafted"
+    },
     "homeFailed": {
       "sourceHash": "f8cf06035585b2de9bea41b1f961f6469d4d070771fea77768f333a50b8d96cc",
       "status": "machine-drafted"
     },
     "homeHangUp": {
       "sourceHash": "4ceeaadd3db44b9bcb14cf149862357284f3a47b0fffe5c887e5a35d90a1f9dd",
+      "status": "machine-drafted"
+    },
+    "homeInterrupted": {
+      "sourceHash": "7c6c9adc1cae40405524d7f6c70cc2bf776c524fa63b35fc36f0aaee54261353",
+      "status": "machine-drafted"
+    },
+    "homeListening": {
+      "sourceHash": "e7b936dd202521502a8ba2a6ce2d62a2c562ce72c6271bacdacedae00a198499",
       "status": "machine-drafted"
     },
     "homeLive": {
@@ -1258,6 +1330,10 @@
     },
     "homeMute": {
       "sourceHash": "fb39bb569a87a9089a9a070bb71b37b0453916ab9ea2023071921b9a137fc6c7",
+      "status": "machine-drafted"
+    },
+    "homeMuted": {
+      "sourceHash": "7a0a72215e3b313d55e10982590fac3af6d6f541c08e015e7edc03944bbe6570",
       "status": "machine-drafted"
     },
     "homeNext": {
@@ -1316,16 +1392,36 @@
       "sourceHash": "9763ee8b9b6ff2eeec0d909037d0b6d5216961f8b27f1f30257c02c776054474",
       "status": "machine-drafted"
     },
+    "homeSpeaking": {
+      "sourceHash": "e675a027392c1427ec85e335f45098ec8e9aacce097de8791e4d3341ce127b1a",
+      "status": "machine-drafted"
+    },
+    "homeSpoken": {
+      "sourceHash": "a91ed8d714a12df17a8c6de4e4606c9d06ec5e6edec129c1721dd176053cd490",
+      "status": "machine-drafted"
+    },
     "homeStop": {
       "sourceHash": "6529dfdb139fd81d18bfa6ddf6cd71a9bd3aaa5937ff18369691f1be0edbc0f8",
+      "status": "machine-drafted"
+    },
+    "homeTranscript": {
+      "sourceHash": "08689f3f65b48f6d635b4a86ce02111d5e9ebda9d083f471c5fb4ff8013c5c1f",
       "status": "machine-drafted"
     },
     "homeUnmute": {
       "sourceHash": "de0ebadc5bf30660939c85434b83f431ddc80f34ed6f166e97349be2214ae694",
       "status": "machine-drafted"
     },
+    "homeWaiting": {
+      "sourceHash": "c4eefba8a138bd04c6dc8a38fd53b0cd501b4ed18ee84251efbee1701f094932",
+      "status": "machine-drafted"
+    },
     "homeWakeUnavailable": {
       "sourceHash": "89dd154b69f7aa5a6863568295f08f6824e44b9c2cc6bbecb436439f979deb4e",
+      "status": "machine-drafted"
+    },
+    "homeWorking": {
+      "sourceHash": "83acde771073da8e4bcadef98b722c246749a2089109262656b8bd232adfa157",
       "status": "machine-drafted"
     },
     "howMuchOfNovasWorkShowsUnder": "1a08b8f8609a180802482fda42bb082b1e82f69cfe9c8be3a9bc189ce5c26c6a",
@@ -1874,12 +1970,20 @@
       "sourceHash": "ee52e9c356d0e3d0874c1fd5d1597549a77fb59f5e4b09c8d9cc1d143307cd60",
       "status": "machine-drafted"
     },
+    "homeCallReady": {
+      "sourceHash": "9563f254e877cb57941f3a9785d3517e3ab360dfad3b23db90d614436d002341",
+      "status": "machine-drafted"
+    },
     "homeChooseAgent": {
       "sourceHash": "7d5773a0033a3f80380674921b2aaabe53b3ba1dc7d6738ef5365949612451b1",
       "status": "machine-drafted"
     },
     "homeConfirm": {
       "sourceHash": "44bf9145b45851bf0d942f514650be32e0738fce321b647ce08a37c1e62c1c7b",
+      "status": "machine-drafted"
+    },
+    "homeConnecting": {
+      "sourceHash": "aae12a14adadad66a99974eff6feefe2d696ecbbf12ca95e4196693b19deb6d3",
       "status": "machine-drafted"
     },
     "homeCost": {
@@ -1894,12 +1998,28 @@
       "sourceHash": "bc73ed0ef0f9ee8b80cf4b7a5355c832531bc37d02f53c3cbca8ed5150928130",
       "status": "machine-drafted"
     },
+    "homeEnded": {
+      "sourceHash": "b2ddbe914ba470d6aced85908e495c27d04d5fad5919ee8957005055dd9087ac",
+      "status": "machine-drafted"
+    },
+    "homeEnding": {
+      "sourceHash": "64ee4a0986958be63c760b7f252de5f0c891fdbadbad9ddbe5d76a54daaaa123",
+      "status": "machine-drafted"
+    },
     "homeFailed": {
       "sourceHash": "f8cf06035585b2de9bea41b1f961f6469d4d070771fea77768f333a50b8d96cc",
       "status": "machine-drafted"
     },
     "homeHangUp": {
       "sourceHash": "4ceeaadd3db44b9bcb14cf149862357284f3a47b0fffe5c887e5a35d90a1f9dd",
+      "status": "machine-drafted"
+    },
+    "homeInterrupted": {
+      "sourceHash": "7c6c9adc1cae40405524d7f6c70cc2bf776c524fa63b35fc36f0aaee54261353",
+      "status": "machine-drafted"
+    },
+    "homeListening": {
+      "sourceHash": "e7b936dd202521502a8ba2a6ce2d62a2c562ce72c6271bacdacedae00a198499",
       "status": "machine-drafted"
     },
     "homeLive": {
@@ -1920,6 +2040,10 @@
     },
     "homeMute": {
       "sourceHash": "fb39bb569a87a9089a9a070bb71b37b0453916ab9ea2023071921b9a137fc6c7",
+      "status": "machine-drafted"
+    },
+    "homeMuted": {
+      "sourceHash": "7a0a72215e3b313d55e10982590fac3af6d6f541c08e015e7edc03944bbe6570",
       "status": "machine-drafted"
     },
     "homeNext": {
@@ -1978,16 +2102,36 @@
       "sourceHash": "9763ee8b9b6ff2eeec0d909037d0b6d5216961f8b27f1f30257c02c776054474",
       "status": "machine-drafted"
     },
+    "homeSpeaking": {
+      "sourceHash": "e675a027392c1427ec85e335f45098ec8e9aacce097de8791e4d3341ce127b1a",
+      "status": "machine-drafted"
+    },
+    "homeSpoken": {
+      "sourceHash": "a91ed8d714a12df17a8c6de4e4606c9d06ec5e6edec129c1721dd176053cd490",
+      "status": "machine-drafted"
+    },
     "homeStop": {
       "sourceHash": "6529dfdb139fd81d18bfa6ddf6cd71a9bd3aaa5937ff18369691f1be0edbc0f8",
+      "status": "machine-drafted"
+    },
+    "homeTranscript": {
+      "sourceHash": "08689f3f65b48f6d635b4a86ce02111d5e9ebda9d083f471c5fb4ff8013c5c1f",
       "status": "machine-drafted"
     },
     "homeUnmute": {
       "sourceHash": "de0ebadc5bf30660939c85434b83f431ddc80f34ed6f166e97349be2214ae694",
       "status": "machine-drafted"
     },
+    "homeWaiting": {
+      "sourceHash": "c4eefba8a138bd04c6dc8a38fd53b0cd501b4ed18ee84251efbee1701f094932",
+      "status": "machine-drafted"
+    },
     "homeWakeUnavailable": {
       "sourceHash": "89dd154b69f7aa5a6863568295f08f6824e44b9c2cc6bbecb436439f979deb4e",
+      "status": "machine-drafted"
+    },
+    "homeWorking": {
+      "sourceHash": "83acde771073da8e4bcadef98b722c246749a2089109262656b8bd232adfa157",
       "status": "machine-drafted"
     },
     "howMuchOfNovasWorkShowsUnder": {

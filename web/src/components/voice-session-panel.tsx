@@ -42,7 +42,8 @@ interface Props {
   transcriptRows: VoiceTranscriptRow[]
   transcriptLegacy?: boolean
   transcriptAnnouncement?: string
-  returnFocusRef: RefObject<HTMLButtonElement | null>
+  inlineHome?: boolean
+  returnFocusRef?: RefObject<HTMLButtonElement | null>
   discussionId?: string | null
   discussionName?: string
   rooms?: VoiceDestination[]
@@ -99,6 +100,12 @@ export function voiceSessionPanelProps(call: ReturnType<typeof useVoiceSession>)
   }
 }
 
+const homeStatus = {
+  ready: "homeCallReady", listening: "homeListening", connecting: "homeConnecting",
+  speaking: "homeSpeaking", working: "homeWorking", muted: "homeMuted",
+  interrupted: "homeInterrupted", ending: "homeEnding", ended: "homeEnded", error: "homeFailed",
+} as const
+
 const ACTIVITY_TAIL_MS = 850
 const VOICE_PANE_QUERY = "(min-width: 1024px)"
 
@@ -148,10 +155,10 @@ function useRecentActivity(value: string) {
 export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedAt, error,
   delegating, userCaption, assistantCaption, captionSpeaker, transcriptRows, transcriptLegacy, transcriptAnnouncement,
   rooms = [], roomAddresses = [], destination = null, setDestination,
-  returnFocusRef, discussionId, discussionName, activeSelection, activeAvatarMode, toolDetails, loadTranscriptPayload,
+  inlineHome = false, returnFocusRef, discussionId, discussionName, activeSelection, activeAvatarMode, toolDetails, loadTranscriptPayload,
   getTranscriptPayloadDownloadUrl, onApplyVoice, onStart, onHomeStart, onMute, onEnd, onClose, onMinimize, onFloat,
   visualSurface, visualModes, visualError, floating, onOpenDiscussion, readPlaybackSpectrum }: Props) {
-  const settings = useVoiceCallSettings(discussionId ?? null)
+  const settings = useVoiceCallSettings(inlineHome ? null : discussionId ?? null)
   const elapsed = useCallElapsed(startedAt)
   const ui = useUiEnvironment()
   const [settingsPortal, setSettingsPortal] = useState<HTMLDivElement | null>(null)
@@ -172,14 +179,15 @@ export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedA
   const userActive = useRecentActivity(userCaption)
 
   useEffect(() => {
+    if (inlineHome) return
     const previousFocus = panelRef.current?.ownerDocument.activeElement as HTMLElement | null
     const focusTarget = endRef.current?.disabled ? panelRef.current : endRef.current
     focusTarget?.focus({ preventScroll: true })
     return () => {
-      const returnTarget = returnFocusRef.current ?? (previousFocus?.isConnected ? previousFocus : null)
+      const returnTarget = (returnFocusRef && returnFocusRef.current) ?? (previousFocus?.isConnected ? previousFocus : null)
       returnTarget?.focus({ preventScroll: true })
     }
-  }, [returnFocusRef])
+  }, [returnFocusRef, inlineHome])
 
   const connected = phase === "connected"
   const ended = phase === "ended"
@@ -190,11 +198,14 @@ export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedA
   const canConfigure = preCall || (!destination && (connected || phase === "degraded"))
   const callAction = canStart ? "Start voice call" : connecting ? "Cancel call" : "End voice session"
   const needsPipeline = destination && settings.selection && settings.selection.provider !== "voice-pipeline"
-  const action = destination && !connecting ? (canStart ? "Join room" : "Leave room") : callAction
+  const onHome = inlineHome || home
+  const action = onHome ? t(connecting ? "cancel" : "homeHangUp")
+    : destination && !connecting ? (canStart ? "Join room" : "Leave room") : callAction
   const listening = destination ? (muted ? "Resume listening" : "Pause listening") : undefined
+  const micAction = onHome ? t(muted ? "homeUnmute" : "homeMute") : listening
   const roomTitle = destination && !canStart ? destination.server + " / " + destination.channel : null
   const visualState = resolveVoiceSessionVisualState({ phase, muted, delegating, assistantActive, userActive, playbackActive })
-  const status = destination && muted ? "Paused" : voiceSessionStatusLabel(visualState)
+  const status = onHome ? t(homeStatus[visualState]) : destination && muted ? "Paused" : voiceSessionStatusLabel(visualState)
   const visibleRows = useVoiceCaptionReveal(transcriptRows, ui.window, ended)
   const displayMessages = useMemo(() => projectVoiceMessages(visibleRows, rebuildBlocks), [visibleRows])
   const resolveSpeaker = useMemo(() => voiceSenders(visibleRows), [visibleRows])
@@ -224,6 +235,107 @@ export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedA
     controls[nextIndex].focus()
   }
 
+  const timer = compact && startedAt ? <span className="nova-voice-mode__timer font-mono text-xs tabular-nums">{elapsed}</span> : null
+
+  // All presentations render the same call-only transcript, meter and controls.
+  const stage = (
+    <div className="nova-voice-stage__content relative z-10">
+      <section className="nova-voice-stage__portrait" aria-label={onHome ? agentName : "Voice call"}>
+        {avatarUrl ? <VoiceVisualImage className="nova-voice-stage__photo" fallback={avatarUrl} surface={visualSurface} /> : (
+          <div className="nova-voice-stage__placeholder" aria-hidden="true"><i className="ph ph-waveform" /></div>
+        )}
+        {!onHome && timer}
+        <div className="nova-voice-stage__overlay">
+          {visualError && <p className="text-xs" role="status">{visualError}</p>}
+          {canStart && needsPipeline && <p className="text-xs" role="status">Select Leaf Voice to join a room.</p>}
+          <div className="min-w-0">
+            <div className="flex min-w-0 items-center gap-3">
+              <h3 className="truncate text-2xl font-semibold tracking-tight">{agentName}</h3>
+              {onHome && timer}
+            </div>
+            {canStart && setDestination && (rooms.length > 0 || roomAddresses.length > 0 || destination) ? (
+              <VoiceDestinationPicker rooms={rooms} addresses={roomAddresses} selected={destination} onChange={setDestination} />
+            ) : <div className="nova-voice-stage__status" role="status">
+              <div className="nova-voice-mode__meter" ref={meterRef} aria-hidden="true">
+                {Array.from({ length: voiceBandCount }, (_, band) => (
+                  <span key={band} style={{
+                    "--voice-bar": band,
+                    "--voice-depth": 1 - Math.abs(band - 2) / 2,
+                    "--voice-level": "var(--voice-band-" + band + ", 0)",
+                  } as CSSProperties} />
+                ))}
+              </div>
+              <span>{canStart && settings.reason ? "Check call settings" : status}</span>
+            </div>}
+          </div>
+          <div className="nova-voice-stage__controls">
+            {(compact || (onHome && connecting)) && !ended && (
+              <Button type="button" variant="outline" size="icon-lg" onClick={onMute} disabled={!connected}
+                className="nova-voice-mode__control nova-voice-mode__control--mute rounded-full"
+                data-active={muted || undefined} aria-pressed={muted} aria-label={micAction ?? (muted ? "Unmute microphone" : "Mute microphone")}
+                title={micAction ?? (muted ? "Unmute" : "Mute")}>
+                <i className={`ph-bold ${destination ? (muted ? "ph-play" : "ph-pause") : muted ? "ph-microphone-slash" : "ph-microphone"} text-xl`} aria-hidden="true" />
+              </Button>
+            )}
+            <Button
+              ref={endRef}
+              type="button"
+              variant={canStart ? "default" : connecting ? "outline" : "destructive"}
+              size={preCall ? "sm" : "icon-lg"}
+              onClick={canStart ? () => onStart(settings.selection, settings.avatarMode) : connecting ? onClose : onEnd}
+              disabled={canStart && !!discussionId && (!settings.canCall || !!needsPipeline)}
+              className={`nova-voice-mode__control nova-voice-mode__control--${canStart ? "call" : connecting ? "cancel" : "end"} rounded-full`}
+              aria-label={action}
+              title={action}
+            >
+              <i className={`ph-bold ${canStart ? "ph-phone" : "ph-phone-disconnect"} text-lg`} aria-hidden="true" />
+              {preCall && !onHome && <span>{connecting ? "Cancel" : destination ? "Join" : "Call"}</span>}
+            </Button>
+          </div>
+        </div>
+      </section>
+
+      {(ended || !canStart || displayMessages.length > 0) && (
+        <section className="nova-voice-stage__transcript" aria-label={t("homeTranscript")} data-slot="voice-session-transcript">
+          {displayMessages.length > 0 ? (
+            <div className="nova-voice-stage__history" tabIndex={0} aria-label={t("homeSpoken")}>
+              <ChatPanel
+                className="nova-voice-stage__chat"
+                messages={displayMessages}
+                resolveAgentInfo={resolveSpeaker}
+                isStreaming={false}
+                sessionId={null}
+                persistQueue={false}
+                hideComposer
+                disabled
+                placeholder=""
+                {...toolDetails}
+                loadTranscriptPayload={loadTranscriptPayload}
+                getTranscriptPayloadDownloadUrl={getTranscriptPayloadDownloadUrl}
+                renderEventDetails={renderVoiceEventDetails}
+              />
+            </div>
+          ) : !(transcriptLegacy && assistiveCaption) && (
+            <p className="nova-voice-stage__empty">{ended ? "No transcript for this call" : t("homeWaiting")}</p>
+          )}
+          {transcriptLegacy && assistiveCaption && (
+            <p className="nova-voice-stage__caption" aria-live="polite">{assistiveCaption}</p>
+          )}
+          <p className="sr-only" aria-live="polite" aria-atomic="true">{transcriptAnnouncement}</p>
+        </section>
+      )}
+
+      {error && <p className="nova-voice-mode__error rounded-xl border border-destructive-a30 bg-destructive-a10 px-3 py-2 text-sm text-destructive" role="alert">{error}</p>}
+    </div>
+  )
+  const homeStage = onHome && (
+    <div className="nova-voice-mode nova-voice-stage nova-home-call" data-presentation="home"
+      data-state={phase} data-visual-state={visualState} data-compact={compact}>
+      {stage}
+    </div>
+  )
+  if (inlineHome) return homeStage
+
   return (
     <div
       ref={panelRef}
@@ -245,12 +357,12 @@ export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedA
     >
       {home && homeSelection && onHomeStart ? (
         <VoiceHome key={discussionId} agentName={agentName} discussionName={discussionName || discussionId || ""}
-          avatarUrl={avatarUrl} phase={phase} muted={muted} status={status} error={error}
-          caption={assistiveCaption} onStart={wake => onHomeStart(homeSelection, wake)}
-          onStop={onEnd} onMute={onMute} onBack={() => {
+          avatarUrl={avatarUrl} phase={phase} error={error}
+          onStart={wake => onHomeStart(homeSelection, wake)}
+          onBack={() => {
             setHomeId(null)
             panelRef.current?.focus({ preventScroll: true })
-          }} />
+          }}>{homeStage}</VoiceHome>
       ) : <>
       {avatarUrl && <div className="nova-voice-stage__wash" aria-hidden="true"><img src={avatarUrl} alt="" /></div>}
       <header className="nova-voice-stage__header relative z-10 flex items-center justify-between gap-3">
@@ -311,91 +423,7 @@ export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedA
         </div>
       </header>
 
-      <main className="nova-voice-stage__content relative z-10">
-        <section className="nova-voice-stage__portrait" aria-label="Voice call">
-          {avatarUrl ? <VoiceVisualImage className="nova-voice-stage__photo" fallback={avatarUrl} surface={visualSurface} /> : (
-            <div className="nova-voice-stage__placeholder" aria-hidden="true"><i className="ph ph-waveform" /></div>
-          )}
-          {compact && startedAt && <span className="nova-voice-mode__timer font-mono text-xs tabular-nums">{elapsed}</span>}
-          <div className="nova-voice-stage__overlay">
-            {visualError && <p className="text-xs" role="status">{visualError}</p>}
-            {canStart && needsPipeline && <p className="text-xs" role="status">Select Leaf Voice to join a room.</p>}
-            <div className="min-w-0">
-              <h3 className="truncate text-2xl font-semibold tracking-tight">{agentName}</h3>
-              {canStart && setDestination && (rooms.length > 0 || roomAddresses.length > 0 || destination) ? (
-                <VoiceDestinationPicker rooms={rooms} addresses={roomAddresses} selected={destination} onChange={setDestination} />
-              ) : <div className="nova-voice-stage__status" role="status">
-                <div className="nova-voice-mode__meter" ref={meterRef} aria-hidden="true">
-                  {Array.from({ length: voiceBandCount }, (_, band) => (
-                    <span key={band} style={{
-                      "--voice-bar": band,
-                      "--voice-depth": 1 - Math.abs(band - 2) / 2,
-                      "--voice-level": "var(--voice-band-" + band + ", 0)",
-                    } as CSSProperties} />
-                  ))}
-                </div>
-                <span>{canStart && settings.reason ? "Check call settings" : status}</span>
-              </div>}
-            </div>
-            <div className="nova-voice-stage__controls">
-              {compact && !ended && (
-                <Button type="button" variant="outline" size="icon-lg" onClick={onMute} disabled={!connected}
-                  className="nova-voice-mode__control nova-voice-mode__control--mute rounded-full"
-                  data-active={muted || undefined} aria-pressed={muted} aria-label={listening ?? (muted ? "Unmute microphone" : "Mute microphone")}
-                  title={listening ?? (muted ? "Unmute" : "Mute")}>
-                  <i className={`ph-bold ${destination ? (muted ? "ph-play" : "ph-pause") : muted ? "ph-microphone-slash" : "ph-microphone"} text-xl`} aria-hidden="true" />
-                </Button>
-              )}
-              <Button
-                ref={endRef}
-                type="button"
-                variant={canStart ? "default" : connecting ? "outline" : "destructive"}
-                size={preCall ? "sm" : "icon-lg"}
-                onClick={canStart ? () => onStart(settings.selection, settings.avatarMode) : connecting ? onClose : onEnd}
-                disabled={canStart && !!discussionId && (!settings.canCall || !!needsPipeline)}
-                className={`nova-voice-mode__control nova-voice-mode__control--${canStart ? "call" : connecting ? "cancel" : "end"} rounded-full`}
-                aria-label={action}
-                title={action}
-              >
-                <i className={`ph-bold ${canStart ? "ph-phone" : "ph-phone-disconnect"} text-lg`} aria-hidden="true" />
-                {preCall && <span>{connecting ? "Cancel" : destination ? "Join" : "Call"}</span>}
-              </Button>
-            </div>
-          </div>
-        </section>
-
-        {(ended || !canStart || displayMessages.length > 0) && (
-          <section className="nova-voice-stage__transcript" aria-label="Live transcript" data-slot="voice-session-transcript">
-            {displayMessages.length > 0 ? (
-              <div className="nova-voice-stage__history" tabIndex={0} aria-label="Spoken messages">
-                <ChatPanel
-                  className="nova-voice-stage__chat"
-                  messages={displayMessages}
-                  resolveAgentInfo={resolveSpeaker}
-                  isStreaming={false}
-                  sessionId={null}
-                  persistQueue={false}
-                  hideComposer
-                  disabled
-                  placeholder=""
-                  {...toolDetails}
-                  loadTranscriptPayload={loadTranscriptPayload}
-                  getTranscriptPayloadDownloadUrl={getTranscriptPayloadDownloadUrl}
-                  renderEventDetails={renderVoiceEventDetails}
-                />
-              </div>
-            ) : !(transcriptLegacy && assistiveCaption) && (
-              <p className="nova-voice-stage__empty">{ended ? "No transcript for this call" : "Waiting for speech…"}</p>
-            )}
-            {transcriptLegacy && assistiveCaption && (
-              <p className="nova-voice-stage__caption" aria-live="polite">{assistiveCaption}</p>
-            )}
-            <p className="sr-only" aria-live="polite" aria-atomic="true">{transcriptAnnouncement}</p>
-          </section>
-        )}
-
-        {error && <p className="nova-voice-mode__error rounded-xl border border-destructive-a30 bg-destructive-a10 px-3 py-2 text-sm text-destructive" role="alert">{error}</p>}
-      </main>
+      {stage}
       <div ref={setSettingsPortal} />
       </>}
     </div>

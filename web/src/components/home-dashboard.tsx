@@ -12,7 +12,7 @@ import { useVoiceCallSurface, type VoiceCallSurface } from "../lib/voice-call-su
 import { useUiText } from "../localization"
 import { useVoiceCallSettings } from "./voice-call-settings"
 import { VoiceHome } from "./voice-home"
-import { resolveVoiceSessionVisualState, voiceSessionStatusLabel } from "./voice-session-visual"
+import { VoiceSessionPanel, voiceSessionPanelProps } from "./voice-session-panel"
 
 // The package hosts only the call controls. VoiceCallService remains the one call owner.
 export function HomeConversation({ context }: { context: Readonly<Record<string, unknown>> }) {
@@ -43,9 +43,9 @@ function Dashboard({ surface, widget }: { surface: VoiceCallSurface; widget?: Re
   const { t } = useUiText()
   // The dashboard mounts after the shell's outlets. Older shells keep the scene inline.
   const [backdrop] = useState(() => document.querySelector<HTMLElement>('[data-slot="home-backdrop"]'))
-  const { selected, avatarRevision, useAmbience, wakeOnHome, store } = useHomeAgent()
+  const { selected, avatarRevision, useAmbience, wakeOnHome, wakeConfirmed, store } = useHomeAgent()
   const { call, showPanel, mountPanel } = surface
-  const { phase, captions, muted, delegating } = call
+  const { phase } = call
   const [lives, setLives] = useState<DiscussionInfo[] | null>(null)
   const [revision, setRevision] = useState(0)
   useWsSubscribe(event => {
@@ -88,8 +88,6 @@ function Dashboard({ surface, widget }: { surface: VoiceCallSurface; widget?: Re
     if (showPanel && busy && phase === "error") call.stop()
   }, [showPanel, busy, phase, call.stop])
   useLayoutEffect(() => ownsCall ? mountPanel() : undefined, [mountPanel, ownsCall])
-  const state = resolveVoiceSessionVisualState({ phase, muted, delegating,
-    assistantActive: captions.speaker === "assistant", userActive: captions.speaker === "user" })
   const title = t("homeLive")
   const avatarUrl = active ? call.origin?.avatarUrl ?? undefined
     : selected?.avatarUrl ? versionedAvatarSrc(selected.avatarUrl, avatarRevision) : undefined
@@ -101,10 +99,9 @@ function Dashboard({ surface, widget }: { surface: VoiceCallSurface; widget?: Re
 
   return (
     <VoiceHome widget={widget} key={current?.id} agentName={agentName} backdrop={backdrop} useAmbience={useAmbience} avatarUrl={avatarUrl} discussionName={title}
-      wakePreference={{ enabled: wakeOnHome, set: value => store.set({ wakeOnHome: value }) }}
+      wakePreference={{ enabled: wakeOnHome, confirmed: wakeConfirmed,
+        set: value => store.set({ wakeOnHome: value, wakeConfirmed: true }) }}
       phase={ownsCall ? phase : "ready"} error={ownsCall ? call.error : null}
-      muted={ownsCall && muted} status={voiceSessionStatusLabel(state)}
-      caption={captions.speaker === "assistant" ? captions.assistant : captions.user}
       unavailable={active ? null : unavailable}
       onStart={wake => {
         if (!current || !selection || busy) return
@@ -112,7 +109,8 @@ function Dashboard({ surface, widget }: { surface: VoiceCallSurface; widget?: Re
           agentId: current.agentId ?? undefined, agentName, avatarUrl, aiSessionId: current.sessionId })) return
         void call.start(selection, false, "portrait", wake ?? "home")
       }}
-      onMute={call.toggleMute} onStop={call.end}
-    />
+    >
+      {ownsCall && <VoiceSessionPanel {...voiceSessionPanelProps(call)} inlineHome />}
+    </VoiceHome>
   )
 }

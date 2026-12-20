@@ -1067,3 +1067,133 @@
   .nova-home__actions button.nova-home__wake { --wake-travel: 5.34em; }
   .nova-home__actions .nova-home__pill { padding-inline: .6em; gap: .35em; }
 }
+
+/* The Home layout uses the same Voice transcript scroller and dock controls. */
+.nova-home__content[data-call] {
+  padding-inline: 5.75cqw;
+  overflow: hidden;
+}
+.nova-home__content[data-call] .nova-home__time { flex: none; margin-top: 1.5vh; }
+.nova-home__content[data-call] time { font-size: clamp(3.5rem,min(7cqw,11vh),9rem); }
+.nova-home__content[data-call] .nova-home__time p { font-size: clamp(1rem,1.45cqw,2rem); }
+.nova-home__content[data-call] .nova-home__rest {
+  min-height: 0;
+  flex: 1;
+  width: min(100%, clamp(28.5rem, 32cqw, 42rem));
+}
+.nova-home__scene[data-call][data-home-background="ambience"]::before {
+  background: linear-gradient(90deg,#15101de6,#15101fc4 31%,transparent 69%);
+}
+.nova-home-call.nova-voice-mode {
+  display: flex;
+  width: 100%;
+  min-height: 0;
+  flex: 1;
+  color: #fffbf8;
+  background: transparent;
+  font: 400 1rem/1.4 var(--font-sans);
+}
+.nova-home--widget .nova-home-call {
+  flex: none;
+  height: var(--home-conversation-height, min(70dvh, 42rem));
+  max-width: 42rem;
+  margin-top: auto;
+}
+.nova-home-call .nova-voice-stage__content { padding: 0; gap: 12px; }
+.nova-home-call .nova-voice-stage__transcript { order: -1; }
+.nova-home-call .nova-voice-stage__history [data-slot="chat-panel"].nova-voice-stage__chat {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+}
+.nova-home-call .nova-voice-stage__chat > div > .overflow-y-auto {
+  display: flex;
+  flex-direction: column;
+  overscroll-behavior: contain;
+}
+.nova-home-call .nova-voice-stage__chat > div > .overflow-y-auto > .max-w-3xl {
+  margin-block-start: auto;
+  width: 100%;
+  padding-inline: .5rem;
+}
+.nova-home-call .nova-voice-stage__chat [data-message-uid] { margin-inline: 0; margin-bottom: 1.15rem; }
+.nova-home-call .nova-voice-stage__chat [data-message-uid]:nth-last-child(1 of [data-message-uid]) { margin-bottom: 0; }
+.nova-home-call .nova-voice-stage__chat [data-chat-user-bubble] {
+  background: rgb(91 83 98 / .8);
+  backdrop-filter: blur(18px);
+  box-shadow: inset 0 0 0 1px #ffffff10;
+  max-width: 86%;
+  padding: .625rem .85rem;
+}
+.nova-home-call .nova-voice-stage__chat :is([data-chat-user-text],[data-chat-assistant-text]) {
+  color: #fffafa;
+  font: 400 clamp(1rem,1.25cqw,1.375rem)/1.42 var(--font-sans);
+  letter-spacing: -.015em;
+  text-wrap: pretty;
+}
+.nova-home-call .nova-voice-stage__chat [data-message-uid]:nth-last-child(1 of [data-message-uid]) [data-chat-assistant-text] {
+  font-size: clamp(1.09rem,1.4cqw,1.5rem);
+  font-weight: 550;
+}
+.nova-home-call .nova-voice-stage__empty { margin-top: auto; color: inherit; }
+.nova-home-call.nova-voice-stage .nova-voice-stage__portrait {
+  flex: none;
+  min-height: 4.75rem;
+  border-radius: 3rem;
+  align-items: center;
+  background: rgb(53 47 59 / .86);
+  border: 1px solid #ffffff2e;
+  backdrop-filter: blur(20px);
+  padding: .65rem .75rem;
+  gap: .65rem;
+}
+.nova-home-call .nova-voice-stage__portrait::after { display: none; }
+.nova-home-call .nova-voice-stage__portrait :is(.nova-voice-stage__photo,.nova-voice-stage__placeholder) {
+  position: static;
+  z-index: auto;
+  width: 3.125rem;
+  height: 3.125rem;
+  border-radius: 50%;
+  flex: none;
+}
+.nova-home-call .nova-voice-stage__overlay { padding: 0; align-items: center; min-width: 0; }
+.nova-home-call .nova-voice-stage__overlay h3 { font-size: 1.2rem; line-height: 1.35; }
+.nova-home-call .nova-voice-stage__status { gap: .38rem; font-size: .78rem; overflow-wrap: anywhere; }
+.nova-home-call .nova-voice-mode__meter { gap: 2px; flex: none; }
+.nova-home-call.nova-voice-stage .nova-voice-mode__timer {
+  position: static;
+  flex: none;
+  color: #ffffffb8;
+  background: none;
+  padding: 0;
+}
+.nova-home-call .nova-voice-stage__controls { flex: none; }
+.nova-home-call .nova-voice-stage__chat [data-message-uid]:has(+ [data-message-uid] [data-chat-assistant-text]):has([data-chat-assistant-text]) { margin-bottom: .55rem; }
+.nova-home-call .nova-voice-stage__chat [data-chat-assistant-text] p { text-wrap: inherit; }
+.nova-home-call .nova-voice-stage__transcript { mask-image: linear-gradient(transparent, black .75rem); }
+.nova-home-call.nova-voice-stage .nova-voice-stage__portrait .nova-voice-stage__photo {
+  transform: scale(1.5) translateY(16%);
+  clip-path: circle(33.33% at 50% 34%);
+  border-radius: 0;
+}
+@media (min-width: 48rem) {
+  .nova-home-call .nova-voice-stage__chat [data-message-uid] { margin-inline: .95rem; }
+}
+.nova-home-call .nova-voice-mode__error { color: #ffded7; background: #401919df; }
+@container (max-width: 42rem) {
+  .nova-home__content[data-call] { padding: 0 1.75cqw max(.45rem, env(safe-area-inset-bottom)); }
+  .nova-home__content[data-call] .nova-home__rest { width: min(100%,32rem); }
+  .nova-home__content[data-call] .nova-home__time { display: none; }
+  .nova-home__scene[data-call]::before, .nova-home__scene[data-call][data-home-background="ambience"]::before {
+    background: linear-gradient(180deg,transparent 6%,#19152499 15%,#1a1325c2 37%,#171221b0 65%,#15111fdd);
+  }
+  .nova-home-call .nova-voice-stage__chat [data-message-uid]:nth-last-child(1 of [data-message-uid]) [data-chat-assistant-text] { text-wrap: balance; }
+}
+@container (max-width: 21rem) {
+  .nova-home-call .nova-voice-stage__portrait :is(.nova-voice-stage__photo,.nova-voice-stage__placeholder) { height: 2.4rem; width: 2.4rem; }
+  .nova-home-call .nova-voice-stage__status { font-size: .72rem; }
+}
+@media (max-height: 35rem) {
+  .nova-home__content[data-call] .nova-home__time { display: none; }
+}

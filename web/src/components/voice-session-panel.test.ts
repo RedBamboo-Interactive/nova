@@ -105,3 +105,24 @@ test("voice motion has a reduced-motion path", () => {
   assert.match(cssSource, /@media \(prefers-reduced-motion: reduce\)/)
   assert.match(cssSource, /\.nova-voice-mode__meter span \{\s*animation: none;\s*transition: none;/)
 })
+
+test("Home mounts one owned Leaf Voice transcript, with no second media session or caption feed", () => {
+  const dashboard = readFileSync(new URL("./home-dashboard.tsx", import.meta.url), "utf8")
+  const home = readFileSync(new URL("./voice-home.tsx", import.meta.url), "utf8")
+  assert.match(dashboard, /ownsCall && <VoiceSessionPanel \{\.\.\.voiceSessionPanelProps\(call\)\} inlineHome/)
+  assert.doesNotMatch(dashboard, /useVoiceSession\(|captions\./)
+  assert.match(panelSource, /if \(inlineHome\) return homeStage/)
+  assert.equal(panelSource.match(/<ChatPanel\b/g)?.length, 1)
+  assert.match(home, /const controls = !idle \? children :/)
+  assert.doesNotMatch(home, /<ChatPanel|captionSpeaker|\.captions\b/)
+})
+
+test("turning off standby retains the device acknowledgment, and cancel does not opt in", () => {
+  const dashboard = readFileSync(new URL("./home-dashboard.tsx", import.meta.url), "utf8")
+  const home = readFileSync(new URL("./voice-home.tsx", import.meta.url), "utf8")
+  const settings = readFileSync(new URL("./home-agent-settings.tsx", import.meta.url), "utf8")
+  assert.match(settings, /wakeConfirmed: wakeConfirmed === true \|\| wakeOnHome === true/)
+  assert.match(dashboard, /store.set\(\{ wakeOnHome: value, wakeConfirmed: true \}\)/)
+  assert.match(home, /if \(armed \|\| pending\) disableWake\(\)\s+else if \(wakePreference\?\.confirmed \|\| confirmedHere\) enableWake\(\)\s+else wake.confirm\(\)/)
+  assert.match(home, /onClick=\{wake.stop\}>\{t\("cancel"\)\}/)
+})
