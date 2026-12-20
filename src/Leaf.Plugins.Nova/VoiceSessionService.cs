@@ -172,14 +172,12 @@ public sealed partial class VoiceSessionService(
         return await _discussionGate.RunAsync(discussion.Id, async () =>
         {
             var current = await store.GetAsync(discussion.Id, ct);
-            var requiresMutableDiscussion = relayTicket is not null || roomCall;
-            if (requiresMutableDiscussion || wake)
+            if (relayTicket is not null || roomCall || wake)
             {
                 if (current is null || current.OwnerId != discussion.OwnerId || current.AgentId != discussion.AgentId
                     || current.Confidential != discussion.Confidential)
                     return Json(404, new { error = "not_found" });
-                if (requiresMutableDiscussion
-                    && (DiscussionMutationPolicy.RejectSend(current) || DiscussionApplicationOwner.IsForeign(current)))
+                if (DiscussionMutationPolicy.RejectSend(current) || DiscussionApplicationOwner.IsForeign(current))
                     return Json(409, new { error = "discussion_read_only" });
                 if (wake && _bindings.Values.Any(binding => binding.DiscussionId == current.Id))
                     return Json(409, new { error = "voice_call_active" });

@@ -56,6 +56,22 @@ public sealed partial class EventDeliveryQueueTests
         Assert.Empty(fixture.World.Gateway.Paths);
     }
 
+    [Theory]
+    [InlineData("status", "archived")]
+    [InlineData("owner_plugin", "b226d917-e04f-4614-96d4-27274784020e")]
+    public async Task Direct_wake_cannot_start_a_call_in_a_read_only_discussion(string field, string value)
+    {
+        using var fixture = new VoiceFixture();
+        fixture.World.Entity.Data["owner_id"] = "wake-owner";
+        fixture.World.Entity.Data[field] = value;
+        await using var app = BuildVoiceRoutes(fixture);
+        var result = await VoiceRequestAsync(app, fixture.World.Discussion().Id, "voice-sessions/wake", "wake-owner",
+            new { offerSdp = "fixture", selection = new { provider = "voice-pipeline" } });
+        Assert.Equal(409, result.Status);
+        Assert.Equal("discussion_read_only", JsonSerializer.Deserialize<JsonElement>(result.Body).GetProperty("error").GetString());
+        Assert.Empty(fixture.World.Gateway.Paths);
+    }
+
     [Fact]
     public async Task Voice_wake_starts_device_call_and_ordinary_start_can_reconnect()
     {
