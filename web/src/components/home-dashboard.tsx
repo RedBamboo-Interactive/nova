@@ -14,7 +14,15 @@ import { useVoiceCallSettings } from "./voice-call-settings"
 import { VoiceHome } from "./voice-home"
 import { resolveVoiceSessionVisualState, voiceSessionStatusLabel } from "./voice-session-visual"
 
-// The shell owns navigation and startup. It can also run without Nova.
+// The package hosts only the call controls. VoiceCallService remains the one call owner.
+export function HomeConversation({ context }: { context: Readonly<Record<string, unknown>> }) {
+  const { user } = useAuth()
+  const surface = useVoiceCallSurface()
+  if (!user || !surface) return null
+  return <Dashboard key={user.id} surface={surface} widget={context} />
+}
+
+// Compatibility for shells that do not yet have the Home package.
 export function HomeDashboard() {
   const { pathname } = useLocation()
   const { user } = useAuth()
@@ -31,7 +39,7 @@ export function HomeDashboard() {
   )
 }
 
-function Dashboard({ surface }: { surface: VoiceCallSurface }) {
+function Dashboard({ surface, widget }: { surface: VoiceCallSurface; widget?: Readonly<Record<string, unknown>> }) {
   const { t } = useUiText()
   // The dashboard mounts after the shell's outlets. Older shells keep the scene inline.
   const [backdrop] = useState(() => document.querySelector<HTMLElement>('[data-slot="home-backdrop"]'))
@@ -92,7 +100,7 @@ function Dashboard({ surface }: { surface: VoiceCallSurface }) {
     : settings.loading ? t("loading") : !selection ? t("homeProvider") : null
 
   return (
-    <VoiceHome key={current?.id} agentName={agentName} backdrop={backdrop} useAmbience={useAmbience} avatarUrl={avatarUrl} discussionName={title}
+    <VoiceHome widget={widget} key={current?.id} agentName={agentName} backdrop={backdrop} useAmbience={useAmbience} avatarUrl={avatarUrl} discussionName={title}
       phase={ownsCall ? phase : "ready"} error={ownsCall ? call.error : null}
       muted={ownsCall && muted} status={voiceSessionStatusLabel(state)}
       caption={captions.speaker === "assistant" ? captions.assistant : captions.user}

@@ -33,7 +33,7 @@ async function prepareLive(agentId: string) {
   if (!homeLive(await read(), agentId)) throw new Error("LIVE unavailable")
 }
 
-export function HomeAgentSettings() {
+export function HomeAgentSettings({ agentOnly = false }: { agentOnly?: boolean }) {
   const { t } = useUiText()
   const { agents, selected, useAmbience, store } = useHomeAgent()
   const surface = useVoiceCallSurface()
@@ -68,7 +68,7 @@ export function HomeAgentSettings() {
         </div>
       </SettingRow>
       {failed && <p role="alert" className="text-sm text-destructive">{t("homeNoLive")}</p>}
-      <SettingRow label={t("homeBackground")}>
+      {!agentOnly && <SettingRow label={t("homeBackground")}>
         <Select value={useAmbience ? "ambience" : "avatar"} onValueChange={value => {
           if (value === "avatar" || value === "ambience") store.set({ useAmbience: value === "ambience" })
         }}>
@@ -80,7 +80,7 @@ export function HomeAgentSettings() {
             <SelectItem value="ambience">{t("homeAmbience")}</SelectItem>
           </SelectContent>
         </Select>
-      </SettingRow>
+      </SettingRow>}
     </div>
   )
 }

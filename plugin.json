@@ -95,7 +95,9 @@
         "target": "cap-voice-session",
         "slot": "extension-settings",
         "description": "Account-wide Voice preferences shared with Nova calls"
-      }
+      },
+      { "id": "home-conversation", "target": "home", "slot": "conversation", "description": "Voice controls for today's LIVE" },
+      { "id": "home-agent", "target": "home", "slot": "agent-settings", "description": "Agent to use on this device" }
     ],
     "settings": {}
   },

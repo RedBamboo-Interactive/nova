@@ -1,7 +1,7 @@
 import { createElement, Fragment } from "react"
 import type { LeafAppPlugin } from "@redbamboo/utility"
 import { HomeAgentSettings } from "./components/home-agent-settings"
-import { HomeDashboard } from "./components/home-dashboard"
+import { HomeConversation, HomeDashboard } from "./components/home-dashboard"
 import { NovaApp } from "./App"
 import { NovaAnchorsService } from "./components/nova-anchors"
 import { VoiceCallService } from "./components/voice-call-service"
@@ -39,7 +39,11 @@ export const plugin: LeafAppPlugin = {
     action: async () => { await runUiSurfaceAction(FLOATING_NOVA_SURFACE_ID, "open") },
   }] : [],
   settingsPanel: { Component: NovaSettingsPanel, sections: { home: HomeAgentSettings } },
-  extensions: { "voice-settings": VoiceSessionSettingsPanel },
+  extensions: {
+    "voice-settings": VoiceSessionSettingsPanel,
+    "home-conversation": HomeConversation,
+    "home-agent": () => createElement(HomeAgentSettings, { agentOnly: true }),
+  },
   // "Ask Nova about this" on entities, images and selected text.
   contextMenu: { providers: ASK_NOVA_PROVIDERS },
 }

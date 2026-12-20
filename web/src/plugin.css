@@ -706,6 +706,10 @@
   font-family: "Inter Variable", Inter, var(--font-sans);
   font-weight: 500;
 }
+.nova-home--widget {
+  display: contents;
+  container-type: normal;
+}
 .nova-home__scene {
   position: absolute;
   inset: 0;
