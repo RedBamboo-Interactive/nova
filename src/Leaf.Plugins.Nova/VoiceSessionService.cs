@@ -230,7 +230,8 @@ public sealed partial class VoiceSessionService(
             // The previous transport is fully drained above. Only now may a replacement
             // snapshot canonical history, otherwise phone-sleep reconnect can rewind.
             var historySnapshot = await redCompute.GetSessionAsync(sessionId, ct, tail: 100);
-            var history = BuildInitialHistory(historySnapshot);
+            var historyWindow = BuildInitialHistoryWindow(historySnapshot);
+            var history = historyWindow.Messages;
             var admission = new Dictionary<string, object?>
             {
                 ["offerSdp"] = offerSdp,
@@ -257,6 +258,7 @@ public sealed partial class VoiceSessionService(
                 var settled = history.Reverse().SkipWhile(turn => turn.Role != "assistant").Reverse().ToArray();
                 if (settled.Length > 10) admission["talkContinuity"] = settled.TakeLast(16).ToArray();
                 if (await ReadTalkMoodAsync(agent, ct) is { } mood) admission["talkMood"] = mood;
+                AddHistoryEndedAt(admission, historyWindow);
             }
             if (computeTicket is not null) admission["relayTicket"] = computeTicket;
             var result = await redCompute.CreateVoiceSessionAsync(admission, provenance, ct);
@@ -1562,8 +1564,19 @@ public sealed partial class VoiceSessionService(
     }
 
     internal static IReadOnlyList<VoiceHistoryMessage> BuildInitialHistory(SessionSnapshot? snapshot)
+        => BuildInitialHistoryWindow(snapshot).Messages;
+
+    /// <summary>The seeded voice history plus when its newest included turn was recorded.</summary>
+    internal sealed record InitialHistoryWindow(IReadOnlyList<VoiceHistoryMessage> Messages, DateTimeOffset? EndedAt);
+
+    /// <summary>
+    /// Same selection as <see cref="BuildInitialHistory"/>; <c>EndedAt</c> is the latest record
+    /// timestamp (UTC) among the records that fed the newest included turn. Commentary and other
+    /// ignored records never contribute. Null when there is no history or no record carries a time.
+    /// </summary>
+    internal static InitialHistoryWindow BuildInitialHistoryWindow(SessionSnapshot? snapshot)
     {
-        if (snapshot is null) return [];
+        if (snapshot is null) return new([], null);
         var turns = snapshot.Messages
             .Where(message => message.EventType == "text"
                 && message.Role is "user" or "assistant"
@@ -1573,36 +1586,52 @@ public sealed partial class VoiceSessionService(
             {
                 var ordered = group.OrderBy(message => message.Sequence ?? message.Id).ToList();
                 var role = ordered[0].Role;
-                var selected = role == "assistant" && ordered.Any(message => IsFinalPhase(message.Phase))
+                var selected = (role == "assistant" && ordered.Any(message => IsFinalPhase(message.Phase))
                     ? ordered.Where(message => IsFinalPhase(message.Phase))
                     : ordered.Where(message => message.Phase is null
-                        || !string.Equals(message.Phase, "commentary", StringComparison.OrdinalIgnoreCase));
+                        || !string.Equals(message.Phase, "commentary", StringComparison.OrdinalIgnoreCase))).ToList();
                 return new
                 {
                     Order = ordered.Min(message => message.Sequence ?? message.Id),
+                    EndedAt = selected.Select(RecordTime).Where(time => time is not null).Max(),
                     Message = new VoiceHistoryMessage(role,
                         string.Concat(selected.Select(message => message.Content)).Trim()),
                 };
             })
             .Where(turn => turn.Message.Content.Length > 0)
             .OrderBy(turn => turn.Order)
-            .Select(turn => turn.Message)
             .ToList();
 
         var selectedTurns = new List<VoiceHistoryMessage>();
+        DateTimeOffset? endedAt = null;
         var characters = 0;
         for (var index = turns.Count - 1; index >= 0 && selectedTurns.Count < 24; index--)
         {
-            var turn = turns[index];
+            var turn = turns[index].Message;
             var remaining = 24_000 - characters;
             if (remaining <= 0) break;
             var content = turn.Content.Length <= remaining ? turn.Content : turn.Content[^remaining..];
+            if (selectedTurns.Count == 0) endedAt = turns[index].EndedAt;
             selectedTurns.Add(new(turn.Role, content));
             characters += content.Length;
         }
         selectedTurns.Reverse();
-        return selectedTurns;
+        return new(selectedTurns, endedAt);
     }
+
+    /// <summary>Adds <c>talkHistoryEndedAt</c> (ISO 8601, UTC offset) when the seeded history has a known end.</summary>
+    internal static void AddHistoryEndedAt(IDictionary<string, object?> admission, InitialHistoryWindow window)
+    {
+        if (window.Messages.Count > 0 && window.EndedAt is { } endedAt)
+            admission["talkHistoryEndedAt"] = endedAt.ToUniversalTime()
+                .ToString("o", System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    private static DateTimeOffset? RecordTime(SessionMessage message)
+        => message.RecordCreatedAt?.ToUniversalTime()
+            ?? (message.Timestamp > DateTime.MinValue
+                ? new DateTimeOffset(DateTime.SpecifyKind(message.Timestamp, DateTimeKind.Utc))
+                : null);
 
     private static string TruncateForVoice(string content, int maxChars = 1_500)
         => content.Length <= maxChars ? content : content[..maxChars] + "\n[The full answer remains available in chat.]";

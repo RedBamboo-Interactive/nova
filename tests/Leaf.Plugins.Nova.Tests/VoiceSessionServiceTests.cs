@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Leaf.Sdk;
 using Leaf.Sdk.Services;
@@ -154,6 +155,62 @@ public sealed class VoiceSessionServiceTests
         var history = VoiceSessionService.BuildInitialHistory(snapshot);
 
         Assert.Equal("verified answer", history[^1].Content);
+    }
+
+    private static SessionMessage At(SessionMessage message, string utc)
+    {
+        message.RecordCreatedAt = DateTimeOffset.Parse(utc, System.Globalization.CultureInfo.InvariantCulture);
+        return message;
+    }
+
+    [Fact]
+    public void Initial_history_end_is_the_newest_included_turn_and_ignores_commentary()
+    {
+        var snapshot = new SessionSnapshot("Idle", null, null,
+        [
+            At(Message(1, "user", "question", "user-1"), "2026-12-21T17:30:00+00:00"),
+            At(Message(2, "assistant", "working", "assistant-1", "commentary"), "2026-12-21T17:31:00+00:00"),
+            At(Message(3, "assistant", "I'm going to start cooking", "assistant-1", "final"), "2026-12-21T17:36:23+00:00"),
+            At(Message(4, "assistant", "still thinking", "assistant-2", "commentary"), "2026-12-21T19:00:00+00:00"),
+        ]);
+
+        var window = VoiceSessionService.BuildInitialHistoryWindow(snapshot);
+
+        Assert.Equal(2, window.Messages.Count);
+        Assert.Equal(DateTimeOffset.Parse("2026-12-21T17:36:23+00:00"), window.EndedAt);
+    }
+
+    [Fact]
+    public void Initial_history_end_uses_latest_record_of_a_grouped_turn()
+    {
+        var snapshot = new SessionSnapshot("Idle", null, null,
+        [
+            At(Message(1, "assistant", "part one ", "a-1"), "2026-12-21T10:00:00+00:00"),
+            At(Message(2, "assistant", "part two", "a-1"), "2026-12-21T10:05:00+00:00"),
+        ]);
+
+        Assert.Equal(DateTimeOffset.Parse("2026-12-21T10:05:00+00:00"),
+            VoiceSessionService.BuildInitialHistoryWindow(snapshot).EndedAt);
+    }
+
+    [Fact]
+    public void Admission_carries_history_end_as_iso_8601_with_offset_and_omits_it_when_empty()
+    {
+        var snapshot = new SessionSnapshot("Idle", null, null,
+        [
+            At(Message(1, "assistant", "I'm going to start cooking", "a-1"), "2026-12-21T18:36:23+01:00"),
+        ]);
+        var admission = new Dictionary<string, object?>();
+        VoiceSessionService.AddHistoryEndedAt(admission, VoiceSessionService.BuildInitialHistoryWindow(snapshot));
+        var json = JsonSerializer.Serialize(admission);
+        using var doc = JsonDocument.Parse(json);
+        Assert.Equal("2026-12-21T17:36:23.0000000+00:00", doc.RootElement.GetProperty("talkHistoryEndedAt").GetString());
+
+        var empty = new Dictionary<string, object?>();
+        VoiceSessionService.AddHistoryEndedAt(empty, VoiceSessionService.BuildInitialHistoryWindow(
+            new SessionSnapshot("Idle", null, null, [])));
+        VoiceSessionService.AddHistoryEndedAt(empty, VoiceSessionService.BuildInitialHistoryWindow(null));
+        Assert.DoesNotContain("talkHistoryEndedAt", JsonSerializer.Serialize(empty));
     }
 
     [Fact]
