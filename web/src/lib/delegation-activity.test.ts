@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { delegationActivityLabel, delegationAnimationPaused, delegationSessionLabel, invalidatesDelegationActivity, unavailableDelegationActivity } from "./delegation-activity.ts"
+import { boundedRead, delegationActivityLabel, delegationAnimationPaused, delegationSessionLabel, invalidatesDelegationActivity, unavailableDelegationActivity, type ReadTimer } from "./delegation-activity.ts"
 import type { DiscussionDelegationActivity } from "./types.ts"
 
 function activity(...statuses: Exclude<DiscussionDelegationActivity["sessions"][number]["status"], "unavailable">[]): DiscussionDelegationActivity {
@@ -83,4 +83,33 @@ test("the sidebar indicator follows the activity row's priority", async () => {
   assert.deepEqual(discussionActivityIndicator("idle", { ...activity(), available: false, unknownCount: 1 }, []),
     { source: "delegations", label: "Delegation status unavailable", paused: true })
   assert.equal(discussionActivityIndicator("stopped", undefined, undefined).source, "none")
+})
+
+function manualTimer() {
+  const pending = new Map<number, () => void>()
+  let next = 0
+  const timer: ReadTimer = {
+    setTimeout: (callback) => { pending.set(++next, callback); return next },
+    clearTimeout: (handle) => { pending.delete(handle) },
+  }
+  return { timer, pending, fire: () => { for (const [handle, callback] of [...pending]) { pending.delete(handle); callback() } } }
+}
+
+test("a delegations read that never settles is abandoned at its bound, even when it ignores its signal", async () => {
+  const { timer, fire } = manualTimer()
+  let signal: AbortSignal | undefined
+  const read = boundedRead(s => { signal = s; return new Promise<never>(() => {}) }, 15_000, timer)
+  await Promise.resolve()
+  assert.equal(signal?.aborted, false)
+  fire()
+  await assert.rejects(read, (error: unknown) => error instanceof DOMException && error.name === "TimeoutError")
+  assert.equal(signal?.aborted, true, "the request itself is aborted too")
+})
+
+test("an answered read clears its bound and passes the answer and failures through", async () => {
+  const { timer, pending } = manualTimer()
+  assert.deepEqual(await boundedRead(async () => ({ live: 1 }), 15_000, timer), { live: 1 })
+  assert.equal(pending.size, 0)
+  await assert.rejects(boundedRead(async () => { throw new Error("502") }, 15_000, timer), /502/)
+  assert.equal(pending.size, 0)
 })

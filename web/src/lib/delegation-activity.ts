@@ -76,3 +76,30 @@ export function invalidatesDelegationActivity(type: string, data: Record<string,
     || type === "discussion.event" && (data.source === "delegation"
       || typeof data.source === "string" && data.source.startsWith("delegate:"))
 }
+
+/** A delegations read not answered by then is abandoned as unavailable; the next refresh asks again. */
+export const DELEGATION_READ_TIMEOUT_MS = 15_000
+
+export interface ReadTimer {
+  setTimeout(callback: () => void, delayMs: number): number
+  clearTimeout(handle: number): void
+}
+
+/**
+ * Bounds one read. Past `timeoutMs` its signal aborts and the returned promise rejects even
+ * when the read ignores the signal (the execution-token mint in front of a request takes
+ * none), so a request that never settles cannot hold every later refresh queued behind it.
+ */
+export function boundedRead<T>(read: (signal: AbortSignal) => Promise<T>, timeoutMs: number, timer: ReadTimer): Promise<T> {
+  const controller = new AbortController()
+  return new Promise<T>((resolve, reject) => {
+    const handle = timer.setTimeout(() => {
+      const reason = new DOMException(`The read did not answer within ${timeoutMs} ms`, "TimeoutError")
+      controller.abort(reason)
+      reject(reason)
+    }, timeoutMs)
+    Promise.resolve().then(() => read(controller.signal)).then(
+      value => { timer.clearTimeout(handle); resolve(value) },
+      error => { timer.clearTimeout(handle); reject(error) })
+  })
+}

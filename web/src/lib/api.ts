@@ -1,8 +1,11 @@
 import { createExecutionTokenClient } from "@redbamboo/utility"
 import { LEAF_INSTALLATION_ID_KEY, LEGACY_NOVA_DEVICE_ID_KEY } from "./work-step-preference"
+import { createRouteScopedExecutionClient } from "./route-scoped-execution"
 
 const BASE = ""
-export const novaExecution = createExecutionTokenClient("nova")
+// Nova's route and the shell services on other pages hold separate tokens; see route-scoped-execution.
+export const novaExecution = createRouteScopedExecutionClient("nova", createExecutionTokenClient,
+  () => globalThis.location?.pathname ?? "")
 
 function getDeviceId(): string {
   let id = localStorage.getItem(LEAF_INSTALLATION_ID_KEY) ?? localStorage.getItem(LEGACY_NOVA_DEVICE_ID_KEY)

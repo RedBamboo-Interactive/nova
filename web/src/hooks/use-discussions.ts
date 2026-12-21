@@ -38,7 +38,7 @@ import {
 } from "../lib/discussion-history-errors"
 import { LatestTaskCoordinator } from "@redbamboo/chat/latest-task-coordinator"
 import { readProviderRetry, type ProviderRetryStatus } from "@redbamboo/chat/provider-retry"
-import { invalidatesDelegationActivity, unavailableDelegationActivity } from "../lib/delegation-activity"
+import { boundedRead, DELEGATION_READ_TIMEOUT_MS, invalidatesDelegationActivity, unavailableDelegationActivity } from "../lib/delegation-activity"
 import {
   clearDiscussionArchivePending,
   getDiscussionList,
@@ -307,19 +307,26 @@ export function useDiscussions(eventResolver?: EventResolver) {
     }
     delegationRefreshDeferred.current = false
     return delegationReads.current.run("activity", async () => {
+      const fresh = freshDelegationRead.current
+      const changed = [...changedDelegationSessions.current]
       const query = new URLSearchParams()
-      if (freshDelegationRead.current) query.set("fresh", "true")
+      if (fresh) query.set("fresh", "true")
       freshDelegationRead.current = false
-      for (const id of changedDelegationSessions.current) query.append("sessionId", id)
+      for (const id of changed) query.append("sessionId", id)
       changedDelegationSessions.current.clear()
       try {
-        setDelegationActivity(await api.get<DelegationActivitySnapshot>(`/api/apps/nova/discussions/delegations?${query}`))
+        // Bounded: one read that never settles would hold every later refresh behind it.
+        setDelegationActivity(await boundedRead(signal => api.get<DelegationActivitySnapshot>(
+          `/api/apps/nova/discussions/delegations?${query}`, signal), DELEGATION_READ_TIMEOUT_MS, environment.window))
       } catch (error) {
+        // What an unanswered read asked for is still owed: the next read asks for it again.
+        if (fresh) freshDelegationRead.current = true
+        for (const id of changed) changedDelegationSessions.current.add(id)
         setDelegationActivity(previous => error instanceof ApiError && [401, 403, 404].includes(error.status)
           ? {} : unavailableDelegationActivity(previous))
       }
     })
-  }, [environment.document])
+  }, [environment.document, environment.window])
   useEffect(() => {
     const onVisible = () => {
       if (environment.document.visibilityState === "visible" && delegationRefreshDeferred.current)
