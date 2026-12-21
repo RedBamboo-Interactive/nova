@@ -15,7 +15,8 @@ export function useHomeAgent() {
   const directory = useAgents()
   const selected = directory.getAgent(agentId || directory.defaultAgentId)
   return { agents: directory.agents, selected, useAmbience: useAmbience === true, wakeOnHome: wakeOnHome === true,
-    wakeConfirmed: wakeConfirmed === true || wakeOnHome === true, avatarRevision: directory.avatarRevision, store }
+    wakeConfirmed: wakeConfirmed === true || wakeOnHome === true, avatarRevision: directory.avatarRevision, store,
+    agentResolved: !!selected || directory.loaded }
 }
 
 const discussions = "/api/apps/nova/discussions"

@@ -9,6 +9,10 @@ import type { VoiceSessionPhase } from "../hooks/use-voice-session"
 import { wakePhrase } from "../lib/voice-wake"
 import { useUiText } from "../localization"
 import { HomeMusic, HomeWeather } from "./home-media"
+import { HomePortrait } from "./home-portrait"
+
+// The Home package sizes its portrait's images; layers of a crossfade sit on top of each other.
+const widgetPortraitLayer = { position: "absolute", inset: 0 } as const
 
 interface Props {
   wakePreference?: { enabled: boolean; confirmed: boolean; set: (value: boolean) => void }
@@ -75,7 +79,7 @@ export function VoiceHome({ widget, wakePreference, agentName, discussionName, a
 
   const scene = (
     <div className="nova-home__scene" data-call={!idle || undefined} data-home-background={useAmbience ? "ambience" : "avatar"}>
-      {!useAmbience && avatarUrl && <img className="nova-home__portrait" alt="" src={avatarUrl} />}
+      {!useAmbience && avatarUrl && <HomePortrait className="nova-home__portrait" src={avatarUrl} />}
     </div>
   )
   const mode = !idle ? "call" : label ? "prompt" : "idle"
@@ -131,7 +135,7 @@ export function VoiceHome({ widget, wakePreference, agentName, discussionName, a
     return (
       <div className="nova-home nova-home--widget">
         {widget.portrait instanceof HTMLElement && avatarUrl && createPortal(
-          <img alt="" src={avatarUrl} />, widget.portrait,
+          <HomePortrait src={avatarUrl} style={widgetPortraitLayer} />, widget.portrait,
         )}
         {controls}
         {idle && error && <p role="alert">{error}</p>}

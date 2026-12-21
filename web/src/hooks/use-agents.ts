@@ -8,6 +8,8 @@ import type { AgentInfo } from "../lib/types"
 export function useAgents() {
   const environment = useUiEnvironment()
   const [{ agents, avatarRevision }, setSnapshot] = useState(EMPTY_AGENT_DIRECTORY)
+  // The first read has answered, success or failure: an empty list now means there are no Agents.
+  const [loaded, setLoaded] = useState(false)
   const sync = useRef<AgentDirectorySync | null>(null)
 
   useEffect(() => {
@@ -26,7 +28,7 @@ export function useAgents() {
       document: environment.document,
       avatarEvents: window,
     })
-    void directory.refresh()
+    void directory.refresh().then(() => { if (sync.current === directory) setLoaded(true) })
     return () => {
       detach()
       directory.dispose()
@@ -47,5 +49,5 @@ export function useAgents() {
 
   const defaultAgentId = agents.find((a) => a.slug === "nova")?.id ?? agents[0]?.id ?? null
 
-  return { agents, getAgent, defaultAgentId, refreshAgents, avatarRevision }
+  return { agents, getAgent, defaultAgentId, refreshAgents, avatarRevision, loaded }
 }

@@ -7,6 +7,9 @@ import { api } from "../lib/api"
 import { isConnectionRecovered, versionedAvatarSrc } from "../lib/agent-directory-sync"
 import { NOVA_PLUGIN_CSS_SCOPE } from "../lib/floating-css-scope"
 import { homeLive } from "../lib/home-discussions"
+import { isHomePresentable, isHomeRoute, reportHomePresentable, useHomePresentable } from "../lib/home-boot"
+import { useImageDecode } from "../lib/image-decode"
+import { useLeafBootHold } from "../lib/leaf-boot-hold"
 import type { DiscussionInfo } from "../lib/types"
 import { useVoiceCallSurface, type VoiceCallSurface } from "../lib/voice-call-surface"
 import { useUiText } from "../localization"
@@ -25,7 +28,11 @@ export function HomeConversation({ context }: { context: Readonly<Record<string,
 // Compatibility for shells that do not yet have the Home package.
 export function HomeDashboard() {
   const { pathname } = useLocation()
-  const { user } = useAuth()
+  const { user, isLoading } = useAuth()
+  // From the first commit on Home, before the portal target or the Home package's widget exists,
+  // keep the boot curtain up until whichever dashboard mounts says it is presentable.
+  const presentable = useHomePresentable()
+  useLeafBootHold("nova:home", isHomeRoute(pathname) && (isLoading || !!user) && !presentable)
   const [target, setTarget] = useState<HTMLElement | null>(null)
   useLayoutEffect(() => {
     setTarget(pathname === "/home" ? document.querySelector<HTMLElement>('[data-slot="home-dashboard"]') : null)
@@ -43,7 +50,7 @@ function Dashboard({ surface, widget }: { surface: VoiceCallSurface; widget?: Re
   const { t } = useUiText()
   // The dashboard mounts after the shell's outlets. Older shells keep the scene inline.
   const [backdrop] = useState(() => document.querySelector<HTMLElement>('[data-slot="home-backdrop"]'))
-  const { selected, avatarRevision, useAmbience, wakeOnHome, wakeConfirmed, store } = useHomeAgent()
+  const { selected, avatarRevision, useAmbience, wakeOnHome, wakeConfirmed, store, agentResolved } = useHomeAgent()
   const { call, showPanel, mountPanel } = surface
   const { phase } = call
   const [lives, setLives] = useState<DiscussionInfo[] | null>(null)
@@ -93,6 +100,19 @@ function Dashboard({ surface, widget }: { surface: VoiceCallSurface; widget?: Re
     : selected?.avatarUrl ? versionedAvatarSrc(selected.avatarUrl, avatarRevision) : undefined
   const agentName = (active ? call.origin?.agentName : selected?.name) ?? ""
   const selection = settings.canCall && settings.selection?.provider === "voice-pipeline" ? settings.selection : null
+  // The Home package paints the portrait only into the host it offers; the legacy scene follows Ambience.
+  const portraitUrl = avatarUrl && (widget ? widget.portrait instanceof HTMLElement : !useAmbience) ? avatarUrl : null
+  const portraitDecode = useImageDecode(portraitUrl)
+  const presentable = isHomePresentable({
+    agentResolved, livesAnswered: active || lives !== null, voiceSettingsLoading: settings.loading,
+    portraitUrl, portraitDecode,
+  })
+  useLayoutEffect(() => {
+    reportHomePresentable(presentable)
+  }, [presentable])
+  useLayoutEffect(() => () => reportHomePresentable(false), [])
+  // The Home package can show the widget on a route the service does not watch.
+  useLeafBootHold("nova:home-conversation", !!widget && !presentable)
   const unavailable = busy ? t("homeOtherCall") : !lives ? t("loading")
     : !current ? t("homeNoLive")
     : settings.loading ? t("loading") : !selection ? t("homeProvider") : null
