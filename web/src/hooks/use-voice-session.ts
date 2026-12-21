@@ -196,12 +196,6 @@ export function useVoiceSession() {
     return true
   }, [setPhase, setDestination])
 
-  // The Float request runs in the initiating gesture, before React publishes the new call state.
-  const getOpenOrigin = useCallback(() => {
-    const phase = phaseRef.current
-    return phase === "closing" || phase === "closed" || phase === "paused" ? null : originRef.current
-  }, [])
-
   const disconnect = useCallback((mode: "pause" | "end" | "close") => {
     if (mode === "pause" && destinationRef.current) return
     const current = phaseRef.current
@@ -678,6 +672,6 @@ export function useVoiceSession() {
   }, [releaseMedia])
 
   return { origin, phase, sessionId, muted, startedAt, delegating, error, transcript, rooms, roomAddresses, destination, setDestination,
-    captions: transcript.captions, activeSelection, open, getOpenOrigin, start, end, stop, resume, toggleMute, applyVoice,
+    captions: transcript.captions, activeSelection, open, start, end, stop, resume, toggleMute, applyVoice,
     activeAvatarMode, visualSurface, visualModes, visualError, readPlaybackSpectrum }
 }

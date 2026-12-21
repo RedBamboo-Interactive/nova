@@ -6,9 +6,9 @@ import { JOURNAL_ROUTE, isJournalPath, journalPath } from "../lib/journal"
 import { DockTransferGrip, MasterDetailLayout, PanelHeader, Tabs, TabsList, TabsTrigger, useDockController, useDockPanelReceiver, useDockWindowClaimPending, useToast, useUiEnvironment, type DockPanelReceiver } from "@redbamboo/ui"
 import { shouldAutoFocusComposer, useComposerFocusSettings, useOfflineSessionNodes } from "@redbamboo/chat"
 import { ConversationActionsMenu, EditableTitle, MESSAGE_PARAM, SessionInfoButton, ShareDialog, discussionShareSource, messageDeepLinkStep, useConversationShortcuts, useGoToMessage, useShare, useTitleUpdate, withoutMessageParam, usePushToTalkSettings } from "@redbamboo/chat"
-import { useBreadcrumbLabel, runUiSurfaceAction, useCommand, useUiSurface } from "@redbamboo/utility"
+import { useBreadcrumbLabel, useCommand } from "@redbamboo/utility"
 import { DiscussionSidebar, type DiscussionRowAction } from "../components/discussion/discussion-sidebar"
-import { DiscussionSearchOpenContext, SearchOverlay } from "../components/discussion/search-overlay"
+import { DiscussionSearchOpenContext } from "../components/discussion/search-overlay"
 import { DiscussionThumbnailCacheContext } from "../components/discussion/discussion-thumbnail"
 import { discussionGroupingMode, discussionSections, moveDiscussionGroup } from "../lib/discussion-grouping"
 import { DISCUSSION_SHORTCUTS, discussionActionEntries, discussionCapabilities, discussionMenuHandlers } from "../components/discussion/discussion-actions"
@@ -16,7 +16,7 @@ import { useWhatISee } from "../components/discussion/what-i-see"
 import { DiscussionVoicePanel, useVoicePanelShown, voiceCallOrigin } from "../components/discussion-voice-panel"
 import { loadProviderUsage, useDiscussionSessionInfo } from "../hooks/use-discussion-session-info"
 import { useDiscussionSurfaces } from "../hooks/use-discussion-surfaces"
-import { discussionSurfaces, floatingDiscussionSurfaces, type AttachKind, type SessionInfoTab } from "../lib/discussion-surfaces"
+import { discussionSurfaces, type AttachKind, type SessionInfoTab } from "../lib/discussion-surfaces"
 import { ArtifactsSurface } from "../components/discussion/artifacts-surface"
 import { AgentPicker } from "../components/agent-picker"
 import { TransitioningAgentAvatar } from "../components/transitioning-agent-avatar"
@@ -34,17 +34,7 @@ import { DiscussionListMenu } from "../components/discussion/discussion-list-men
 import { discussionGroupPreferences, discussionIconMode, getSettings, saveDiscussionGroupPreferences, setSettings } from "../lib/settings-store"
 import { api } from "../lib/api"
 import { findCurrentLive, findLiveHeartbeatPair } from "../lib/live-heartbeat"
-import { getAdjacentSidebarDiscussion, getSidebarDiscussionOrder } from "../lib/discussion-navigation"
-import {
-  FLOATING_NOVA_NAVIGATION_EVENT,
-  FLOATING_NOVA_SHORTCUT_LIST,
-  getFloatingNovaNavigationAction,
-  type FloatingNovaNavigationAction,
-} from "../lib/floating-navigation"
-import {
-  FLOATING_NOVA_CAPTURE_CONTEXT_EVENT,
-  type FloatingNovaCaptureContextRequest,
-} from "../lib/floating-context"
+import { getSidebarDiscussionOrder } from "../lib/discussion-navigation"
 import { fadeOutgoingTranscript } from "../lib/discussion-transcript-fade"
 import { isDiscussionSelectionCurrent, resolveRequestedDiscussionId } from "../lib/discussion-view-selection"
 import { opensChat } from "../lib/new-discussion-draft"
@@ -65,6 +55,7 @@ import { isNovaChatBootPending } from "../lib/nova-boot"
 
 const COMPOSER_INPUT = '[data-slot="composer"] textarea'
 const NO_ANCHORED: ReadonlySet<string> = new Set()
+const NO_SEARCH = () => {}
 
 function keepComposerFocus(event: ReactMouseEvent<HTMLDivElement>) {
   const row = (event.target as Element).closest?.('[data-discussion-id] [data-slot="item-list-row"]')
@@ -92,8 +83,6 @@ interface DiscussionShortcutsProps {
 }
 
 // Desktop shortcuts for the open discussion; the menus show the same keys.
-// Mounted only for the docked chat: the floating window is a shell service that
-// lives outside the shell's CommandProvider, where useCommand throws.
 function DiscussionShortcuts({
   discussionId,
   voiceAvailable,
@@ -187,44 +176,26 @@ function useAvatarStyle() {
 // Three tabs and the menu share the phone's row beside the avatar, so each gives up some air there.
 const LIVE_TAB_CLASS = "after:rounded-full after:bg-primary group-data-[orientation=horizontal]/tabs:after:inset-x-1 group-data-[orientation=horizontal]/tabs:after:bottom-[-2px] max-md:gap-1 max-md:px-1 max-md:text-[13px]"
 
-export interface ChatViewProps {
-  presentation?: "standard" | "floating"
-  selectedDiscussionId?: string | null
-  onSelectDiscussion?: (id: string) => void
-  onNewDiscussion?: () => void
-  onDock?: () => void
-}
-
 /** A shell older than the dock's panel transfer has no exports for it: discussions then simply do not travel. */
 const useDiscussionReceiver: (receiver: DockPanelReceiver | null) => void =
   typeof useDockPanelReceiver === "function" ? useDockPanelReceiver : () => {}
 const CentreWindowGrip: typeof DockTransferGrip = typeof DockTransferGrip === "function" ? DockTransferGrip : () => null
 const useWindowClaimPending: () => boolean = typeof useDockWindowClaimPending === "function" ? useDockWindowClaimPending : () => false
 
-export function ChatView({
-  presentation = "standard",
-  selectedDiscussionId = null,
-  onSelectDiscussion,
-  onNewDiscussion,
-  onDock,
-}: ChatViewProps = {}) {
+export function ChatView() {
   const { t: uiText } = useUiText()
   const { discussionId: urlDiscussionId, date: journalDate } = useParams()
   const navigate = useNavigate()
   const disc = useDisc()
   const environment = useUiEnvironment()
-  const floating = presentation === "floating"
-  const secondaryWindow = !floating && environment.document.documentElement.dataset.leafWindow === "secondary"
-  const openAppSearch = useContext(DiscussionSearchOpenContext)
-  const [floatingSearchOpen, setFloatingSearchOpen] = useState(false)
-  const openSearch = openAppSearch ?? (() => setFloatingSearchOpen(true))
+  const secondaryWindow = environment.document.documentElement.dataset.leafWindow === "secondary"
+  const openSearch = useContext(DiscussionSearchOpenContext) ?? NO_SEARCH
   const [pendingDiscussionId, setPendingDiscussionId] = useState<string | null>(null)
   const discussionPaneRef = useRef<HTMLDivElement>(null)
   const transcriptFadeRef = useRef<HTMLDivElement>(null)
   const restoreComposerFocusRef = useRef<string | null>(null)
   const location = useLocation()
-  const [mobileTab, setMobileTab] = useState(() => (!floating && opensChat(location.state) ? 1 : 0))
-  const floatingSurface = useUiSurface("nova:floating-chat")
+  const [mobileTab, setMobileTab] = useState(() => (opensChat(location.state) ? 1 : 0))
 
   // Intercept clicks on CodeRed links and navigate via API instead
   useEffect(() => {
@@ -311,28 +282,25 @@ export function ChatView({
   const { agents, getAgent, defaultAgentId, refreshAgents, avatarRevision } = useNovaAgents()
 
   // The Journal is a route beside a discussion, and the chat under it stays on the Agent's Live.
-  // Floating has no route of its own to stand on, so it keeps its two tabs.
-  const journalOpen = !floating && isJournalPath(location.pathname)
+  const journalOpen = isJournalPath(location.pathname)
   const journalAgent = journalOpen ? new URLSearchParams(location.search).get("agent") : null
   const journalLive = journalOpen ? findCurrentLive(discussions, journalAgent ?? defaultAgentId) : null
-  const requestedDiscussionId = floating
-    ? selectedDiscussionId
-    : journalOpen ? (journalLive?.id ?? null) : (urlDiscussionId ?? null)
+  const requestedDiscussionId = journalOpen ? (journalLive?.id ?? null) : (urlDiscussionId ?? null)
 
-  // Anchored panes (standard presentation only): discussions pinned in dock panels beside the centre.
+  // Anchored panes: discussions pinned in dock panels beside the centre.
   // Their panels dock exactly while the dock is on; on narrow screens they unmount and the slots stay.
-  const anchors = useAnchorSlots(!floating)
+  const anchors = useAnchorSlots()
   const dockController = useDockController()
-  const dockEnabled = !floating && (dockController?.enabled ?? false)
+  const dockEnabled = dockController?.enabled ?? false
   const anchorsDocked = anchorsAvailable && dockEnabled
   // A discussion moved by the dock (an anchored pane of another Nova window by its grip or header, a centre by its
   // grip, this window's own included). Dragged into this window, it lands as a pane in the first free slot, where it
   // was dropped. In a window
   // opened for it (Open in new window) it is this window's centre discussion instead: the window opens at Nova's
   // root, holds its centre empty while the claim is pending, then routes the centre to it.
-  const claimPending = useWindowClaimPending() && !floating
+  const claimPending = useWindowClaimPending()
   const freeSlot = anchorsDocked && discussionListLoadState === "ready" ? firstFreeSlot(anchors.slots) : null
-  const discussionReceiver = useMemo<DockPanelReceiver | null>(() => floating || discussionListLoadState !== "ready" ? null : {
+  const discussionReceiver = useMemo<DockPanelReceiver | null>(() => discussionListLoadState !== "ready" ? null : {
     match: panelId => freeSlot !== null && isDiscussionTransferId(panelId) ? anchorPanelId(freeSlot) : null,
     accept: (_panelId, payload, localId) => {
       const id = transferredDiscussionId(payload)
@@ -348,7 +316,7 @@ export function ChatView({
       navigate(`/apps/nova/chat/${id}`, { replace: true })
       return true
     },
-  }, [anchors, discussionListLoadState, discussions, floating, freeSlot, navigate])
+  }, [anchors, discussionListLoadState, discussions, freeSlot, navigate])
   useDiscussionReceiver(discussionReceiver)
   const anchoredIds = useMemo(() => anchorsOnScreen(anchors.slots, anchorsDocked), [anchors.slots, anchorsDocked])
   const anchoredSet = useMemo<ReadonlySet<string>>(() => new Set(anchoredIds), [anchoredIds])
@@ -370,7 +338,7 @@ export function ChatView({
   )
   const discussionSelectionPending = !isDiscussionSelectionCurrent(synchronizedDiscussionId, activeDiscussionId)
   // On a cold load of Nova, reveal the composed chat rather than its spinners.
-  useLeafBootHold("nova:app-discussion", !floating && isNovaChatBootPending({
+  useLeafBootHold("nova:app-discussion", isNovaChatBootPending({
     listLoadState: discussionListLoadState, selectionPending: discussionSelectionPending,
     resolvingDiscussion: isResolvingDiscussion, journalOpen, activeDiscussionId, historySettled: activeHistorySettled,
   }))
@@ -389,13 +357,13 @@ export function ChatView({
   const voiceSessionTriggerRef = useRef<HTMLButtonElement>(null)
   // Session Info, the Skill and MCP pickers and Artifacts, by discussion: shared with the anchored panes.
   // Each app window has its own module instance, shared with its own anchored panes.
-  const surfaces = floating ? floatingDiscussionSurfaces : discussionSurfaces
+  const surfaces = discussionSurfaces
   const surfaceState = useDiscussionSurfaces(surfaces)
 
   // Search can reselect the already open discussion while its sidebar is visible on a phone.
   useLayoutEffect(() => {
-    if (!floating && opensChat(location.state)) setMobileTab(1)
-  }, [floating, location.key, location.state])
+    if (opensChat(location.state)) setMobileTab(1)
+  }, [location.key, location.state])
 
   // On a phone the Journal lives on the chat side of the layout.
   useLayoutEffect(() => {
@@ -405,19 +373,17 @@ export function ChatView({
   // Before the selection below: opening the Journal must not mark the Live under it as read.
   // Coming back to Live is reading it; leaving this view altogether is not.
   useLayoutEffect(() => {
-    if (!floating) setReadAcknowledgementPaused(journalOpen, true)
-  }, [floating, journalOpen, setReadAcknowledgementPaused])
+    setReadAcknowledgementPaused(journalOpen, true)
+  }, [journalOpen, setReadAcknowledgementPaused])
   useLayoutEffect(() => () => {
-    if (!floating) setReadAcknowledgementPaused(false, false)
-  }, [floating, setReadAcknowledgementPaused])
+    setReadAcknowledgementPaused(false, false)
+  }, [setReadAcknowledgementPaused])
 
   // The pane that owns the keyboard: set by a press or focus inside a pane, the centre by default.
-  // Shared with the panes service through the focus store; Float is a window of its own and keeps its own.
-  const [floatFocusedId, setFloatFocusedId] = useState<string | null>(null)
-  const { owner: ownerId } = useFocusOwner()
-  useCentreMounted(!floating, activeDiscussionId, !journalOpen)
-  const focusedDiscussionId = floating ? floatFocusedId : ownerId
-  const setFocusedDiscussionId = floating ? setFloatFocusedId : focusOwnerStore.claim
+  // Shared with the panes service through the focus store.
+  const { owner: focusedDiscussionId } = useFocusOwner()
+  useCentreMounted(activeDiscussionId, !journalOpen)
+  const setFocusedDiscussionId = focusOwnerStore.claim
   const focusAnchoredPane = useCallback((id: string) => focusPane(environment.document, id), [environment.document])
 
   // The centre's own discussion went to a pane: the centre empties (through the clear-selection path below)
@@ -572,17 +538,7 @@ export function ChatView({
   useEffect(() => () => { if (centreSurfaceId.current) surfaces.release(centreSurfaceId.current) }, [surfaces])
 
   // "What I see" for the centre's discussion; an anchored pane has its own for its discussion.
-  const whatISee = useWhatISee(activeDiscussion, floating)
-  const captureWhatISee = whatISee.capture
-  useEffect(() => {
-    if (!floating) return
-    const handleCaptureRequest = (event: Event) => {
-      const request = (event as CustomEvent<FloatingNovaCaptureContextRequest>).detail
-      void captureWhatISee().then(result => request?.respond?.(result))
-    }
-    environment.document.addEventListener(FLOATING_NOVA_CAPTURE_CONTEXT_EVENT, handleCaptureRequest)
-    return () => environment.document.removeEventListener(FLOATING_NOVA_CAPTURE_CONTEXT_EVENT, handleCaptureRequest)
-  }, [captureWhatISee, environment.document, floating])
+  const whatISee = useWhatISee(activeDiscussion)
 
   const handleLoadEarlier = useCallback(() => {
     if (!activeDiscussionId) return
@@ -604,7 +560,7 @@ export function ChatView({
   const seekingEarlier = goToMessage.seeking
   // A link to one message: go there once its discussion is on screen, then drop the parameter, so
   // Back and a reload don't repeat it. Archived discussions come through the same selection.
-  const linkedMessage = floating ? null : new URLSearchParams(location.search).get(MESSAGE_PARAM)
+  const linkedMessage = new URLSearchParams(location.search).get(MESSAGE_PARAM)
   const handledLink = useRef<string | null>(null)
   useEffect(() => {
     if (!linkedMessage) {
@@ -662,12 +618,11 @@ export function ChatView({
       discussionPaneRef.current?.querySelector<HTMLTextAreaElement>(COMPOSER_INPUT)?.focus({ preventScroll: true })
     }
 
-    // The pending ID masks the previous route until the router or Float host catches up.
+    // The pending ID masks the previous route until the router catches up.
     setPendingDiscussionId(id)
-    if (floating) onSelectDiscussion?.(id)
-    else navigate(`/apps/nova/chat/${id}`)
+    navigate(`/apps/nova/chat/${id}`)
     setMobileTab(1)
-  }, [activeDiscussionId, anchoredSet, environment.window, floating, focusAnchoredPane, journalOpen, navigate, onSelectDiscussion, setFocusedDiscussionId, composerAutoFocusMode])
+  }, [activeDiscussionId, anchoredSet, environment.window, focusAnchoredPane, journalOpen, navigate, setFocusedDiscussionId, composerAutoFocusMode])
 
   const handleRotateDiscussion = useCallback(async (id: string) => {
     const followReplacement = activeDiscussionId === id
@@ -676,57 +631,8 @@ export function ChatView({
   }, [activeDiscussionId, handleSelectDiscussion, rotateDiscussion])
 
   const openNewDiscussion = useCallback(() => {
-    if (onNewDiscussion) onNewDiscussion()
-    else environment.window.dispatchEvent(new CustomEvent("nova:open-new-discussion"))
-  }, [environment.window, onNewDiscussion])
-
-  useEffect(() => {
-    if (!floating) return
-
-    const runNavigation = (action: FloatingNovaNavigationAction) => {
-      if (action === "show-discussions") {
-        setMobileTab(0)
-        return
-      }
-      if (action === "show-chat") {
-        if (activeDiscussionId) setMobileTab(1)
-        return
-      }
-      if (action === "new-discussion") {
-        openNewDiscussion()
-        return
-      }
-      const direction = action === "next-discussion" ? 1 : -1
-      const adjacent = getAdjacentSidebarDiscussion(discussions, activeDiscussionId, direction, agentFilter, grouping.view, collapsedGroups, groupSort)
-      if (adjacent) handleSelectDiscussion(adjacent.id)
-    }
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || environment.document.querySelector('[data-slot="dialog-content"]')) return
-      if (!event.isComposing && event.ctrlKey && event.shiftKey && !event.altKey && !event.metaKey && event.key.toLowerCase() === "f") {
-        event.preventDefault()
-        event.stopPropagation()
-        setFloatingSearchOpen(true)
-        return
-      }
-      const action = getFloatingNovaNavigationAction(event)
-      if (!action) return
-      event.preventDefault()
-      event.stopPropagation()
-      runNavigation(action)
-    }
-    const handleNavigationEvent = (event: Event) => {
-      const action = (event as CustomEvent<{ action?: FloatingNovaNavigationAction }>).detail?.action
-      if (action) runNavigation(action)
-    }
-
-    environment.document.addEventListener("keydown", handleKeyDown)
-    environment.document.addEventListener(FLOATING_NOVA_NAVIGATION_EVENT, handleNavigationEvent)
-    return () => {
-      environment.document.removeEventListener("keydown", handleKeyDown)
-      environment.document.removeEventListener(FLOATING_NOVA_NAVIGATION_EVENT, handleNavigationEvent)
-    }
-  }, [activeDiscussionId, agentFilter, collapsedGroups, discussions, grouping.view, groupSort, environment.document, floating, handleSelectDiscussion, openNewDiscussion])
+    environment.window.dispatchEvent(new CustomEvent("nova:open-new-discussion"))
+  }, [environment.window])
 
   const handleShare = useCallback(() => {
     share.reset()
@@ -774,10 +680,6 @@ export function ChatView({
     await runStateAction(activeDiscussionId, activeMessages, action)
   }, [activeDiscussionId, activeMessages, runStateAction])
 
-  const handleFloatDiscussion = useCallback((id: string) => {
-    void runUiSurfaceAction("nova:floating-chat", "open", { discussionId: id })
-  }, [])
-
   // Sidebar row actions that drive the open discussion's header (rename, Info,
   // share) open that discussion first and run once it is the active one.
   // Another app owns this discussion (a Storyboard campaign Agent thread): Nova shows
@@ -821,7 +723,6 @@ export function ChatView({
     onTabChange: onSessionInfoTab,
     onAttach: openAttach,
     providers,
-    floating,
   })
   const canAttachSkills = !!capabilities?.canAttach
 
@@ -845,7 +746,7 @@ export function ChatView({
   const canManageDiscussion = !!capabilities?.canManage
   const liveViews = findLiveHeartbeatPair(discussions, journalOpen ? journalLive : activeDiscussion)
   // Without the Journal tab, a lone Live has nothing to switch to.
-  const liveHeartbeatPair = liveViews && (!floating || liveViews.heartbeat) ? liveViews : null
+  const liveHeartbeatPair = liveViews
 
   const liveHeartbeatTabs = liveHeartbeatPair && (
     <Tabs
@@ -888,20 +789,18 @@ export function ChatView({
             {uiText("heartbeat")}
           </TabsTrigger>
         )}
-        {!floating && (
-          <TabsTrigger
-            value="journal"
-            className={LIVE_TAB_CLASS}
-            style={{ height: "100%" }}
-          >
-            <i
-              aria-hidden="true"
-              className="ph-bold ph-notebook text-[12px]"
-              style={{ color: "var(--color-accent-purple)" }}
-            />
-            {uiText("journal")}
-          </TabsTrigger>
-        )}
+        <TabsTrigger
+          value="journal"
+          className={LIVE_TAB_CLASS}
+          style={{ height: "100%" }}
+        >
+          <i
+            aria-hidden="true"
+            className="ph-bold ph-notebook text-[12px]"
+            style={{ color: "var(--color-accent-purple)" }}
+          />
+          {uiText("journal")}
+        </TabsTrigger>
       </TabsList>
     </Tabs>
   )
@@ -951,7 +850,7 @@ export function ChatView({
         {/* The dock's own grip, left of the title. Dragged within this window it anchors the discussion where
             dropped, as the title's drag does (the centre then empties by the route rule); dragged to another
             window or Open in new window, it moves there and this centre empties once that window confirmed. */}
-        {!floating && !journalOpen && !discussionClosed && !discussionSelectionPending && (
+        {!journalOpen && !discussionClosed && !discussionSelectionPending && (
           <CentreWindowGrip
             panelId={CENTRE_TRANSFER_ID}
             title={activeDisplayTitle || uiText("discussion")}
@@ -998,8 +897,7 @@ export function ChatView({
           onClick={() => openSessionInfo("workspace")}
         />
       )}
-      {!floating && (
-        <>
+      <>
           {/* The controlled modal portals outside this hidden legacy trigger. */}
           {/* Capture sees clicks in the portalled modal (React events follow the tree). */}
           <div className="hidden" onClickCapture={openSettingsFromLink}>
@@ -1020,27 +918,12 @@ export function ChatView({
               updateTitle: () => void handleUpdateTitle(activeDiscussion.id),
               updateTitlePending: titleUpdatePending,
               share: handleShare,
-              float: floatingSurface?.supported ? () => handleFloatDiscussion(activeDiscussion.id) : undefined,
               reset: () => void handleRotateDiscussion(activeDiscussion.id),
               stop: () => void stopDiscussion(activeDiscussion.id),
               close: () => handleCloseDiscussion(activeDiscussion.id),
             }))}
           />
-        </>
-      )}
-      {floating && onDock && (
-        <ChatHeaderAction
-          onClick={onDock}
-          icon="ph-bold ph-arrow-square-in"
-          label={uiText("dock")}
-          data-ui-surface="nova:floating-chat"
-          data-ui-action="dock"
-          title={uiText("dockInRedleaf")}
-        />
-      )}
-      {floating && (
-        <SessionInfoButton {...sessionInfoProps} {...sessionBehaviourProps} />
-      )}
+      </>
     </PanelHeader>
     </div>
       <SkillChips
@@ -1157,7 +1040,7 @@ export function ChatView({
             type="button"
             onClick={openNewDiscussion}
             className="flex items-center gap-1 text-text-muted text-[12px] hover:text-contrast transition-colors px-2 py-1 rounded hover:bg-overlay-10 @min-[0px]/dock-header:shrink-0 @min-[0px]/dock-header:whitespace-nowrap @max-[229px]/dock-header:px-1.5"
-            title={uiText("newDiscussion3", { v0: floating ? "Alt+N" : "Ctrl+N" })}
+            title={uiText("newDiscussion3", { v0: "Ctrl+N" })}
             aria-label={uiText("newDiscussion2")}
           >
             <i className="ph-bold ph-plus text-xs" />
@@ -1173,11 +1056,10 @@ export function ChatView({
 
   const { opacity: avatarOpacity } = useAvatarStyle()
   const { showAvatar: avatarEnabled } = settings
-  const showAvatar = !floating && avatarEnabled && !!activeDiscussion
-  const showFloatingTabAvatar = floating && avatarEnabled && !!activeDiscussion
-  // The call's panel, beside the centre's chat while the call is the centre's discussion's; an anchored
-  // pane shows the panel for a call on its own discussion.
-  const showVoicePanel = useVoicePanelShown(activeDiscussionId, !floating && !discussionSelectionPending && !journalOpen)
+  const showAvatar = avatarEnabled && !!activeDiscussion
+  // Where the shell does not dock, the call's panel shows over or beside the centre's chat while the call is
+  // the centre's discussion's; an anchored pane shows the panel for a call on its own discussion.
+  const showVoicePanel = useVoicePanelShown(activeDiscussionId, !discussionSelectionPending && !journalOpen)
   const showChatTab = useCallback(() => setMobileTab(1), [])
   const voicePane = showVoicePanel && activeDiscussionId && (
     <DiscussionVoicePanel
@@ -1269,30 +1151,14 @@ export function ChatView({
       speechBackend={paneSpeechBackend}
       pushToTalkKey={centreInput.pushToTalkKey}
       autoFocusMode={centreInput.autoFocusMode}
-      globalPushToTalk={floating && !voiceSurface?.microphoneReserved}
       stateActionBusy={stateActionBusy}
       onStateAction={handleStateAction}
     />
   )
 
   return (
-    <div
-      className="relative h-full w-full"
-      data-slot={floating ? "floating-surface-root" : "nova-discussion-window"}
-      data-ui-surface={floating ? "nova:floating-chat" : undefined}
-      data-surface-state={floating ? "open" : undefined}
-      data-view={floating ? (mobileTab === 0 ? "discussions" : "chat") : undefined}
-      data-discussion-id={floating ? (activeDiscussionId ?? undefined) : undefined}
-      data-streaming={floating ? (isStreaming || undefined) : undefined}
-      data-ui-shortcuts={floating ? FLOATING_NOVA_SHORTCUT_LIST : undefined}
-    >
-      {floating && floatingSearchOpen && (
-        <SearchOverlay agents={agents} onClose={() => setFloatingSearchOpen(false)} onNavigate={id => {
-          setFloatingSearchOpen(false)
-          handleSelectDiscussion(id)
-        }} />
-      )}
-      {!floating && activeDiscussion && (
+    <div className="relative h-full w-full" data-slot="nova-discussion-window">
+      {activeDiscussion && (
         <DiscussionShortcuts
           discussionId={activeDiscussion.id}
           voiceAvailable={voiceAvailable}
@@ -1323,29 +1189,11 @@ export function ChatView({
           />
         </div>
       )}
-      {showFloatingTabAvatar && (
-        <div
-          role="presentation"
-          aria-hidden="true"
-          data-slot="floating-surface-avatar"
-          data-avatar-bounce-frame
-          className="pointer-events-none absolute top-4 left-1/2 -translate-x-1/2 w-[80px] h-[80px] z-30 rounded-full overflow-hidden p-1.5"
-          style={{ backgroundColor: "var(--background)" }}
-        >
-          <TransitioningAgentAvatar
-            src={avatarSrc}
-            agentId={activeDiscussion?.agentId ?? null}
-            discussionId={activeDiscussionId}
-            variant="mobile"
-            imageOpacity={avatarOpacity}
-          />
-        </div>
-      )}
       <MasterDetailLayout
         detailOnly={secondaryWindow}
-        layoutKey={floating || secondaryWindow ? undefined : "nova-discussions"}
-        presentation={floating ? "compact" : "responsive"}
-        className={!floating ? `nova-chat-layout${showAvatar ? " nova-chat-layout--mobile-avatar" : ""}` : undefined}
+        layoutKey={secondaryWindow ? undefined : "nova-discussions"}
+        presentation="responsive"
+        className={`nova-chat-layout${showAvatar ? " nova-chat-layout--mobile-avatar" : ""}`}
         mobileLabels={[uiText("discussions"), uiText("nav.chat")]}
         mobileTab={mobileTab}
         onMobileTabChange={setMobileTab}
@@ -1353,8 +1201,8 @@ export function ChatView({
         <>
           {sidebarHeader}
           <div className="flex-1 overflow-hidden" onMouseDownCapture={keepComposerFocus}
-            onPointerOver={floating ? undefined : onDiscussionRowHover}
-            onPointerOut={floating ? undefined : onDiscussionRowHover}>
+            onPointerOver={onDiscussionRowHover}
+            onPointerOut={onDiscussionRowHover}>
             <DiscussionThumbnailCacheContext.Provider value={thumbnails}>
               <LiveQuotaContext.Provider value={liveQuota}>
                 <DiscussionSidebar
@@ -1374,7 +1222,6 @@ export function ChatView({
                   onDismiss={dismissDiscussion}
                   onRowAction={handleRowAction}
                   onUpdateTitle={handleUpdateTitle}
-                  onFloat={floatingSurface?.supported && !floating ? handleFloatDiscussion : undefined}
                   onStop={stopDiscussion}
                   anchorFor={anchorFor}
                   onRowPointerDown={anchorsDocked ? handleRowPointerDown : undefined}
@@ -1457,7 +1304,7 @@ export function ChatView({
       resolveFileLink={resolveFileLink}
       onJumpToMessage={jumpToMessage}
     />
-    {!floating && <PageAnchorPanes />}
+    <PageAnchorPanes />
     {seekingEarlier && (
       <div
         role="status"

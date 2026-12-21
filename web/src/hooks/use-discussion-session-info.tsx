@@ -64,8 +64,6 @@ export interface DiscussionSessionInfoInput {
   /** The Capabilities tab's Attach: opens the picker for this discussion. */
   onAttach: (kind: AttachKind) => void
   providers: readonly ProviderInfo[]
-  /** The floating window has no RedLeaf shell to open Settings in. */
-  floating: boolean
 }
 
 /**
@@ -74,7 +72,7 @@ export interface DiscussionSessionInfoInput {
  * own, each from the runtime that shows that discussion, and both render the same SessionInfoButton with it.
  */
 export function useDiscussionSessionInfo({
-  discussion, messages, hasEarlierMessages, session, tab, onTabChange, onAttach, providers, floating,
+  discussion, messages, hasEarlierMessages, session, tab, onTabChange, onAttach, providers,
 }: DiscussionSessionInfoInput) {
   const { t: uiText } = useUiText()
   const { toast } = useToast()
@@ -236,7 +234,7 @@ export function useDiscussionSessionInfo({
     onAccessLevelChange: accessChangeable ? handleAccessLevelChange : undefined,
     onAccessCapRaise: accessChangeable ? handleAccessCapRaise : undefined,
     fullAccessEnabled,
-    fullAccessSettingsHref: floating ? undefined : FULL_ACCESS_SETTINGS_HREF,
+    fullAccessSettingsHref: FULL_ACCESS_SETTINGS_HREF,
     subtitle: groupLabel && settings.refineDiscussionTitles && groupLabel.label ? groupLabel.label : undefined,
     titleLeading: discussion && groupLabel ? (
       <DiscussionThumbnail id={discussion.id} icon={groupingIcon(groupLabel.icon)}

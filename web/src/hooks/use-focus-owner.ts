@@ -7,9 +7,9 @@ export function useFocusOwner(): FocusOwnerState {
 }
 
 /** The page's centre chat is mounted, showing this discussion, for as long as the calling component is. */
-export function useCentreMounted(active: boolean, centreId: string | null, onScreen: boolean): void {
-  useLayoutEffect(() => (active ? focusOwnerStore.mountCentre() : undefined), [active])
-  useLayoutEffect(() => { if (active) focusOwnerStore.setCentre(centreId, onScreen) }, [active, centreId, onScreen])
+export function useCentreMounted(centreId: string | null, onScreen: boolean): void {
+  useLayoutEffect(() => focusOwnerStore.mountCentre(), [])
+  useLayoutEffect(() => { focusOwnerStore.setCentre(centreId, onScreen) }, [centreId, onScreen])
 }
 
 /** The panes host releases ownership on a press or focus outside Nova's panes while no centre is mounted. */

@@ -1,6 +1,6 @@
 # Voice Live avatar modes
 
-Nova's shell owns the voice call, the selected visual mode and its renderer. The Voice panel and Float both display the current frame from that call. Voice settings stores the default avatar mode on the Agent. A discussion can use that default or override it. Each call uses the mode chosen at admission. If its renderer is unavailable, the call opens with Portrait.
+Nova's shell owns the voice call, the selected visual mode and its renderer. The Voice panel displays the current frame from that call, docked or in the overlay. Voice settings stores the default avatar mode on the Agent. A discussion can use that default or override it. Each call uses the mode chosen at admission. If its renderer is unavailable, the call opens with Portrait.
 
 | Mode | Input | Presentation |
 | --- | --- | --- |

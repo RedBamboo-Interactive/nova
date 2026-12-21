@@ -119,7 +119,7 @@ test("a phone lands on the prefilled conversation, not the discussion list", () 
   assert.equal(opensChat(undefined), false)
   assert.equal(opensChat({ novaOpenChat: "yes" }), false)
   assert.equal(opensChat({ from: "/apps/nova/journal" }), false)
-  // Only the docked chat route reads it; Floating Nova keeps its own tab.
+  // The chat route reads it for its phone tab.
   const chatView = readFileSync(new URL("../panels/ChatView.tsx", import.meta.url), "utf8").replace(/\r\n/g, "\n")
-  assert.match(chatView, /useState\(\(\) => \(!floating && opensChat\(location\.state\) \? 1 : 0\)\)/)
+  assert.match(chatView, /useState\(\(\) => \(opensChat\(location\.state\) \? 1 : 0\)\)/)
 })

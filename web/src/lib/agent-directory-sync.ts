@@ -12,7 +12,7 @@ interface ListenerTarget {
 export interface AgentDirectoryEnvironment {
   window: ListenerTarget
   document: ListenerTarget & { readonly visibilityState: string }
-  /** Where {@link AVATAR_CHANGED_EVENT} arrives. In Float this is still the opener window. */
+  /** Where {@link AVATAR_CHANGED_EVENT} arrives. In the dock overlay this is still the RedLeaf window. */
   avatarEvents: ListenerTarget
 }
 

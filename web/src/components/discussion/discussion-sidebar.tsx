@@ -131,10 +131,9 @@ interface Props {
   onDismiss: (id: string) => void
   onRowAction: (id: string, action: DiscussionRowAction) => void
   onUpdateTitle: (id: string) => void
-  onFloat?: (id: string) => void
   /** Stops a running chat's session process; the next send resumes it. */
   onStop?: (id: string) => void
-  /** The row menu's Anchor item for a discussion; absent where panes can't be anchored (Float, narrow screens). */
+  /** The row menu's Anchor item for a discussion; absent where panes can't be anchored (narrow screens). */
   anchorFor?: (discussion: DiscussionInfo) => DiscussionActionHandlers["anchor"]
   /** A press on a row that may become a drag into the dock; a plain click still selects the row. */
   onRowPointerDown?: (event: ReactPointerEvent<HTMLDivElement>, discussion: DiscussionInfo) => void
@@ -163,7 +162,7 @@ interface Props {
 
 const NO_HEARTBEATS: ReadonlySet<string | null> = new Set()
 
-export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, offlineSessionNodes, loadState, onRetryLoad, delegationActivity, backgroundTasks, awaitingAnswer = {}, summaryViews, activeDiscussionId, anchoredDiscussionIds, onSelect, onArchive, onRotate, onDismiss, onRowAction, onUpdateTitle, onFloat, onStop, anchorFor, onRowPointerDown, getAgent, heartbeatAgents = NO_HEARTBEATS, iconMode = "agent-avatar", grouping = null, groupingEnabled = false, refineTitles, groupingLoading = false, groupingUnavailable = false, groupingRetryPending = false, onRetryGrouping, collapsedGroups, onToggleGroup, groupSort, onReorderGroups, archiveMode = false, archiveQuery = "", archiveHasMore = false, onArchiveQueryChange, onExitArchiveMode, onLoadMoreArchived }: Props) {
+export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, offlineSessionNodes, loadState, onRetryLoad, delegationActivity, backgroundTasks, awaitingAnswer = {}, summaryViews, activeDiscussionId, anchoredDiscussionIds, onSelect, onArchive, onRotate, onDismiss, onRowAction, onUpdateTitle, onStop, anchorFor, onRowPointerDown, getAgent, heartbeatAgents = NO_HEARTBEATS, iconMode = "agent-avatar", grouping = null, groupingEnabled = false, refineTitles, groupingLoading = false, groupingUnavailable = false, groupingRetryPending = false, onRetryGrouping, collapsedGroups, onToggleGroup, groupSort, onReorderGroups, archiveMode = false, archiveQuery = "", archiveHasMore = false, onArchiveQueryChange, onExitArchiveMode, onLoadMoreArchived }: Props) {
   const { t: uiText, language, locale } = useUiText()
   const sidebarSelectionId = resolveLiveSidebarSelection(discussions, activeDiscussionId)
   const { live, chat } = useMemo(() => {
@@ -212,7 +211,6 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
       onInfo: () => onRowAction(discussion.id, "info"),
       onArtifacts: () => onRowAction(discussion.id, "artifacts"),
       onShare: !discussion.confidential ? () => onRowAction(discussion.id, "share") : undefined,
-      onFloat: onFloat ? () => onFloat(discussion.id) : undefined,
       onReset: () => onRotate(discussion.id),
       anchor: anchorFor?.(discussion),
     })
@@ -254,7 +252,7 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
       />
       </DiscussionRowTarget>
     )
-  }, [sidebarSelectionId, activeDiscussionId, anchoredDiscussionIds, liveDividerAfter, onSelect, onRotate, onRowAction, onFloat, anchorFor, onRowPointerDown, getAgent, stateOf, titleOf, dailyLabel, locale, offlineSessionNodes])
+  }, [sidebarSelectionId, activeDiscussionId, anchoredDiscussionIds, liveDividerAfter, onSelect, onRotate, onRowAction, anchorFor, onRowPointerDown, getAgent, stateOf, titleOf, dailyLabel, locale, offlineSessionNodes])
 
   const renderChatItem = useCallback((discussion: DiscussionInfo) => {
     const label = discussionLabel(discussion, grouping)
@@ -272,7 +270,6 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
             showShortcuts: discussion.id === activeDiscussionId,
             onInfo: () => onRowAction(discussion.id, "info"),
             onArtifacts: () => onRowAction(discussion.id, "artifacts"),
-            onFloat: onFloat ? () => onFloat(discussion.id) : undefined,
             anchor: anchorFor?.(discussion),
           })
         : discussionActionEntries({
@@ -284,7 +281,6 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
             onRename: () => onRowAction(discussion.id, "rename"),
             onUpdateTitle: () => onUpdateTitle(discussion.id),
             onShare: !discussion.confidential ? () => onRowAction(discussion.id, "share") : undefined,
-            onFloat: onFloat ? () => onFloat(discussion.id) : undefined,
             onStop: onStop && stoppable && discussion.sessionId ? () => onStop(discussion.id) : undefined,
             onClose: () => onArchive(discussion.id),
             anchor: anchorFor?.(discussion),
@@ -333,7 +329,7 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
       />
       </DiscussionRowTarget>
     )
-  }, [activeDiscussionId, anchoredDiscussionIds, onSelect, onArchive, onDismiss, onRowAction, onUpdateTitle, onFloat, onStop, anchorFor, onRowPointerDown, getAgent, iconMode, stateOf, grouping, refineTitles, locale, offlineSessionNodes])
+  }, [activeDiscussionId, anchoredDiscussionIds, onSelect, onArchive, onDismiss, onRowAction, onUpdateTitle, onStop, anchorFor, onRowPointerDown, getAgent, iconMode, stateOf, grouping, refineTitles, locale, offlineSessionNodes])
 
   const renderArchivedItem = useCallback((discussion: DiscussionInfo) => {
     const item = discussion as ArchiveDiscussionItem

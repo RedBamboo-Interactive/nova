@@ -92,7 +92,7 @@ export function preloadVoiceVisualPortrait(avatarUrl: string): PortraitPreload {
   return { image, abort: () => controller.abort() }
 }
 
-/** Presentation is owned by one call. Moving the image to Float does not start media. */
+/** Presentation is owned by one call. Moving the panel to the overlay does not start media. */
 export class VoiceVisualSurface {
   private subscribers = new Set<(value: string | null) => void>()
   private current: string | null = null

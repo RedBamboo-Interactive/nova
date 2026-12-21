@@ -109,7 +109,7 @@ public sealed class DiscussionAccessPolicyTests
         const string home = "/apps/home";
         const string shell = DiscussionAccessPolicy.ShellServiceStepName;
 
-        // Nova's Home, Float Nova and Leaf Voice mint away from /apps/nova; the kernel names that step.
+        // Nova's Home, Leaf Voice and anchored panes mint away from /apps/nova; the kernel names that step.
         Assert.True(DiscussionAccessPolicy.IsPersonAtNovaBrowser(
             BrowserExecution(Owner, route: home, stepName: shell).User, "discussion-1"));
         Assert.True(DiscussionAccessPolicy.IsPersonAtNovaBrowser(
@@ -160,7 +160,7 @@ public sealed class DiscussionAccessPolicyTests
     public void NovaShellServiceSeesDelegationActivityOnlyForNonConfidentialDiscussions()
     {
         // 2026-12-21: a tab opened on Home minted Nova's token as a shell-service step, and the
-        // delegations read answered {} there, in Float Nova and in anchored panes on other apps.
+        // delegations read answered {} there and in anchored panes on other apps.
         const string home = "/apps/home";
         const string shell = DiscussionAccessPolicy.ShellServiceStepName;
         var open = ConfidentialDiscussion() with { Confidential = false };

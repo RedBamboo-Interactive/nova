@@ -99,7 +99,7 @@ export function anchorsOnScreen(slots: AnchorSlots, docked: boolean): string[] {
 }
 
 export interface CentreRouteInput {
-  /** What the route (or Float, or the Journal) asks the centre to show. */
+  /** What the route (or the Journal) asks the centre to show. */
   requested: string | null
   /** The centre's current discussion. */
   centre: string | null

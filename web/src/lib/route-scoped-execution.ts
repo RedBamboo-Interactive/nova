@@ -8,7 +8,7 @@ export function isNovaRoute(pathname: string): boolean {
 
 /**
  * RedLeaf records in each browser app token the page it was minted on. Nova's shell services
- * (Home, Float, anchored panes, Voice) may mint from any page, and then the token names that
+ * (Home, anchored panes, Leaf Voice) may mint from any page, and then the token names that
  * page as a shell-service step; Nova's owner reads (delegation activity, confidential
  * discussions) accept only a token minted on Nova's own route. One cached token carried
  * whichever page minted it first into the other: a tab opened on Home kept its shell token

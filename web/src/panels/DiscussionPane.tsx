@@ -189,7 +189,6 @@ export interface DiscussionPaneProps {
   pushToTalkKey: Parameters<typeof ChatPanel>[0]["pushToTalkKey"]
   /** Overrides the composer focus setting: a pane that doesn't own the keyboard never takes focus on its own. */
   autoFocusMode?: ComposerAutoFocusMode
-  globalPushToTalk: boolean
   stateActionBusy: boolean
   onStateAction: (action: StateAction) => Promise<void> | void
 }
@@ -247,7 +246,6 @@ export const DiscussionPane = memo(function DiscussionPane({
   speechBackend,
   pushToTalkKey,
   autoFocusMode: autoFocusOverride,
-  globalPushToTalk,
   stateActionBusy,
   onStateAction,
 }: DiscussionPaneProps) {
@@ -766,7 +764,6 @@ export const DiscussionPane = memo(function DiscussionPane({
             header={header}
             speechBackend={speechBackend}
             pushToTalkKey={pushToTalkKey}
-            globalPushToTalk={globalPushToTalk}
             resolveImageSrc={resolveImageSrc}
             resolveFileLink={resolveFileLink}
             resolveEventLink={resolveEventLink}

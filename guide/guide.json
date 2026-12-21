@@ -8,7 +8,7 @@
   "whatYouGet": [
     "A Nova screen with Chat, where you hold discussions with your Agents.",
     "A Journal tab to read the notes and memory files your Agents keep.",
-    "Voice dictation and live calls that stay with you as you move around Leaf. On supported desktops, pop a call into the always-on-top Float window."
+    "Voice dictation and live calls that stay with you as you move around Leaf. On desktop, a call has its own panel you can pop out on top of other windows."
   ],
   "runsWhere": "hybrid",
   "cost": {
@@ -42,7 +42,7 @@
     {
       "id": "try-voice",
       "title": "Start a live call",
-      "body": "Open the conversation actions, choose Voice, then Call. You can move around Leaf while talking. Use Pop out call on desktop or minimize to the call bar on mobile. To dictate a message instead, hold your talk key, speak, then let go."
+      "body": "Open the conversation actions, choose Voice, then Call. You can move around Leaf while talking. On desktop the call has its own Leaf Voice panel, which you can pop out on top of other windows. On mobile, minimize it to the call bar. To dictate a message instead, hold your talk key, speak, then let go."
     }
   ],
   "useCases": [
@@ -73,14 +73,14 @@
   ],
   "limitations": [
     "Nova is the place to talk, not the AI itself: answers depend on the AI service behind each Agent.",
-    "Float Nova needs a desktop computer and does not work on phones or tablets.",
-    "Float Nova needs the main Leaf page to stay open. On mobile, leaving Leaf or locking the phone pauses capture. If the page is still open when you return, choose Resume call."
+    "Popping a call out on top of other windows needs a desktop browser or app that supports it, and the main Leaf page must stay open.",
+    "On mobile, leaving Leaf or locking the phone pauses capture. If the page is still open when you return, choose Resume call."
   ],
   "troubleshooting": [
     {
-      "id": "no-float",
-      "symptom": "I cannot find Float Nova",
-      "fix": "It only appears on a desktop browser or app that supports a floating window. Phones and tablets are not supported."
+      "id": "no-pop-out",
+      "symptom": "I cannot pop out a call",
+      "fix": "Popping out needs a desktop browser or app that supports always-on-top windows, and an unlocked panel layout. Otherwise the call stays in its Leaf Voice panel. Phones and tablets show the call full screen instead."
     },
     {
       "id": "no-journal",
@@ -88,9 +88,9 @@
       "fix": "The Agent you picked has no workspace yet, so it has no notes to show. Choose another Agent in the Journal tab."
     },
     {
-      "id": "float-closed",
-      "symptom": "Float Nova closed by itself",
-      "fix": "If you were on a call and the main Leaf page is still open, look for its call bar there. You can pop the call out again. To reopen Float chat, use Ctrl+Alt+N."
+      "id": "call-window-closed",
+      "symptom": "The popped-out call closed by itself",
+      "fix": "The call goes back to its Leaf Voice panel in the main Leaf page and stays connected. Use Pop out call in the panel to pop it out again. If you minimized it, open it from the call bar."
     }
   ],
   "agent": {

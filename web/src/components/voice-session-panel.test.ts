@@ -19,7 +19,7 @@ test("voice mode has a docked pane and an immersive modal with the active Agent 
   assert.match(panelSource, /role=\{immersive \? "dialog" : "complementary"\}/)
   assert.match(panelSource, /aria-modal=\{immersive \|\| undefined\}/)
   assert.match(chatViewSource, /data-slot="nova-discussion-pane"[\s\S]*\{voicePane\}/)
-  assert.match(panelSource, /data-presentation=\{floating \? "float" : docked \? "pane" : "focus"\}/)
+  assert.match(panelSource, /data-presentation=\{fills \? layout : docked \? "pane" : "focus"\}/)
   assert.doesNotMatch(panelSource, /fullscreen|Show full screen/i)
   assert.match(panelSource, /aria-label="Minimize call"/)
   assert.match(panelSource, /nova-voice-stage__portrait/)

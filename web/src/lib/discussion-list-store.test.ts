@@ -32,9 +32,9 @@ function discussion(id: string, title: string | null = id): DiscussionInfo {
 test("shares discussion mutations with every mounted surface", () => {
   resetDiscussionListStore()
   let normalNotifications = 0
-  let floatNotifications = 0
+  let panesNotifications = 0
   const unsubscribeNormal = subscribeDiscussionList(() => normalNotifications++)
-  const unsubscribeFloat = subscribeDiscussionList(() => floatNotifications++)
+  const unsubscribePanes = subscribeDiscussionList(() => panesNotifications++)
 
   setDiscussionList([discussion("new", null)])
   setDiscussionList((current) => current.map((item) => item.id === "new"
@@ -43,10 +43,10 @@ test("shares discussion mutations with every mounted surface", () => {
 
   assert.equal(getDiscussionList()[0]?.title, "Shared title")
   assert.equal(normalNotifications, 2)
-  assert.equal(floatNotifications, 2)
+  assert.equal(panesNotifications, 2)
 
   unsubscribeNormal()
-  unsubscribeFloat()
+  unsubscribePanes()
 })
 
 test("an identical server refresh reuses records and publishes nothing", () => {

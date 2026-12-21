@@ -272,14 +272,6 @@
       "sourceHash": "9fb63bb8d3e6016678f5a135d25b017a1eb2a8a62cee60f182baf841c1ee2f29",
       "status": "machine-drafted"
     },
-    "dock": {
-      "sourceHash": "83e49c7cd7e74ed5fcb0492afb22ff6a936af23027afeaba773c1c2d79e02ef5",
-      "status": "machine-drafted"
-    },
-    "dockInRedleaf": {
-      "sourceHash": "b6c7be08743ceb9c8bbe4f50adee96ba98d755aa35200e61c97ded01332ec1c1",
-      "status": "machine-drafted"
-    },
     "downloadTheLast7DaysOfConversations": {
       "sourceHash": "3080661acece2468627872ead4e0fa1474c2747c6a64cfae3ed0c8d19fe44d7e",
       "status": "machine-drafted"
@@ -341,7 +333,7 @@
       "status": "machine-drafted"
     },
     "holdThisKeyToRecordAVoice": {
-      "sourceHash": "299c476e5dafa1641019b0c1d66871df548fa9eb2b9d659ef9329ecdfda21f79",
+      "sourceHash": "3cee83a2f65243f7be88fef57b7f81e189aa42c544ea946479a0d4b27552d10f",
       "status": "machine-drafted"
     },
     "homeAgentHint": {
@@ -1214,8 +1206,6 @@
     "discussionViews": "f3a813bbee9903c5f9e5017bcc04e925aa824835505175a69020179964b920dc",
     "discussions": "af0875d694f625f9784f131dbb5520ff41e48e3c6a66d19430b5c2c81d53fc2c",
     "disposableStorageNoCrossDiscussionMemory": "9fb63bb8d3e6016678f5a135d25b017a1eb2a8a62cee60f182baf841c1ee2f29",
-    "dock": "83e49c7cd7e74ed5fcb0492afb22ff6a936af23027afeaba773c1c2d79e02ef5",
-    "dockInRedleaf": "b6c7be08743ceb9c8bbe4f50adee96ba98d755aa35200e61c97ded01332ec1c1",
     "downloadTheLast7DaysOfConversations": "3080661acece2468627872ead4e0fa1474c2747c6a64cfae3ed0c8d19fe44d7e",
     "dragToReorder": "cecc6d0815c06f96cf25032cc0274aaa79cedf55ead718dba2424e64247d50ed",
     "enterAtLeast2Characters": "1111343b2779f981738fbcb0049c4223c04871d9bd145dff6853303865ee364d",
@@ -1231,7 +1221,10 @@
     "heartbeatTickRunning": "8d72ca344f9f1ced1f6bd306b5c185843d2b7b35b6500df1c4c5e6a2aeea90ab",
     "hiddenDaily": "dbe233ffe8a9d6fb0fa570ba06a27f204d261870bab7a1c98e18cd237a7bfa76",
     "hiddenDiscussions": "c9410a87d7b87a207f3b7cf69354def416ccfb27d3fae8e1987c5d562fb80209",
-    "holdThisKeyToRecordAVoice": "299c476e5dafa1641019b0c1d66871df548fa9eb2b9d659ef9329ecdfda21f79",
+    "holdThisKeyToRecordAVoice": {
+      "sourceHash": "3cee83a2f65243f7be88fef57b7f81e189aa42c544ea946479a0d4b27552d10f",
+      "status": "machine-drafted"
+    },
     "homeAgentHint": {
       "sourceHash": "2759cb328668ccd11eaacca2a4afc1ddaaf561d2501c1d627a19914d5aa479a5",
       "status": "machine-drafted"
@@ -1874,14 +1867,6 @@
       "sourceHash": "9fb63bb8d3e6016678f5a135d25b017a1eb2a8a62cee60f182baf841c1ee2f29",
       "status": "machine-drafted"
     },
-    "dock": {
-      "sourceHash": "83e49c7cd7e74ed5fcb0492afb22ff6a936af23027afeaba773c1c2d79e02ef5",
-      "status": "machine-drafted"
-    },
-    "dockInRedleaf": {
-      "sourceHash": "b6c7be08743ceb9c8bbe4f50adee96ba98d755aa35200e61c97ded01332ec1c1",
-      "status": "machine-drafted"
-    },
     "downloadTheLast7DaysOfConversations": {
       "sourceHash": "3080661acece2468627872ead4e0fa1474c2747c6a64cfae3ed0c8d19fe44d7e",
       "status": "machine-drafted"
@@ -1943,7 +1928,7 @@
       "status": "machine-drafted"
     },
     "holdThisKeyToRecordAVoice": {
-      "sourceHash": "299c476e5dafa1641019b0c1d66871df548fa9eb2b9d659ef9329ecdfda21f79",
+      "sourceHash": "3cee83a2f65243f7be88fef57b7f81e189aa42c544ea946479a0d4b27552d10f",
       "status": "machine-drafted"
     },
     "homeAgentHint": {

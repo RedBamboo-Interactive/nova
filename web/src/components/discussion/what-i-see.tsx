@@ -6,7 +6,8 @@ import { translateUi } from "../../localization"
 import { useNovaPendingContext } from "../../App"
 import { attachmentTransport } from "../../panels/DiscussionPane"
 import { captureMonitorVisualSource, listMonitorVisualSources, monitorCaptureToContext, type MonitorVisualSource } from "../../lib/visual-capture"
-import { isMobileClient } from "../floating-nova-support"
+import { isMobileClient } from "../../lib/mobile-client"
+import { redLeafPageSource } from "../../lib/what-i-see-source"
 import type { DiscussionInfo } from "../../lib/types"
 
 /** A discussion that cannot take a context attachment: a Heartbeat, another app's, or closed. */
@@ -17,9 +18,10 @@ function readOnly(discussion: DiscussionInfo) {
 /**
  * The composer's "What I see" action for one discussion: capture the RedLeaf page or a physical monitor and
  * attach it to that discussion's next message. The centre uses it for its discussion and an anchored pane for
- * its own, so a capture from a pane lands in the pane's composer.
+ * its own, so a capture from a pane lands in the pane's composer. From a pane in the dock overlay, the RedLeaf
+ * page is still the one behind the overlay (see redLeafPageSource).
  */
-export function useWhatISee(discussion: DiscussionInfo | null | undefined, floating: boolean) {
+export function useWhatISee(discussion: DiscussionInfo | null | undefined) {
   const { toast } = useToast()
   const environment = useUiEnvironment()
   const pendingContext = useNovaPendingContext()
@@ -83,7 +85,7 @@ export function useWhatISee(discussion: DiscussionInfo | null | undefined, float
     capturingContextRef.current = true
     setCapturingContext(true)
     try {
-      const captured = await captureVisibleAppContext({ sourceWindow: window, sourceDocument: document })
+      const captured = await captureVisibleAppContext(redLeafPageSource(window, environment.window))
       await attachVisibleContext(discussion.id, captured.context, "what-i-see-redleaf.png", captured.screenshotStatus === "unavailable")
       setContextPickerOpen(false)
       return { ok: true, state: "open" }
@@ -102,7 +104,7 @@ export function useWhatISee(discussion: DiscussionInfo | null | undefined, float
       capturingContextRef.current = false
       setCapturingContext(false)
     }
-  }, [attachVisibleContext, discussion, toast])
+  }, [attachVisibleContext, discussion, environment.window, toast])
 
   const captureMonitor = useCallback(async (sourceId: string): Promise<void> => {
     if (!discussion || capturingContextRef.current || readOnly(discussion)) return
@@ -135,7 +137,7 @@ export function useWhatISee(discussion: DiscussionInfo | null | undefined, float
     setMonitorSourcesLoading(true)
     setMonitorSourcesError(null)
     void Promise.allSettled([
-      captureVisibleAppContext({ sourceWindow: window, sourceDocument: document })
+      captureVisibleAppContext(redLeafPageSource(window, environment.window))
         .then(captured => setRedLeafPreview(captured.context)),
       listMonitorVisualSources(controller.signal)
         .then(setMonitorSources)
@@ -145,7 +147,7 @@ export function useWhatISee(discussion: DiscussionInfo | null | undefined, float
         }),
     ]).finally(() => setMonitorSourcesLoading(false))
     return () => controller.abort()
-  }, [])
+  }, [environment.window])
 
   useEffect(() => {
     if (!contextPickerOpen) return
@@ -178,8 +180,6 @@ export function useWhatISee(discussion: DiscussionInfo | null | undefined, float
           title={translateUi("attachWhatISee")}
           aria-label={translateUi("attachWhatISee")}
           data-slot="what-i-see-trigger"
-          data-ui-surface={floating ? "nova:floating-chat" : undefined}
-          data-ui-action="capture-context"
         >
           <i className={`ph-bold ${capturingContext ? "ph-spinner animate-spin" : "ph-eye"} text-xs`} aria-hidden="true" />
         </PopoverTrigger>
@@ -264,7 +264,7 @@ export function useWhatISee(discussion: DiscussionInfo | null | undefined, float
         </PopoverContent>
       </Popover>
     )
-  }, [capture, captureMonitor, capturingContext, contextPickerOpen, floating, mobileClient, monitorSources, monitorSourcesError, monitorSourcesLoading, redLeafPreview])
+  }, [capture, captureMonitor, capturingContext, contextPickerOpen, mobileClient, monitorSources, monitorSourcesError, monitorSourcesLoading, redLeafPreview])
 
   return { capture, renderAction }
 }

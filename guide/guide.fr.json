@@ -6,7 +6,7 @@
   "whatYouGet": [
     "Un espace de discussion pour échanger avec vos agents.",
     "Un onglet Journal pour lire les notes et les fichiers de mémoire de vos agents.",
-    "La dictée et les appels vocaux restent accessibles dans Leaf. Sur les ordinateurs compatibles, la fenêtre flottante garde les commandes visibles."
+    "La dictée et les appels vocaux restent accessibles dans Leaf. Sur ordinateur, l’appel a son panneau, que vous pouvez détacher au-dessus des autres fenêtres."
   ],
   "cost": {
     "note": "Nova est gratuit. Le service d’IA de vos agents peut être payant."
@@ -29,7 +29,7 @@
     },
     "try-voice": {
       "title": "Lancez un appel vocal",
-      "body": "Ouvrez le menu de la discussion, sélectionnez la voix et lancez l’appel. Vous pouvez continuer à naviguer dans Leaf. Sur ordinateur, détachez l’appel dans une fenêtre flottante. Sur mobile, réduisez-le dans la barre d’appel. Pour dicter un message, maintenez la touche de dictée pendant que vous parlez, puis relâchez-la."
+      "body": "Ouvrez le menu de la discussion, sélectionnez la voix et lancez l’appel. Vous pouvez continuer à naviguer dans Leaf. Sur ordinateur, l’appel a son panneau Leaf Voice, que vous pouvez détacher au-dessus des autres fenêtres. Sur mobile, réduisez-le dans la barre d’appel. Pour dicter un message, maintenez la touche de dictée pendant que vous parlez, puis relâchez-la."
     }
   },
   "useCases": {
@@ -56,21 +56,21 @@
   },
   "limitations": [
     "Nova sert à discuter, ce n'est pas l'IA elle-même : les réponses dépendent du service d'IA derrière chaque Agent.",
-    "Float Nova demande un ordinateur de bureau et ne marche pas sur téléphone ni tablette.",
-    "La page Leaf doit rester ouverte pour Float. Sur mobile, quitter Leaf ou verrouiller le téléphone suspend le micro. Reprenez l’appel à votre retour si la page est toujours ouverte."
+    "Détacher un appel au-dessus des autres fenêtres demande un navigateur ou une appli de bureau compatible, et la page Leaf doit rester ouverte.",
+    "Sur mobile, quitter Leaf ou verrouiller le téléphone suspend le micro. Reprenez l’appel à votre retour si la page est toujours ouverte."
   ],
   "troubleshooting": {
-    "no-float": {
-      "symptom": "Je ne trouve pas Float Nova",
-      "fix": "Il n'apparaît que sur un navigateur ou une appli de bureau qui gère les fenêtres flottantes. Téléphones et tablettes ne sont pas pris en charge."
+    "no-pop-out": {
+      "symptom": "Je ne peux pas détacher un appel",
+      "fix": "Il faut un navigateur ou une appli de bureau qui gère les fenêtres toujours au premier plan, et une disposition des panneaux déverrouillée. Sinon, l’appel reste dans son panneau Leaf Voice. Sur téléphone et tablette, l’appel s’affiche en plein écran."
     },
     "no-journal": {
       "symptom": "Le Journal dit qu'il n'y a pas d'espace de travail",
       "fix": "L'Agent choisi n'a pas encore d'espace de travail, donc pas de notes à montrer. Choisissez un autre agent dans l’onglet Journal."
     },
-    "float-closed": {
-      "symptom": "Float Nova s'est fermé tout seul",
-      "fix": "Si la page principale est encore ouverte, retrouvez la barre d’appel dans Leaf pour détacher à nouveau l’appel. Pour rouvrir la fenêtre flottante, utilisez Ctrl+Alt+N."
+    "call-window-closed": {
+      "symptom": "L’appel détaché s’est fermé tout seul",
+      "fix": "L’appel revient dans son panneau Leaf Voice, dans la page Leaf principale, et reste connecté. Le bouton de détachement du panneau le détache à nouveau. Si vous l’avez réduit, rouvrez-le depuis la barre d’appel."
     }
   }
 }

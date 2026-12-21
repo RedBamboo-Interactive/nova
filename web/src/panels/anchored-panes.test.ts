@@ -10,8 +10,8 @@ const service = read("../components/nova-anchors.tsx")
 const plugin = read("../plugin.ts")
 
 test("anchors are scoped to their own Nova window and count as viewed only while docked", () => {
-  assert.match(chatView, /const anchors = useAnchorSlots\(!floating\)/)
-  assert.match(chatView, /const dockEnabled = !floating && \(dockController\?\.enabled \?\? false\)\n  const anchorsDocked = anchorsAvailable && dockEnabled/)
+  assert.match(chatView, /const anchors = useAnchorSlots\(\)/)
+  assert.match(chatView, /const dockEnabled = dockController\?\.enabled \?\? false\n  const anchorsDocked = anchorsAvailable && dockEnabled/)
   assert.match(chatView, /anchorsOnScreen\(anchors\.slots, anchorsDocked\)/)
   assert.match(service, /const docked = anchorsAvailable && \(dock\?\.enabled \?\? false\)\n  const anchoredIds = useMemo\(\(\) => anchorsOnScreen\(slots, docked\), \[slots, docked\]\)/)
   assert.match(chatView, /detailOnly=\{secondaryWindow\}/)
@@ -19,7 +19,7 @@ test("anchors are scoped to their own Nova window and count as viewed only while
   // The panes are the panes runtime's, not the page's: the page views its centre only and renders no pane itself.
   assert.doesNotMatch(chatView, /setViewedDiscussionIds/)
   assert.doesNotMatch(chatView, /<AnchoredPane\b/)
-  assert.match(chatView, /\{!floating && <PageAnchorPanes \/>\}/)
+  assert.match(chatView, /\n    <PageAnchorPanes \/>\n/)
   // The row menu item exists while the dock is on (disabled on a host too old to anchor); the drags only while panes can dock.
   assert.match(chatView, /if \(!dockEnabled\) return undefined/)
   assert.match(chatView, /onRowPointerDown=\{anchorsDocked \? handleRowPointerDown : undefined\}/)
@@ -35,14 +35,14 @@ test("each slot is a dock panel with its own pane, session stats and file links,
   assert.match(anchored, /openFile\(agent, filePath, opts\)/)
   // Only the focused pane listens for push-to-talk; the others never take focus on their own.
   assert.match(anchored, /const input = paneInputProps\(focused, pushToTalkKey\)/)
-  assert.match(anchored, /pushToTalkKey=\{input\.pushToTalkKey\}\s+autoFocusMode=\{input\.autoFocusMode\}\s+globalPushToTalk=\{false\}/)
+  assert.match(anchored, /pushToTalkKey=\{input\.pushToTalkKey\}\s+autoFocusMode=\{input\.autoFocusMode\}\s+stateActionBusy/)
   assert.match(chatView, /pushToTalkKey=\{centreInput\.pushToTalkKey\}\s+autoFocusMode=\{centreInput\.autoFocusMode\}/)
 })
 
 test("anchored panes render outside the centre's wrapper, so a press in one never focuses the centre", () => {
   const centre = chatView.indexOf('data-slot="nova-discussion-pane"')
   const centreEnd = chatView.indexOf("{voicePane}", centre)
-  const panes = chatView.indexOf("{!floating && <PageAnchorPanes />}")
+  const panes = chatView.indexOf("<PageAnchorPanes />")
   assert.ok(centre !== -1 && centreEnd !== -1 && panes !== -1)
   assert.ok(panes < centre || panes > centreEnd)
   assert.match(chatView.slice(centre, centreEnd), /onPointerDownCapture=\{focusCentre\}\s+onFocusCapture=\{focusCentre\}/)
@@ -165,7 +165,7 @@ test("a pane's Session Info, pickers, Voice, What I see and Go to message are it
   assert.match(chatView, /useDiscussionSessionInfo\(\{\s+discussion: activeDiscussion,/)
   assert.match(anchored, /const tab = state\.info\?\.id === id \? state\.info\.tab : null/)
   assert.match(anchored, /<AttachSkillDialog\s+discussionId=\{discussionId\}\s+kind=\{kind\}/)
-  assert.match(anchored, /const whatISee = useWhatISee\(discussion, false\)/)
+  assert.match(anchored, /const whatISee = useWhatISee\(discussion\)/)
   assert.match(anchored, /renderAttachmentActions=\{whatISee\.renderAction\}/)
   assert.match(anchored, /useEffect\(\(\) => messageJumps\.register\(discussionId, jump\), \[discussionId, jump\]\)/)
   assert.match(anchored, /focusMessageRequest=\{goToMessage\.focusRequest\}/)
@@ -221,7 +221,7 @@ test("the centre discussion moves to another window by the dock's grip, left of 
 
 test("a window opened for a moved discussion shows it as its centre, never a copy of the source's centre", () => {
   // Pending from its first render (the shell opens it at Nova's root), the centre picks no fallback meanwhile.
-  assert.match(chatView, /const claimPending = useWindowClaimPending\(\) && !floating/)
+  assert.match(chatView, /const claimPending = useWindowClaimPending\(\)\n/)
   assert.match(chatView, /const useWindowClaimPending: \(\) => boolean = typeof useDockWindowClaimPending === "function" \? useDockWindowClaimPending : \(\) => false/)
   // The claim routes the centre to the discussion (a pane or a centre from the other window), if it is open.
   const receiver = chatView.slice(chatView.indexOf("const discussionReceiver = "), chatView.indexOf("useDiscussionReceiver(discussionReceiver)"))

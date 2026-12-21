@@ -37,10 +37,10 @@ function stabilize(next: DiscussionInfo[]): DiscussionInfo[] {
 }
 
 /**
- * The normal Nova route and Float Nova are separate React trees, but discussion
- * records are server state shared by both. Keeping this tiny external store at
- * module scope lets both trees observe the same list while retaining their own
- * selection, transcript viewport, dialogs, and compact/standard presentation.
+ * The Nova page and the anchored panes service run separate runtimes, but
+ * discussion records are server state shared by both. Keeping this tiny external
+ * store at module scope lets both observe the same list while retaining their
+ * own selection, transcript viewport and dialogs.
  */
 export function getDiscussionList(): DiscussionInfo[] {
   return discussions

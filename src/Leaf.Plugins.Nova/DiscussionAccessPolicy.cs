@@ -21,7 +21,7 @@ public static class DiscussionAccessPolicy
     /// <summary>
     /// The name the kernel gives the browser step of a token minted by an app's shell-hosted surface
     /// away from its own route (RedLeaf <c>ExecutionIdentityEndpoints.ShellServiceStepName</c>). Nova's
-    /// shell services (Home, Float Nova, Leaf Voice) stay mounted on every page, so such a step still
+    /// shell services (Home, Leaf Voice, anchored panes) stay mounted on every page, so such a step still
     /// means "Nova, at the browser"; the route only records which page sat behind it.
     /// </summary>
     internal const string ShellServiceStepName = "shell-service";
@@ -53,7 +53,7 @@ public static class DiscussionAccessPolicy
     /// Who may see a discussion's delegation activity: the direct owner/owning-Agent policy, never
     /// ambient local access or another Agent's authority. A confidential parent keeps
     /// <see cref="CanRead"/>'s rule. For any other parent Nova at the browser counts on whatever page
-    /// is open: its shell services (Home, Float Nova, anchored panes in other apps) mint away from
+    /// is open: its shell services (Home, Leaf Voice, anchored panes in other apps) mint away from
     /// /apps/nova, and the person sees the same discussion list there.
     /// </summary>
     public static bool CanReadDelegationActivity(DiscussionRead discussion, HttpContext context)
@@ -171,7 +171,7 @@ public static class DiscussionAccessPolicy
 
     /// <summary>
     /// <see cref="IsPersonAtBrowser"/>, from Nova itself: Nova's own pages, or one of its shell
-    /// services (Home, Float Nova, Leaf Voice) on whatever page is open. Not another app's surface.
+    /// services (Home, Leaf Voice, anchored panes) on whatever page is open. Not another app's surface.
     /// </summary>
     internal static bool IsPersonAtNovaBrowser(ClaimsPrincipal principal, string discussionId)
         => CheckNovaBrowser(principal, discussionId).Refusal is null;

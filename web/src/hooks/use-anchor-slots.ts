@@ -14,27 +14,17 @@ export interface AnchorSlotsState {
   keep: (keep: (id: string) => boolean) => void
 }
 
-const noSubscribe = () => () => {}
 const noSlots = () => NO_ANCHORS
-const refuse = () => false
-const nothing = () => {}
-
-const OFF = { assign: refuse, anchor: refuse, free: nothing, keep: nothing }
 
 /**
  * The anchor slots of this device: one module-level store, so the page and the panes service read and write
- * the same slots. Off (Float), nothing is read or written and no slot is ever assigned.
+ * the same slots.
  */
-export function useAnchorSlots(enabled: boolean): AnchorSlotsState {
+export function useAnchorSlots(): AnchorSlotsState {
   const { document } = useUiEnvironment()
   const store = anchorStoreFor(document)
-  const slots = useSyncExternalStore(
-    enabled ? store.subscribe : noSubscribe,
-    enabled ? store.read : noSlots,
-    noSlots,
-  )
+  const slots = useSyncExternalStore(store.subscribe, store.read, noSlots)
   return useMemo(() => ({
-    slots,
-    ...(enabled ? { assign: store.assign, anchor: store.anchor, free: store.free, keep: store.keep } : OFF),
-  }), [slots, enabled, store])
+    slots, assign: store.assign, anchor: store.anchor, free: store.free, keep: store.keep,
+  }), [slots, store])
 }

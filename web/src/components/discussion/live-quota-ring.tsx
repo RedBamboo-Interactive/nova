@@ -11,7 +11,7 @@ import {
 } from "../../lib/provider-usage-store"
 import type { DiscussionInfo } from "../../lib/types"
 
-/** One cache for the whole client, so docked and floating chats share readings. */
+/** One cache for the whole client, so the centre and anchored chats share readings. */
 export const providerUsageStore = new ProviderUsageStore()
 
 const QUOTA_FORMAT: QuotaFormat = {

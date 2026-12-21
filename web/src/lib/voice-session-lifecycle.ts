@@ -1,4 +1,4 @@
-import { isMobileClient, type FloatingNovaNavigator } from "../components/floating-nova-support.ts"
+import { isMobileClient, type ClientNavigator } from "./mobile-client.ts"
 
 /**
  * Mobile browsers suspend or evict background pages aggressively, so hiding the
@@ -7,7 +7,7 @@ import { isMobileClient, type FloatingNovaNavigator } from "../components/floati
  */
 export function shouldCloseVoiceWhenHidden(
   visibilityState: DocumentVisibilityState,
-  targetNavigator?: FloatingNovaNavigator,
+  targetNavigator?: ClientNavigator,
 ): boolean {
   return visibilityState === "hidden" && isMobileClient(targetNavigator)
 }

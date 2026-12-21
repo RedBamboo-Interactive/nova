@@ -28,7 +28,10 @@ export function voiceCallOrigin(
   }
 }
 
-/** The call's panel shows in the chat that shows its discussion, on the route it was opened from. */
+/**
+ * The call's panel shows in the chat that shows its discussion, on the route it was opened from, where the shell
+ * does not dock (phones, narrow windows). Where it docks, the call has its own dock panel instead.
+ */
 export function useVoicePanelShown(discussionId: string | null, visible: boolean): boolean {
   const surface = useVoiceCallSurface()
   const origin = surface?.call.origin
@@ -48,8 +51,8 @@ export function DiscussionVoicePanel({ discussionId, sessionId, toolDetailView, 
   /** Runs while the panel is up (the centre switches a phone to its chat tab). */
   onMount?: () => void
   /**
-   * Fill the container (the Float presentation) instead of standing beside the chat: an anchored pane is too
-   * narrow for the side stage, so its call covers the pane's chat, which stays mounted underneath.
+   * Fill the container instead of standing beside the chat: an anchored pane is too narrow for the side stage,
+   * so its call covers the pane's chat, which stays mounted underneath.
    */
   fill?: boolean
 }) {
@@ -72,8 +75,7 @@ export function DiscussionVoicePanel({ discussionId, sessionId, toolDetailView, 
       getTranscriptPayloadDownloadUrl={getTranscriptPayloadDownloadUrl}
       returnFocusRef={returnFocusRef}
       onMinimize={call.phase === "ready" || call.phase === "closing" ? undefined : surface.minimize}
-      onFloat={surface.canFloat ? surface.popOut : undefined}
-      floating={fill}
+      layout={fill ? "fill" : "auto"}
     />
   )
 }

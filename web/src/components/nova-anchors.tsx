@@ -18,7 +18,6 @@ import { focusAnchoredPane, focusOwnerStore } from "../lib/focus-owner"
 import { anchorsHostStore, AnchorsHostStore } from "../lib/anchors-host"
 import { OPEN_CHAT_STATE } from "../lib/new-discussion-draft"
 import { useOfflineSessionNodes } from "@redbamboo/chat"
-import { runUiSurfaceAction, useUiSurface } from "@redbamboo/utility"
 import { api } from "../lib/api"
 import { ArtifactsSurface, ANCHORED_ARTIFACTS_DOCK_ID } from "./discussion/artifacts-surface"
 import { resolveImageSrc } from "../panels/DiscussionPane"
@@ -54,7 +53,7 @@ export function PageAnchorPanes() {
  * re-reads, reconnect reloads, read acknowledgement) is its work alone.
  */
 function NovaAnchorsHost() {
-  const { slots } = useAnchorSlots(true)
+  const { slots } = useAnchorSlots()
   const dock = useDockController()
   const docked = anchorsAvailable && (dock?.enabled ?? false)
   const anchoredIds = useMemo(() => anchorsOnScreen(slots, docked), [slots, docked])
@@ -81,7 +80,7 @@ function AnchoredPanes({ anchoredIds }: { anchoredIds: string[] }) {
   const { agents, getAgent, avatarRevision } = useNovaAgents()
   const { grouping, groupingMode } = useSidebarGrouping()
   const pendingContext = useNovaPendingContext()
-  const anchors = useAnchorSlots(true)
+  const anchors = useAnchorSlots()
   const pushToTalk = usePushToTalkSettings()
   const { owner, centreMounted, centreId, centreOnScreen } = useFocusOwner()
   useReleaseFocusOutsidePanes()
@@ -123,7 +122,6 @@ function AnchoredPanes({ anchoredIds }: { anchoredIds: string[] }) {
 
   // The header menu's actions, by discussion id: the runtime's handlers the centre header runs too. Closing
   // archives (the slot frees itself when the close commits); Open in main chat takes the keyboard with it.
-  const floatSupported = useUiSurface("nova:floating-chat")?.supported ?? false
   const { free: freeSlot, assign: assignSlot } = anchors
   const paneActions = useMemo<AnchoredPaneActions>(() => ({
     rename: renameDiscussion,
@@ -140,12 +138,11 @@ function AnchoredPanes({ anchoredIds }: { anchoredIds: string[] }) {
         assignSlot(slot, next)
       })
     },
-    float: floatSupported ? (id) => { void runUiSurfaceAction("nova:floating-chat", "open", { discussionId: id }) } : undefined,
     openInCentre: (id) => {
       focusOwnerStore.claim(id)
       void navigate(`/apps/nova/chat/${id}`, { state: OPEN_CHAT_STATE })
     },
-  }), [assignSlot, closeDiscussion, environment.document, floatSupported, freeSlot, navigate, renameDiscussion, rotateDiscussion, stopDiscussion, updateDiscussionTitle])
+  }), [assignSlot, closeDiscussion, environment.document, freeSlot, navigate, renameDiscussion, rotateDiscussion, stopDiscussion, updateDiscussionTitle])
 
   const shared = useAnchoredShared({
     discussions,

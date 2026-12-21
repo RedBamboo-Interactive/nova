@@ -89,8 +89,6 @@ export class DiscussionSurfacesStore extends ExternalStore<DiscussionSurfacesSta
 
 /** The main window's surfaces: Nova's centre and the anchored panes. */
 export const discussionSurfaces = new DiscussionSurfacesStore()
-/** Float is a window of its own, with its own surfaces. */
-export const floatingDiscussionSurfaces = new DiscussionSurfacesStore()
 
 /**
  * "Go to message", by discussion: each chat registers how it centres one of its messages, so a surface

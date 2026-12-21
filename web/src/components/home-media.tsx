@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
-import { NOVA_PLUGIN_CSS_SCOPE } from "../lib/floating-css-scope"
+import { NOVA_PLUGIN_CSS_SCOPE } from "../lib/plugin-css-scope"
 import { Link } from "react-router-dom"
 import { Button } from "@redbamboo/ui"
 import { api } from "../lib/api"

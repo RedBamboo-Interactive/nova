@@ -1,7 +1,7 @@
 import type { TakeWakeInput } from "../lib/voice-wake-input"
 import { useEffect, useLayoutEffect, useState, type ReactNode } from "react"
 import { createPortal } from "react-dom"
-import { NOVA_PLUGIN_CSS_SCOPE } from "../lib/floating-css-scope"
+import { NOVA_PLUGIN_CSS_SCOPE } from "../lib/plugin-css-scope"
 import { Button } from "@redbamboo/ui"
 import { useRoomWake } from "../hooks/use-room-wake"
 import { useScreenWakeLock } from "../hooks/use-screen-wake-lock"

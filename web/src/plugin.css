@@ -11,8 +11,8 @@
    classes must be scanned here — node_modules is excluded by default. */
 @source "../node_modules/@redbamboo/chat/src";
 
-/* The shell supplies the optional Appearance font. The scope also covers anchored panes and floating discussions. */
-:is([data-slot="nova-discussion-pane"], [data-slot="nova-anchored-pane"], [data-ui-surface="nova:floating-chat"])
+/* The shell supplies the optional Appearance font. The scope also covers anchored panes. */
+:is([data-slot="nova-discussion-pane"], [data-slot="nova-anchored-pane"])
   :is([data-chat-user-text], [data-chat-assistant-text], [data-chat-user-bubble] > p.font-serif, .message-input-textarea) {
   font-family: var(--leaf-discussion-font, var(--font-serif));
 }
@@ -241,13 +241,6 @@
   transition: transform 55ms ease-out;
 }
 
-/* Float retains the desktop eligibility of its former header action. */
-@media (max-width: 1023px) {
-  .nova-chat-menu-float {
-    display: none;
-  }
-}
-
 @media (max-width: 767px) {
   .nova-chat-layout--mobile-avatar > [data-slot="tabs"] > [data-slot="tabs-list"] {
     width: calc(100% - 5.5rem);
@@ -270,16 +263,8 @@
   transition: none !important;
 }
 
-/* A theme drawn as panes (data-panes) frames the floating chat and the Stage from the contract tokens. */
-:scope[data-panes] [data-slot="floating-nova-content"] {
-  padding: min(var(--shell-margin), 12px);
-  background: transparent;
-}
-
-:scope[data-panes] :is(
-  [data-slot="floating-surface-root"],
-  .nova-voice-stage:is([data-presentation="pane"], [data-presentation="float"])
-) {
+/* A theme drawn as panes (data-panes) frames the Stage from the contract tokens. In the dock, the dock frames it. */
+:scope[data-panes] .nova-voice-stage:is([data-presentation="pane"], [data-presentation="fill"]) {
   overflow: hidden;
   border: 1px solid var(--panel-edge);
   border-radius: var(--panel-radius);
@@ -332,8 +317,12 @@
   --voice-stage-line: var(--border);
   --voice-stage-radius: 12px;
 }
-.nova-voice-stage[data-presentation="float"]:focus {
+.nova-voice-stage:is([data-presentation="fill"], [data-presentation="dock"]):focus {
   outline: none;
+}
+/* The Leaf Voice dock panel: the dock paints its surface (Ambience's blur included) and its header row. */
+.nova-voice-stage[data-presentation="dock"] {
+  background: transparent;
 }
 .nova-voice-stage[data-presentation="pane"] {
   align-self: flex-start;
@@ -351,7 +340,7 @@
   max-width: calc(var(--cozy-reading-width, 980px) + 24rem + var(--shell-gap));
   margin-inline: auto;
 }
-:scope[data-panes] .nova-voice-stage:is([data-presentation="pane"], [data-presentation="float"]) {
+:scope[data-panes] .nova-voice-stage:is([data-presentation="pane"], [data-presentation="fill"]) {
   --voice-stage-line: var(--panel-edge);
   --voice-stage-radius: max(0px, calc(var(--panel-radius) - 7px));
 }
@@ -701,11 +690,6 @@
   .nova-header-wave, .nova-header-time { color: var(--color-accent-teal); }
   .nova-header-wave i { border-radius: 0; }
 }
-.nova-float-voice {
-  height: 100%;
-  min-height: 0;
-}
-
 /* Leaf Voice and the optional Home shell outlet share one foreground surface. */
 .nova-home {
   --home-glass: inset 0 0 0 1px #ffffff25;

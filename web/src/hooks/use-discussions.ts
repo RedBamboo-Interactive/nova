@@ -274,8 +274,8 @@ export interface DiscussionView {
 export function useDiscussions(eventResolver?: EventResolver) {
   const { toast, dismiss: dismissToast } = useToast()
   const environment = useUiEnvironment()
-  // Float Nova and the ordinary Nova route are separate React trees. The list
-  // is server state, so both trees observe one module-level snapshot while all
+  // The Nova page and the anchored panes service run separate runtimes. The list
+  // is server state, so both observe one module-level snapshot while all
   // view state below (selection, loaded transcript, dialogs) remains local.
   const discussions = useSyncExternalStore(subscribeDiscussionList, getDiscussionList, getDiscussionList)
   const discussionListLoadState = useSyncExternalStore(subscribeDiscussionList, getDiscussionListLoadState, getDiscussionListLoadState)

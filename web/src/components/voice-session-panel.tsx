@@ -1,7 +1,7 @@
 import type { TakeWakeInput } from "../lib/voice-wake-input"
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type RefObject } from "react"
 import { ChatPanel, MarkdownRenderer, rebuildBlocks, type RenderEventDetails, type ToolDetailProps, type TranscriptPayloadLoader, type TranscriptPayloadRef } from "@redbamboo/chat"
-import { Button, DialogHeader, DialogTitle, UiEnvironmentProvider, useUiEnvironment } from "@redbamboo/ui"
+import { Button, DialogHeader, DialogTitle, PanelHeader, UiEnvironmentProvider, useUiEnvironment } from "@redbamboo/ui"
 import type { useVoiceSession, VoiceSessionPhase } from "../hooks/use-voice-session"
 import {
   resolveVoiceSessionVisualState,
@@ -59,8 +59,15 @@ interface Props {
   onEnd: () => void
   onClose: () => void
   onMinimize?: () => void
-  onFloat?: () => void
-  floating?: boolean
+  /** Pops the dock panel out as the overlay; run straight from the click. */
+  onPopOut?: () => void
+  /**
+   * auto: beside the chat on a wide screen, over everything on a narrow one. fill: fills its container (an
+   * anchored pane's chat). dock: the Leaf Voice dock panel, whose header joins the dock's row.
+   */
+  layout?: "auto" | "fill" | "dock"
+  /** The dock panel is in the overlay window: the compact presentation. */
+  overlay?: boolean
   onOpenDiscussion?: () => void
 }
 
@@ -156,8 +163,8 @@ export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedA
   delegating, userCaption, assistantCaption, captionSpeaker, transcriptRows, transcriptLegacy, transcriptAnnouncement,
   rooms = [], roomAddresses = [], destination = null, setDestination,
   inlineHome = false, returnFocusRef, discussionId, discussionName, activeSelection, activeAvatarMode, toolDetails, loadTranscriptPayload,
-  getTranscriptPayloadDownloadUrl, onApplyVoice, onStart, onHomeStart, onMute, onEnd, onClose, onMinimize, onFloat,
-  visualSurface, visualModes, visualError, floating, onOpenDiscussion, readPlaybackSpectrum }: Props) {
+  getTranscriptPayloadDownloadUrl, onApplyVoice, onStart, onHomeStart, onMute, onEnd, onClose, onMinimize, onPopOut,
+  visualSurface, visualModes, visualError, layout = "auto", overlay = false, onOpenDiscussion, readPlaybackSpectrum }: Props) {
   const settings = useVoiceCallSettings(inlineHome ? null : discussionId ?? null)
   const elapsed = useCallElapsed(startedAt)
   const ui = useUiEnvironment()
@@ -168,8 +175,9 @@ export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedA
   const homeSelection = !destination && settings.canCall && settings.selection?.provider === "voice-pipeline"
     ? settings.selection : null
   const home = !!homeId && homeId === discussionId && !!homeSelection && !!onHomeStart
-  const docked = wide && !floating && !home
-  const immersive = !docked && !floating
+  const fills = layout !== "auto"
+  const docked = wide && !fills && !home
+  const immersive = !docked && !fills
   const panelRef = useRef<HTMLDivElement>(null)
   const endRef = useRef<HTMLButtonElement>(null)
   const assistantActive = useRecentActivity(assistantCaption)
@@ -336,20 +344,82 @@ export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedA
   )
   if (inlineHome) return homeStage
 
+  const voiceTitle = (
+    <div className={`flex min-w-0 items-center gap-2${layout === "dock" ? " flex-1" : ""}`}>
+      <i className="ph-bold ph-waveform shrink-0 text-muted-foreground" aria-hidden="true" />
+      <div className="min-w-0">
+        <h2 className="text-sm font-semibold">Leaf Voice</h2>
+        {roomTitle && destination ? (
+          <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <ServerIcon room={destination} /><span className="truncate">{roomTitle}</span>
+          </p>
+        ) : discussionName && (
+          <p className={layout === "dock" ? "truncate text-xs text-muted-foreground" : "line-clamp-2 wrap-anywhere text-xs text-muted-foreground"}
+            title={discussionName}>
+            {discussionName}
+          </p>
+        )}
+      </div>
+    </div>
+  )
+  const voiceControls = (
+    <div className="flex shrink-0 items-center gap-1">
+      {discussionId && homeSelection && onHomeStart && canStart && (
+        <Button type="button" variant="ghost" size="icon-sm" onClick={() => setHomeId(discussionId)}
+          aria-label={t("homeMode")} title={t("homeMode")}>
+          <i className="ph-bold ph-house text-base" aria-hidden="true" />
+        </Button>
+      )}
+      {discussionId && canConfigure && (
+        <UiEnvironmentProvider document={ui.document} portalContainer={(immersive && settingsPortal) || ui.portalContainer}>
+          <VoiceCallSettings key={discussionId} settings={settings} agentName={agentName} avatarUrl={avatarUrl}
+            ready={canStart} disabled={connecting} active={activeSelection} onApply={onApplyVoice}
+            activeAvatarMode={activeAvatarMode} visualModes={visualModes} />
+        </UiEnvironmentProvider>
+      )}
+      {onOpenDiscussion && (
+        <Button type="button" variant="ghost" size="icon-sm" onClick={onOpenDiscussion}
+          aria-label="Open call discussion" title="Open call discussion">
+          <i className="ph-bold ph-chat-circle text-base" aria-hidden="true" />
+        </Button>
+      )}
+      {onPopOut && (
+        <Button type="button" variant="ghost" size="icon-sm" onClick={onPopOut} data-slot="voice-pop-out"
+          aria-label="Pop out call" title="Pop out call">
+          <i className="ph-bold ph-picture-in-picture text-base" aria-hidden="true" />
+        </Button>
+      )}
+      {onMinimize && !preCall && (
+        <Button type="button" variant="ghost" size="sm" onClick={onMinimize}
+          className="nova-voice-stage__minimize" aria-label="Minimize call" title="Minimize call">
+          <i className="ph-bold ph-caret-down" aria-hidden="true" />
+          {!docked && layout !== "dock" && <span>Minimize</span>}
+        </Button>
+      )}
+      {preCall && (
+        <Button type="button" variant="ghost" size="icon-sm" onClick={onClose}
+          aria-label="Close voice mode" title="Close voice mode">
+          <i className="ph-bold ph-x text-base" aria-hidden="true" />
+        </Button>
+      )}
+    </div>
+  )
+
   return (
     <div
       ref={panelRef}
       tabIndex={-1}
       className={[
         "nova-voice-mode nova-voice-stage isolate flex min-h-0 flex-col overflow-hidden text-foreground",
-        floating ? "relative size-full" : docked ? "relative shrink-0" : "fixed inset-0 z-[80]",
+        fills ? "relative size-full" : docked ? "relative shrink-0" : "fixed inset-0 z-[80]",
       ].join(" ")}
       data-slot="voice-session-panel"
       data-state={phase}
       data-visual-state={visualState}
       data-pre-call={preCall}
       data-compact={compact}
-      data-presentation={floating ? "float" : docked ? "pane" : "focus"}
+      data-presentation={fills ? layout : docked ? "pane" : "focus"}
+      data-overlay={overlay || undefined}
       role={immersive ? "dialog" : "complementary"}
       aria-modal={immersive || undefined}
       aria-label={`Voice conversation with ${agentName}`}
@@ -365,63 +435,15 @@ export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedA
           }}>{homeStage}</VoiceHome>
       ) : <>
       {avatarUrl && <div className="nova-voice-stage__wash" aria-hidden="true"><img src={avatarUrl} alt="" /></div>}
-      <header className="nova-voice-stage__header relative z-10 flex items-center justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-2">
-          <i className="ph-bold ph-waveform shrink-0 text-muted-foreground" aria-hidden="true" />
-          <div className="min-w-0">
-            <h2 className="text-sm font-semibold">Leaf Voice</h2>
-            {roomTitle && destination ? (
-              <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                <ServerIcon room={destination} /><span className="truncate">{roomTitle}</span>
-              </p>
-            ) : discussionName && (
-              <p className="line-clamp-2 wrap-anywhere text-xs text-muted-foreground" title={discussionName}>
-                {discussionName}
-              </p>
-            )}
-          </div>
-        </div>
-        <div className="flex shrink-0 items-center gap-1">
-          {discussionId && homeSelection && onHomeStart && canStart && (
-            <Button type="button" variant="ghost" size="icon-sm" onClick={() => setHomeId(discussionId)}
-              aria-label={t("homeMode")} title={t("homeMode")}>
-              <i className="ph-bold ph-house text-base" aria-hidden="true" />
-            </Button>
-          )}
-          {discussionId && canConfigure && (
-            <UiEnvironmentProvider document={ui.document} portalContainer={(immersive && settingsPortal) || ui.portalContainer}>
-              <VoiceCallSettings key={discussionId} settings={settings} agentName={agentName} avatarUrl={avatarUrl}
-                ready={canStart} disabled={connecting} active={activeSelection} onApply={onApplyVoice}
-                activeAvatarMode={activeAvatarMode} visualModes={visualModes} />
-            </UiEnvironmentProvider>
-          )}
-          {onOpenDiscussion && (
-            <Button type="button" variant="ghost" size="icon-sm" onClick={onOpenDiscussion}
-              aria-label="Open call discussion" title="Open call discussion">
-              <i className="ph-bold ph-chat-circle text-base" aria-hidden="true" />
-            </Button>
-          )}
-          {onFloat && (
-            <Button type="button" variant="ghost" size="icon-sm" onClick={onFloat}
-              aria-label="Pop out call" title="Pop out call">
-              <i className="ph-bold ph-picture-in-picture text-base" aria-hidden="true" />
-            </Button>
-          )}
-          {onMinimize && !preCall && (
-            <Button type="button" variant="ghost" size="sm" onClick={onMinimize}
-              className="nova-voice-stage__minimize" aria-label="Minimize call" title="Minimize call">
-              <i className="ph-bold ph-caret-down" aria-hidden="true" />
-              {!docked && <span>Minimize</span>}
-            </Button>
-          )}
-          {preCall && (
-            <Button type="button" variant="ghost" size="icon-sm" onClick={onClose}
-              aria-label="Close voice mode" title="Close voice mode">
-              <i className="ph-bold ph-x text-base" aria-hidden="true" />
-            </Button>
-          )}
-        </div>
-      </header>
+      {layout === "dock" ? (
+        // In the dock its header is the dock's row, with the grip (move, pop out) and, in the overlay, Dock back.
+        <PanelHeader leading={voiceTitle}>{voiceControls}</PanelHeader>
+      ) : (
+        <header className="nova-voice-stage__header relative z-10 flex items-center justify-between gap-3">
+          {voiceTitle}
+          {voiceControls}
+        </header>
+      )}
 
       {stage}
       <div ref={setSettingsPortal} />

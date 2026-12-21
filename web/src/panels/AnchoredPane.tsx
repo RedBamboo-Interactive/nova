@@ -49,8 +49,6 @@ export interface AnchoredPaneActions {
   close: (id: string) => void
   /** Reset timeline (LIVE): the pane follows the new day's discussion. */
   reset: (id: string) => void
-  /** Absent while the floating chat cannot open. */
-  float?: (id: string) => void
   /** Shows the discussion in Nova's centre. The pane frees its slot first. */
   openInCentre: (id: string) => void
 }
@@ -146,7 +144,7 @@ function AnchoredPaneHeader({ discussionId, discussion, title, actions, onUnpin,
   const voiceSurface = useVoiceCallSurface()
 
   const capabilities = discussion ? discussionCapabilities(discussion, { ready: !!voiceSurface, busy: !!voiceSurface?.call.origin }) : null
-  const { float, openInCentre } = actions
+  const { openInCentre } = actions
   const handlers = discussionMenuHandlers(discussion, capabilities, {
     voice: () => {
       if (!discussion || !capabilities?.voiceAvailable) return
@@ -163,7 +161,6 @@ function AnchoredPaneHeader({ discussionId, discussion, title, actions, onUnpin,
       void share.createShare()
       setShareOpen(true)
     },
-    float: float && (() => float(discussionId)),
     reset: () => actions.reset(discussionId),
     stop: () => actions.stop(discussionId),
     close: () => actions.close(discussionId),
@@ -262,7 +259,6 @@ function PaneSessionInfo({ discussion, view, session, providers, tab }: {
     onTabChange,
     onAttach,
     providers,
-    floating: false,
   })
   // The modal portals outside this hidden trigger, as the centre's does; capture sees its Settings links.
   return (
@@ -288,7 +284,10 @@ function PaneAttachDialog({ discussionId, kind, agentName }: { discussionId: str
   )
 }
 
-/** The Voice panel over the pane's chat while a call on its discussion shows here: the pane is too narrow for the side stage. */
+/**
+ * The Voice panel over the pane's chat while a call on its discussion shows here, on a shell whose services
+ * render outside its dock (the call then has no dock panel of its own): the pane is too narrow for the side stage.
+ */
 function PaneVoicePanel({ discussionId, sessionId, toolDetailView, returnFocusRef }: {
   discussionId: string
   sessionId: string | null
@@ -349,7 +348,7 @@ const AnchoredPaneBody = memo(function AnchoredPaneBody({
   // The composer's health pill opens this discussion's Session Info, as the centre's opens its own.
   const openSessionDetails = useCallback(() => discussionSurfaces.openInfo(discussionId), [discussionId])
   // What I see attaches to this pane's discussion.
-  const whatISee = useWhatISee(discussion, false)
+  const whatISee = useWhatISee(discussion)
 
   const claimFocus = useCallback(() => onFocusPane(discussionId), [discussionId, onFocusPane])
   const input = paneInputProps(focused, pushToTalkKey)
@@ -396,7 +395,6 @@ const AnchoredPaneBody = memo(function AnchoredPaneBody({
             renderAttachmentActions={whatISee.renderAction}
             pushToTalkKey={input.pushToTalkKey}
             autoFocusMode={input.autoFocusMode}
-            globalPushToTalk={false}
             stateActionBusy={stateActionBusy}
             onStateAction={onStateAction}
           />

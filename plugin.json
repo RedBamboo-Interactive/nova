@@ -40,31 +40,7 @@
       "services": [
         {
           "id": "floating-chat-controller",
-          "description": "Owns Leaf Voice and desktop Float Nova across RedLeaf app navigation"
-        }
-      ],
-      "surfaces": [
-        {
-          "id": "floating-chat",
-          "name": "Float Nova",
-          "kind": "document-picture-in-picture",
-          "description": "Compact Nova chat or active Leaf Voice controls in a desktop always-on-top window.",
-          "platforms": ["desktop"],
-          "requiresUserActivation": true,
-          "commandId": "nova:float-chat",
-          "shortcut": "Ctrl+Alt+N",
-          "selector": "[data-ui-surface='nova:floating-chat'][data-ui-action='open']",
-          "actions": ["open", "open-call", "focus", "close", "dock", "select-discussion", "capture-context", "show-discussions", "show-chat", "next-discussion", "previous-discussion", "new-discussion"],
-          "defaultWidth": 420,
-          "defaultHeight": 700,
-          "limitations": [
-            "The opener RedLeaf document must remain alive.",
-            "The RedLeaf Windows host restores and tracks native bounds across PWA lifetimes; browser-only hosts retain size but cannot restore position.",
-            "Opening requires trusted user activation.",
-            "What I See opens an explicit source picker for the current RedLeaf page or locally available physical monitors; monitor capture is unavailable through remote/tunnel access and nothing is sent until the user submits the message.",
-            "Global push-to-talk leases the configured shared voice key while Float chat is open and Leaf Voice is not using the microphone.",
-            "Mobile clients are unsupported."
-          ]
+          "description": "Owns Leaf Voice, its dock panel and Nova's anchored panes across RedLeaf app navigation"
         }
       ]
     },

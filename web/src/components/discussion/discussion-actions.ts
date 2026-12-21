@@ -6,17 +6,15 @@ import {
   conversationShortcut,
   type ConversationActionHandlers,
 } from "@redbamboo/chat/conversation-actions"
-import { FLOATING_NOVA_SHORTCUT } from "../../lib/floating-navigation.ts"
 import type { DiscussionInfo } from "../../lib/types.ts"
 
 /**
- * Keyboard shortcuts for the open discussion: the shared conversation map plus Nova's own Voice,
- * Float and Reset timeline, registered as commands by the chat view.
+ * Keyboard shortcuts for the open discussion: the shared conversation map plus Nova's own Voice and
+ * Reset timeline, registered as commands by the chat view.
  */
 export const DISCUSSION_SHORTCUTS = {
   voice: "Alt+V",
   ...CONVERSATION_SHORTCUTS,
-  float: FLOATING_NOVA_SHORTCUT,
   reset: "Alt+Shift+L",
 } as const
 
@@ -29,7 +27,6 @@ export interface DiscussionActionHandlers extends Omit<ConversationActionHandler
   onAttachSkill?: () => void
   /** Opens the MCP server picker: its tools for this discussion only. */
   onAttachMcpServer?: () => void
-  onFloat?: () => void
   onReset?: () => void
   /**
    * Pins the discussion in a pane beside the centre. The caller translates the label, and gives the
@@ -45,7 +42,7 @@ export interface DiscussionActionHandlers extends Omit<ConversationActionHandler
 const noInfo = () => {}
 
 /** One layout for the discussion header, sidebar actions, and context menu. */
-export function discussionActionEntries({ onVoice, voiceDisabled = false, onAttachSkill, onAttachMcpServer, onFloat, onReset, anchor, openInCentre, unanchor, onInfo, ...handlers }: DiscussionActionHandlers): ContextMenuEntry[] {
+export function discussionActionEntries({ onVoice, voiceDisabled = false, onAttachSkill, onAttachMcpServer, onReset, anchor, openInCentre, unanchor, onInfo, ...handlers }: DiscussionActionHandlers): ContextMenuEntry[] {
   const shortcut = (keys: string) => conversationShortcut(keys, handlers.showShortcuts)
   const session: ContextMenuEntry[] = []
   if (onVoice) {
@@ -83,18 +80,6 @@ export function discussionActionEntries({ onVoice, voiceDisabled = false, onAtta
   }
   if (unanchor) {
     windowActions.push({ id: "unanchor", label: unanchor.label, icon: "ph-bold ph-push-pin-slash", run: () => unanchor.run() })
-  }
-  if (onFloat) {
-    windowActions.push({
-      id: "float",
-      label: "Float",
-      icon: "ph-bold ph-picture-in-picture",
-      shortcut: shortcut(DISCUSSION_SHORTCUTS.float),
-      // Runs inside the click: opening Document Picture-in-Picture needs the user activation.
-      run: () => onFloat(),
-      className: "nova-chat-menu-float",
-      attributes: { "data-slot": "floating-surface-trigger", "data-ui-surface": "nova:floating-chat", "data-ui-action": "open" },
-    })
   }
   // The shared builder always lists Info; without an opener it is left out below.
   const common = new Map(conversationActionEntries({ ...handlers, onInfo: onInfo ?? noInfo }).map((entry) => [entry.id, entry]))
@@ -173,8 +158,6 @@ export interface DiscussionMenuCallbacks {
   updateTitle: () => void
   updateTitlePending: boolean
   share: () => void
-  /** Present while the floating chat can open. */
-  float?: () => void
   /** Reset timeline, for a LIVE discussion. */
   reset: () => void
   stop: () => void
@@ -195,7 +178,7 @@ export function discussionMenuHandlers(
   capabilities: DiscussionCapabilities | null,
   callbacks: DiscussionMenuCallbacks,
 ): DiscussionActionHandlers {
-  const windowItems = { openInCentre: callbacks.openInCentre, unanchor: callbacks.unanchor, onFloat: callbacks.float, showShortcuts: callbacks.showShortcuts }
+  const windowItems = { openInCentre: callbacks.openInCentre, unanchor: callbacks.unanchor, showShortcuts: callbacks.showShortcuts }
   if (!discussion || !capabilities) return windowItems
   const can = capabilities
   return {
