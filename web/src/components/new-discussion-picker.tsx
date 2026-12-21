@@ -7,8 +7,13 @@ import type { AgentInfo } from "../lib/types"
 import { getSettings, setSettings } from "../lib/settings-store"
 import {
   getInitialAgentIndex,
+  listChanged,
+  loadPickerCache,
   orderAgentsByName,
   reconcileHighlightedAgentId,
+  resolveDefaultProvider,
+  resolveDefaultTier,
+  savePickerCache,
   shouldAutoFocusNewDiscussionFilter,
 } from "../lib/new-discussion-picker"
 import {
@@ -44,6 +49,18 @@ interface ProviderInfo {
   description?: string
 }
 
+// Last known lists, shared by every opening (and persisted per tab) so the chips render on the first frame.
+let pickerCache = loadPickerCache<QualityTierInfo, ProviderInfo>(
+  typeof sessionStorage === "undefined" ? undefined : sessionStorage,
+)
+function updatePickerCache(patch: Partial<typeof pickerCache>) {
+  pickerCache = { ...pickerCache, ...patch }
+  savePickerCache(typeof sessionStorage === "undefined" ? undefined : sessionStorage, pickerCache)
+}
+function initialAgentOf(agents: AgentInfo[]): AgentInfo | undefined {
+  return agents[getInitialAgentIndex(agents, getSettings().lastUsedAgentId)]
+}
+
 const DIGEST_MENU_WIDTH = "w-[600px] max-w-[var(--available-width)]"
 
 interface Props {
@@ -56,17 +73,24 @@ interface Props {
 export function NewDiscussionPicker({ open, onClose, onSelect }: Props) {
   const { t: uiText } = useUiText()
   const environment = useUiEnvironment()
-  const [agents, setAgents] = useState<AgentInfo[]>([])
+  const [agents, setAgents] = useState<AgentInfo[]>(() => pickerCache.agents)
   const [loading, setLoading] = useState(false)
   const [filter, setFilter] = useState("")
   const [starting, setStarting] = useState(false)
   const [highlightedAgentId, setHighlightedAgentId] = useState<string | null>(
     () => getSettings().lastUsedAgentId,
   )
-  const [qualityTier, setQualityTier] = useState("")
-  const [tiers, setTiers] = useState<QualityTierInfo[]>([])
-  const [providers, setProviders] = useState<ProviderInfo[]>([])
-  const [selectedProvider, setSelectedProvider] = useState<string | undefined>()
+  const [qualityTier, setQualityTierState] = useState(() =>
+    resolveDefaultTier(pickerCache.tiers, initialAgentOf(pickerCache.agents)))
+  const [tiers, setTiers] = useState<QualityTierInfo[]>(() => pickerCache.tiers)
+  const [providers, setProviders] = useState<ProviderInfo[]>(() => pickerCache.providers)
+  const [selectedProvider, setSelectedProviderState] = useState<string | undefined>(() =>
+    resolveDefaultProvider(pickerCache.providers, initialAgentOf(pickerCache.agents)))
+  // Set once the user picks a chip during this opening; background revalidation then leaves it alone.
+  const tierTouched = useRef(false)
+  const providerTouched = useRef(false)
+  const setQualityTier = (slug: string) => { tierTouched.current = true; setQualityTierState(slug) }
+  const setSelectedProvider = (slug: string | undefined) => { providerTouched.current = true; setSelectedProviderState(slug) }
   // An untouched picker follows the server’s session default.
   const [runOn, setRunOn] = useState<string | null>(null)
   const dialogRef = useRef<HTMLDivElement>(null)
@@ -87,53 +111,63 @@ export function NewDiscussionPicker({ open, onClose, onSelect }: Props) {
       setStarting(false)
       setFilter("")
       setHighlightedAgentId(getSettings().lastUsedAgentId)
-      setQualityTier("")
       setRunOn(null)
+      // Keep the chips populated (not blank) so the next opening paints them on its first frame.
+      const initialAgent = initialAgentOf(pickerCache.agents)
+      setQualityTierState(resolveDefaultTier(pickerCache.tiers, initialAgent))
+      setSelectedProviderState(resolveDefaultProvider(pickerCache.providers, initialAgent))
       return
     }
-    setLoading(agents.length === 0)
-    const tiersP = api.get<{ tiers: QualityTierInfo[] }>("/ai-session/quality-modes")
-      .then(data => { if (data.tiers?.length) setTiers(data.tiers); return data.tiers ?? [] })
-      .catch(() => [] as QualityTierInfo[])
-    const providersP = api.get<ProviderInfo[]>("/ai-session/providers/configured")
+    tierTouched.current = false
+    providerTouched.current = false
+    setLoading(pickerCache.agents.length === 0)
+    let cancelled = false
+    const applyTierDefault = () => {
+      if (tierTouched.current || pickerCache.tiers.length === 0) return
+      setQualityTierState(resolveDefaultTier(pickerCache.tiers, initialAgentOf(pickerCache.agents)))
+    }
+    const applyProviderDefault = () => {
+      if (providerTouched.current || pickerCache.providers.length === 0) return
+      setSelectedProviderState(resolveDefaultProvider(pickerCache.providers, initialAgentOf(pickerCache.agents)))
+    }
+
+    api.get<{ tiers: QualityTierInfo[] }>("/ai-session/quality-modes")
       .then(data => {
-        if (Array.isArray(data) && data.length > 0) {
-          setProviders(data)
-          return data
-        }
-        return [] as ProviderInfo[]
+        if (cancelled || !data.tiers?.length || !listChanged(pickerCache.tiers, data.tiers)) return
+        updatePickerCache({ tiers: data.tiers })
+        setTiers(data.tiers)
+        applyTierDefault()
       })
-      .catch(() => [] as ProviderInfo[])
-    const agentsP = api.get<AgentInfo[]>("/api/apps/nova/agents")
+      .catch(() => {})
+    api.get<ProviderInfo[]>("/ai-session/providers/configured")
+      .then(data => {
+        if (cancelled || !Array.isArray(data) || data.length === 0 || !listChanged(pickerCache.providers, data)) return
+        updatePickerCache({ providers: data })
+        setProviders(data)
+        applyProviderDefault()
+      })
+      .catch(() => {})
+    api.get<AgentInfo[]>("/api/apps/nova/agents")
       .catch(() => [] as AgentInfo[])
       .then(agentList => {
+        if (cancelled) return
+        setLoading(false)
+        if (agentList.length === 0 && pickerCache.agents.length > 0) return
         const orderedAgents = orderAgentsByName(agentList)
-        const initialIndex = getInitialAgentIndex(orderedAgents, getSettings().lastUsedAgentId)
-        const initialAgent = orderedAgents[initialIndex]
-        setAgents(orderedAgents)
+        const changed = listChanged(pickerCache.agents, orderedAgents)
+        if (changed) {
+          updatePickerCache({ agents: orderedAgents })
+          setAgents(orderedAgents)
+        }
+        const initialAgent = initialAgentOf(orderedAgents)
         setHighlightedAgentId(currentId => reconcileHighlightedAgentId(
           orderedAgents,
           currentId,
           initialAgent?.id ?? null,
         ))
-        setLoading(false)
-        return orderedAgents
+        if (changed) { applyTierDefault(); applyProviderDefault() }
       })
-
-    Promise.all([agentsP, providersP, tiersP]).then(([orderedAgents, provList, tierList]) => {
-      const initialIndex = getInitialAgentIndex(orderedAgents, getSettings().lastUsedAgentId)
-      const initialAgent = orderedAgents[initialIndex]
-      if (initialAgent?.qualityTier && tierList.some(t => t.slug === initialAgent.qualityTier))
-        setQualityTier(initialAgent.qualityTier)
-      else
-        setQualityTier(tierList.find(t => t.isDefault)?.slug ?? tierList[0]?.slug ?? "")
-      if (initialAgent?.provider && provList.some(p => p.slug === initialAgent.provider))
-        setSelectedProvider(initialAgent.provider)
-      else {
-        const def = provList.find(p => p.isDefault)
-        if (def) setSelectedProvider(def.slug)
-      }
-    })
+    return () => { cancelled = true }
   }, [open])
 
   const filtered = agents.filter(a =>
@@ -158,9 +192,9 @@ export function NewDiscussionPicker({ open, onClose, onSelect }: Props) {
 
   function applyAgentDefaults(agent: AgentInfo) {
     if (agent.qualityTier && tiers.some(t => t.slug === agent.qualityTier))
-      setQualityTier(agent.qualityTier)
+      setQualityTierState(agent.qualityTier)
     if (agent.provider && providers.some(p => p.slug === agent.provider))
-      setSelectedProvider(agent.provider)
+      setSelectedProviderState(agent.provider)
   }
 
   const selectAgent = (agentId: string) => {

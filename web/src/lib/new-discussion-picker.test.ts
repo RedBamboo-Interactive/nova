@@ -2,9 +2,16 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import {
+  PICKER_CACHE_KEY,
+  applyUnlessTouched,
   getInitialAgentIndex,
+  listChanged,
+  loadPickerCache,
   orderAgentsByName,
   reconcileHighlightedAgentId,
+  resolveDefaultProvider,
+  resolveDefaultTier,
+  savePickerCache,
   shouldAutoFocusNewDiscussionFilter,
 } from "./new-discussion-picker.ts"
 import type { AgentInfo } from "./types.ts"
@@ -80,4 +87,61 @@ test("the picker follows the command palette interior language", () => {
   assert.match(pickerSource, /w-full rounded-lg px-3 py-2\.5/)
   assert.doesNotMatch(pickerSource, /border-b border-border-subtle last:border-b-0/)
   assert.doesNotMatch(pickerSource, /bg-surface-deep border border-border-subtle/)
+})
+
+const tiers = [
+  { slug: "fast", isDefault: false },
+  { slug: "standard", isDefault: true },
+]
+const providers = [
+  { slug: "a", isDefault: false },
+  { slug: "b", isDefault: true },
+]
+
+test("resolveDefaultTier prefers a valid agent tier, then the default, then the first", () => {
+  assert.equal(resolveDefaultTier(tiers, { qualityTier: "fast" }), "fast")
+  assert.equal(resolveDefaultTier(tiers, { qualityTier: "gone" }), "standard")
+  assert.equal(resolveDefaultTier(tiers, undefined), "standard")
+  assert.equal(resolveDefaultTier([{ slug: "x", isDefault: false }], undefined), "x")
+  assert.equal(resolveDefaultTier([], { qualityTier: "fast" }), "")
+})
+
+test("resolveDefaultProvider prefers a valid agent provider, then the default, else none", () => {
+  assert.equal(resolveDefaultProvider(providers, { provider: "a" }), "a")
+  assert.equal(resolveDefaultProvider(providers, { provider: "gone" }), "b")
+  assert.equal(resolveDefaultProvider(providers, undefined), "b")
+  assert.equal(resolveDefaultProvider([{ slug: "a", isDefault: false }], undefined), undefined)
+  assert.equal(resolveDefaultProvider([], { provider: "a" }), undefined)
+})
+
+test("tiers and providers resolve independently of each other and of the agents list", () => {
+  assert.equal(resolveDefaultTier(tiers, undefined), "standard")
+  assert.equal(resolveDefaultProvider([], undefined), undefined)
+})
+
+test("applyUnlessTouched keeps the user's choice and otherwise follows the default", () => {
+  assert.equal(applyUnlessTouched("mine", "default", true), "mine")
+  assert.equal(applyUnlessTouched("", "default", false), "default")
+})
+
+test("picker cache round-trips and tolerates missing, corrupt or throwing storage", () => {
+  const data = new Map<string, string>()
+  const storage = {
+    getItem: (k: string) => data.get(k) ?? null,
+    setItem: (k: string, v: string) => { data.set(k, v) },
+  }
+  assert.deepEqual(loadPickerCache(storage), { tiers: [], providers: [], agents: [] })
+  savePickerCache(storage, { tiers: [1], providers: [2], agents: [] })
+  assert.deepEqual(loadPickerCache(storage), { tiers: [1], providers: [2], agents: [] })
+  data.set(PICKER_CACHE_KEY, "{not json")
+  assert.deepEqual(loadPickerCache(storage), { tiers: [], providers: [], agents: [] })
+  data.set(PICKER_CACHE_KEY, JSON.stringify({ tiers: "x" }))
+  assert.deepEqual(loadPickerCache(storage), { tiers: [], providers: [], agents: [] })
+  assert.deepEqual(loadPickerCache(undefined), { tiers: [], providers: [], agents: [] })
+  assert.doesNotThrow(() => savePickerCache({ setItem() { throw new Error("full") } }, { tiers: [], providers: [], agents: [] }))
+})
+
+test("listChanged detects real changes only", () => {
+  assert.equal(listChanged([{ a: 1 }], [{ a: 1 }]), false)
+  assert.equal(listChanged([{ a: 1 }], [{ a: 2 }]), true)
 })
