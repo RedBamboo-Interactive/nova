@@ -157,6 +157,41 @@ public sealed class DiscussionAccessPolicyTests
     }
 
     [Fact]
+    public void NovaShellServiceSeesDelegationActivityOnlyForNonConfidentialDiscussions()
+    {
+        // 2026-12-21: a tab opened on Home minted Nova's token as a shell-service step, and the
+        // delegations read answered {} there, in Float Nova and in anchored panes on other apps.
+        const string home = "/apps/home";
+        const string shell = DiscussionAccessPolicy.ShellServiceStepName;
+        var open = ConfidentialDiscussion() with { Confidential = false };
+        var confidential = ConfidentialDiscussion();
+        var service = BrowserExecution(Owner, route: home, stepName: shell);
+
+        Assert.True(DiscussionAccessPolicy.CanReadDelegationActivity(open, service));
+        Assert.False(DiscussionAccessPolicy.CanReadDelegationActivity(confidential, service));
+
+        // Nova's own route and the owning Agent keep reading both, as before.
+        Assert.True(DiscussionAccessPolicy.CanReadDelegationActivity(open, BrowserExecution(Owner)));
+        Assert.True(DiscussionAccessPolicy.CanReadDelegationActivity(confidential, BrowserExecution(Owner)));
+        Assert.True(DiscussionAccessPolicy.CanReadDelegationActivity(confidential, AgentExecution(Agent, Owner)));
+        Assert.True(DiscussionAccessPolicy.CanReadDelegationActivity(open, Human(Owner)));
+
+        // Still the direct policy: not ambient local access, another Agent, another app or another page's plain step.
+        Assert.False(DiscussionAccessPolicy.CanReadDelegationActivity(open, LocalDefault()));
+        Assert.False(DiscussionAccessPolicy.CanReadDelegationActivity(open, AgentExecution("another-agent", Owner)));
+        Assert.False(DiscussionAccessPolicy.CanReadDelegationActivity(open, BrowserExecution(Owner, route: home)));
+        Assert.False(DiscussionAccessPolicy.CanReadDelegationActivity(open,
+            BrowserExecution(Owner, appId: "codered", actorId: "codered", route: home, stepName: shell)));
+        Assert.False(DiscussionAccessPolicy.CanReadDelegationActivity(open,
+            BrowserExecution(Owner, route: home, stepName: shell, parentExecutionId: Guid.NewGuid().ToString())));
+        Assert.False(DiscussionAccessPolicy.CanReadDelegationActivity(open,
+            BrowserExecution("another-user", route: home, stepName: shell)));
+        Assert.False(DiscussionAccessPolicy.CanReadDelegationActivity(open,
+            BrowserExecution(Owner, route: home, stepName: shell, subjectId: "local-user")));
+        Assert.False(DiscussionAccessPolicy.CanReadDelegationActivity(open with { AgentId = null }, service));
+    }
+
+    [Fact]
     public void LocalDefaultCannotLaunderItselfThroughANovaBrowserToken()
     {
         var discussion = ConfidentialDiscussion("local-user");

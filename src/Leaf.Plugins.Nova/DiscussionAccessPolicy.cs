@@ -49,6 +49,30 @@ public static class DiscussionAccessPolicy
             && string.Equals(userId, discussion.OwnerId, StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>
+    /// Who may see a discussion's delegation activity: the direct owner/owning-Agent policy, never
+    /// ambient local access or another Agent's authority. A confidential parent keeps
+    /// <see cref="CanRead"/>'s rule. For any other parent Nova at the browser counts on whatever page
+    /// is open: its shell services (Home, Float Nova, anchored panes in other apps) mint away from
+    /// /apps/nova, and the person sees the same discussion list there.
+    /// </summary>
+    public static bool CanReadDelegationActivity(DiscussionRead discussion, HttpContext context)
+    {
+        if (CanRead(discussion with { Confidential = true }, context)) return true;
+        if (discussion.Confidential
+            || string.IsNullOrWhiteSpace(discussion.OwnerId)
+            || string.IsNullOrWhiteSpace(discussion.AgentId))
+            return false;
+
+        var userId = context.User.FindFirstValue("sub");
+        return OwnerScope.CanAccess(discussion.OwnerId, userId, InstallationOwner.ForRequest(context))
+            && string.Equals(userId, discussion.OwnerId, StringComparison.OrdinalIgnoreCase)
+            && IsExecution(context.User)
+            && TryReadExecution(context.User, out var execution)
+            && execution is not null
+            && IsOwnerOperatedNovaBrowserExecution(execution, discussion.OwnerId, allowShellService: true);
+    }
+
     public static bool CanManageConfidentiality(DiscussionRead discussion, HttpContext context)
         => CanManageNovaOwnerSettings(discussion.OwnerId, context);
 
@@ -227,7 +251,8 @@ public static class DiscussionAccessPolicy
 
     private static bool IsOwnerOperatedNovaBrowserExecution(
         ParsedExecution execution,
-        string ownerId)
+        string ownerId,
+        bool allowShellService = false)
         => string.Equals(execution.AppId, NovaAppId, StringComparison.OrdinalIgnoreCase)
             && execution.ActorKind.Equals("app", StringComparison.OrdinalIgnoreCase)
             && string.Equals(execution.ActorStableId, NovaAppId, StringComparison.OrdinalIgnoreCase)
@@ -236,7 +261,7 @@ public static class DiscussionAccessPolicy
                 StringComparison.OrdinalIgnoreCase)
             && !string.Equals(execution.BeneficiaryId, LocalDefaultSubjectId,
                 StringComparison.OrdinalIgnoreCase)
-            && execution.HasNovaRouteContext
+            && (allowShellService ? execution.HasNovaBrowserContext : execution.HasNovaRouteContext)
             && execution.ParentExecutionId is null;
 
     private static bool TryReadExecution(

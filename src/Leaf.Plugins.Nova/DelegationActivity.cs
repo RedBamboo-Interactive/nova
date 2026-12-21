@@ -78,10 +78,11 @@ public sealed class DelegationActivity(IDiscussions messages, RedComputeClient c
         IEnumerable<DiscussionRead> discussions, HttpContext context, CancellationToken ct = default,
         IReadOnlySet<string>? changedSessionIds = null, bool fresh = false)
     {
-        // Use the direct owner/owning-Agent policy even for non-confidential parents.
-        // Ambient local access and another Agent's authority are not delegation authority.
+        // The direct owner/owning-Agent policy, which Nova's own shell services satisfy on any page
+        // for a non-confidential parent. Ambient local access and another Agent's authority are not
+        // delegation authority.
         var authorized = discussions.Where(d => !DiscussionStatus.IsClosed(d.Status)
-            && DiscussionAccessPolicy.CanRead(d with { Confidential = true }, context)).ToArray();
+            && DiscussionAccessPolicy.CanReadDelegationActivity(d, context)).ToArray();
         var linked = new Dictionary<string, IReadOnlyList<DelegationLink>>();
         foreach (var discussion in authorized)
             linked[discussion.Id] = await ReadLinksAsync(discussion, ct);
