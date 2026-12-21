@@ -63,10 +63,8 @@ export function HomePortrait({ src, className, style }: { src: string; className
     let live = true
     void decodeImage(src).then(ok => {
       if (!live) return
-      if (!ok) {
-        setLayers([])
-        return
-      }
+      // A failed new avatar keeps the portrait already on screen; with none, nothing is shown.
+      if (!ok) return
       const fade = portraitEntrance({
         reducedMotion: prefersReducedMotion(),
         bootPending: isLeafBootPending(),
