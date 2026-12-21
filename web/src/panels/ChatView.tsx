@@ -60,6 +60,8 @@ import { focusAnchoredPane as focusPane, focusOwnerStore } from "../lib/focus-ow
 import { anchorsAvailable, useAnchorDragSource } from "../hooks/anchor-drag-source"
 import { ANCHOR_ICON, anchorStillOpen, anchorMenuState, anchorPanelId, anchorsOnScreen, firstFreeSlot, focusedPane, CENTRE_TRANSFER_ID, isDiscussionTransferId, paneInputProps, pressOnSurface, routeCentre, slotOf, transferredDiscussionId } from "../lib/anchor-slots"
 import type { DiscussionInfo } from "../lib/types"
+import { useLeafBootHold } from "../lib/leaf-boot-hold"
+import { isNovaChatBootPending } from "../lib/nova-boot"
 
 const COMPOSER_INPUT = '[data-slot="composer"] textarea'
 const NO_ANCHORED: ReadonlySet<string> = new Set()
@@ -282,6 +284,7 @@ export function ChatView({
     loadEarlierMessages,
     retryHistoryLoad,
     isLoadingMessages,
+    activeHistorySettled,
     isResolvingDiscussion,
     hasEarlierMessages,
     isLoadingEarlier,
@@ -366,6 +369,11 @@ export function ChatView({
     defaultDiscussionId,
   )
   const discussionSelectionPending = !isDiscussionSelectionCurrent(synchronizedDiscussionId, activeDiscussionId)
+  // On a cold load of Nova, reveal the composed chat rather than its spinners.
+  useLeafBootHold("nova:app-discussion", !floating && isNovaChatBootPending({
+    listLoadState: discussionListLoadState, selectionPending: discussionSelectionPending,
+    resolvingDiscussion: isResolvingDiscussion, journalOpen, activeDiscussionId, historySettled: activeHistorySettled,
+  }))
   const onDiscussionRowHover = useDiscussionPaneHover(
     discussionPaneRef,
     journalOpen || discussionSelectionPending ? null : activeDiscussionId,

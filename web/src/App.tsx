@@ -20,6 +20,7 @@ import { createRoutes } from "./routes"
 import { resolveKnownDiscussion } from "./lib/archive-discussion-store"
 import { createDiscussionTitleResolver } from "./lib/discussion-display-title"
 import { usePendingVisibleContext, type PendingVisibleContextController } from "./hooks/use-pending-visible-context"
+import { useLeafBootHold } from "./lib/leaf-boot-hold"
 
 type DiscussionsHook = ReturnType<typeof useDiscussions>
 
@@ -98,7 +99,10 @@ function WsDiscussionBridge({ discRef }: { discRef: React.RefObject<DiscussionsH
  */
 function NovaRoutes() {
   const { language, t } = useUiText()
-  const { discussions, archivedDiscussions, activeDiscussion } = useDisc()
+  const { discussions, archivedDiscussions, activeDiscussion, discussionListLoadState } = useDisc()
+  // Mounts in the first commit of /apps/nova, before the index redirect mounts the chat, which then
+  // holds on its own selection and first page while this one still covers the list.
+  useLeafBootHold("nova:app", discussionListLoadState === "loading")
   const now = useDiscussionDisplayDay()
   const routes = useMemo(() => {
     const titleOf = createDiscussionTitleResolver([...discussions, ...archivedDiscussions], { now, locale: language, dailyLabel: t("dailyDiscussion") })

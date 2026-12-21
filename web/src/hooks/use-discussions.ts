@@ -2585,6 +2585,10 @@ export function useDiscussions(eventResolver?: EventResolver) {
     return view
   }
   const activeView = viewOf(activeDiscussionId)
+  // The centre's first page has been read or has failed (a load marks the id before it starts).
+  // Only the boot curtain reads this; it says nothing about later catch-up reads.
+  const activeHistorySettled = !!activeDiscussionId && !activeView.isLoadingMessages
+    && (loadedRef.current.has(activeDiscussionId) || !!activeView.historyLoadFailure)
   return {
     discussions: visibleDiscussions,
     discussionListLoadState,
@@ -2651,6 +2655,7 @@ export function useDiscussions(eventResolver?: EventResolver) {
     retryHistoryLoad,
     handleWsEvent,
     isLoadingMessages: activeView.isLoadingMessages,
+    activeHistorySettled,
     isResolvingDiscussion: activeView.isResolvingDiscussion,
     hasEarlierMessages: activeView.hasEarlierMessages,
     heldEventUids: activeView.heldEventUids,
