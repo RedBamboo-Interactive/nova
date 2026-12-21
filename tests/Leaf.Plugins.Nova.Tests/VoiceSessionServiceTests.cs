@@ -194,6 +194,20 @@ public sealed class VoiceSessionServiceTests
     }
 
     [Fact]
+    public void Initial_history_end_ignores_legacy_local_timestamp_when_record_time_is_missing()
+    {
+        var local = Message(1, "assistant", "hello", "a-1");
+        local.Timestamp = DateTime.SpecifyKind(new DateTime(2026, 12, 20, 23, 34, 24), DateTimeKind.Local);
+        var window = VoiceSessionService.BuildInitialHistoryWindow(new SessionSnapshot("Idle", null, null, [local]));
+
+        Assert.Single(window.Messages);
+        Assert.Null(window.EndedAt);
+        var admission = new Dictionary<string, object?>();
+        VoiceSessionService.AddHistoryEndedAt(admission, window);
+        Assert.DoesNotContain("talkHistoryEndedAt", JsonSerializer.Serialize(admission));
+    }
+
+    [Fact]
     public void Admission_carries_history_end_as_iso_8601_with_offset_and_omits_it_when_empty()
     {
         var snapshot = new SessionSnapshot("Idle", null, null,

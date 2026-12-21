@@ -1572,7 +1572,7 @@ public sealed partial class VoiceSessionService(
     /// <summary>
     /// Same selection as <see cref="BuildInitialHistory"/>; <c>EndedAt</c> is the latest record
     /// timestamp (UTC) among the records that fed the newest included turn. Commentary and other
-    /// ignored records never contribute. Null when there is no history or no record carries a time.
+    /// ignored records never contribute. Null when there is no history or no selected record carries RecordCreatedAt.
     /// </summary>
     internal static InitialHistoryWindow BuildInitialHistoryWindow(SessionSnapshot? snapshot)
     {
@@ -1627,11 +1627,10 @@ public sealed partial class VoiceSessionService(
                 .ToString("o", System.Globalization.CultureInfo.InvariantCulture);
     }
 
+    // RecordCreatedAt only: the legacy Timestamp is usually Local-kind, so treating it as UTC would
+    // silently shift the clock. A missing time is better than a wrong one.
     private static DateTimeOffset? RecordTime(SessionMessage message)
-        => message.RecordCreatedAt?.ToUniversalTime()
-            ?? (message.Timestamp > DateTime.MinValue
-                ? new DateTimeOffset(DateTime.SpecifyKind(message.Timestamp, DateTimeKind.Utc))
-                : null);
+        => message.RecordCreatedAt?.ToUniversalTime();
 
     private static string TruncateForVoice(string content, int maxChars = 1_500)
         => content.Length <= maxChars ? content : content[..maxChars] + "\n[The full answer remains available in chat.]";
