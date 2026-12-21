@@ -16,6 +16,9 @@ const useInOverlay: () => boolean = typeof useIsInDockOverlay === "function" ? u
  * overlay like any panel, its content staying mounted throughout, so the call's audio, captions and controls
  * carry on. Right, beside the chat, as the call stage always stood, at the stage's own portrait width.
  */
+/** The first overlay of a call: tall, like the portrait call view (a size the user saves wins). */
+const VOICE_OVERLAY_SIZE = { width: 576, height: 1024 }
+
 export function VoiceDockPanel({ call, onClose, onMinimize, onOverlayWindow, onOpenDiscussion }: {
   call: Call
   /** The dock's close, Escape, Cancel and Close: a talking call minimises, any other closes. */
@@ -28,7 +31,7 @@ export function VoiceDockPanel({ call, onClose, onMinimize, onOverlayWindow, onO
 }) {
   return (
     <DockPanel id={VOICE_PANEL_ID} title="Leaf Voice" icon="ph-bold ph-waveform" defaultZone="right" defaultSize={384}
-      minSize={280} tabs={false} onClose={onClose}>
+      minSize={280} tabs={false} overlaySize={VOICE_OVERLAY_SIZE} onClose={onClose}>
       <VoiceDockContent call={call} onClose={onClose} onMinimize={onMinimize} onOverlayWindow={onOverlayWindow}
         onOpenDiscussion={onOpenDiscussion} />
     </DockPanel>

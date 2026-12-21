@@ -23,6 +23,8 @@ import { api } from "../lib/api"
 
 /** The share of the dock frame an anchored pane takes when it first sizes its zone, as Artifacts does. */
 const ANCHOR_PANEL_SHARE = "26.3259%"
+/** A chat pane's first overlay, Float's old chat size (a size the user saves wins). */
+const ANCHOR_OVERLAY_SIZE = { width: 420, height: 700 }
 
 /**
  * What an anchored pane shares with the centre: the list, its live state, the actions and the app-level links.
@@ -99,6 +101,7 @@ export const AnchoredPane = memo(function AnchoredPane({ slot, discussionId, tit
       defaultZone="right"
       defaultSize={ANCHOR_PANEL_SHARE}
       minSize={320}
+      overlaySize={ANCHOR_OVERLAY_SIZE}
       onClose={close}
       transfer={transfer}
     >

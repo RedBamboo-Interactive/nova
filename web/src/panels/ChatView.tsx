@@ -858,6 +858,7 @@ export function ChatView() {
             tabs={false}
             payload={{ discussionId: activeDiscussion.id }}
             onMoved={() => closeMovedCentre(activeDiscussion.id)}
+            overlay
             className="-ml-1"
           />
         )}
