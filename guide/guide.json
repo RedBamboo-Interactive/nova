@@ -80,7 +80,7 @@
     {
       "id": "no-pop-out",
       "symptom": "I cannot pop out a call",
-      "fix": "Popping out needs a desktop browser or app that supports always-on-top windows, and an unlocked panel layout. Otherwise the call stays in its Leaf Voice panel. Phones and tablets show the call full screen instead."
+      "fix": "Popping out needs a desktop browser or app that supports always-on-top windows. There, right-click the Leaf Voice panel's header and choose Pop out as overlay. Otherwise the call stays in its Leaf Voice panel. Phones and tablets show the call full screen instead."
     },
     {
       "id": "no-journal",
@@ -90,7 +90,7 @@
     {
       "id": "call-window-closed",
       "symptom": "The popped-out call closed by itself",
-      "fix": "The call goes back to its Leaf Voice panel in the main Leaf page and stays connected. Use Pop out call in the panel to pop it out again. If you minimized it, open it from the call bar."
+      "fix": "The call goes back to its Leaf Voice panel in the main Leaf page and stays connected. To pop it out again, right-click the panel's header and choose Pop out as overlay. If you minimized it, open it from the call bar."
     }
   ],
   "agent": {

@@ -59,8 +59,6 @@ interface Props {
   onEnd: () => void
   onClose: () => void
   onMinimize?: () => void
-  /** Pops the dock panel out as the overlay; run straight from the click. */
-  onPopOut?: () => void
   /**
    * auto: beside the chat on a wide screen, over everything on a narrow one. fill: fills its container (an
    * anchored pane's chat). dock: the Leaf Voice dock panel, whose header joins the dock's row.
@@ -163,7 +161,7 @@ export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedA
   delegating, userCaption, assistantCaption, captionSpeaker, transcriptRows, transcriptLegacy, transcriptAnnouncement,
   rooms = [], roomAddresses = [], destination = null, setDestination,
   inlineHome = false, returnFocusRef, discussionId, discussionName, activeSelection, activeAvatarMode, toolDetails, loadTranscriptPayload,
-  getTranscriptPayloadDownloadUrl, onApplyVoice, onStart, onHomeStart, onMute, onEnd, onClose, onMinimize, onPopOut,
+  getTranscriptPayloadDownloadUrl, onApplyVoice, onStart, onHomeStart, onMute, onEnd, onClose, onMinimize,
   visualSurface, visualModes, visualError, layout = "auto", overlay = false, onOpenDiscussion, readPlaybackSpectrum }: Props) {
   const settings = useVoiceCallSettings(inlineHome ? null : discussionId ?? null)
   const elapsed = useCallElapsed(startedAt)
@@ -381,12 +379,6 @@ export function VoiceSessionPanel({ agentName, avatarUrl, phase, muted, startedA
         <Button type="button" variant="ghost" size="icon-sm" onClick={onOpenDiscussion}
           aria-label="Open call discussion" title="Open call discussion">
           <i className="ph-bold ph-chat-circle text-base" aria-hidden="true" />
-        </Button>
-      )}
-      {onPopOut && (
-        <Button type="button" variant="ghost" size="icon-sm" onClick={onPopOut} data-slot="voice-pop-out"
-          aria-label="Pop out call" title="Pop out call">
-          <i className="ph-bold ph-picture-in-picture text-base" aria-hidden="true" />
         </Button>
       )}
       {onMinimize && !preCall && (

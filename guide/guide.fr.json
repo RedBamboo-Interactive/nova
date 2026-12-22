@@ -62,7 +62,7 @@
   "troubleshooting": {
     "no-pop-out": {
       "symptom": "Je ne peux pas détacher un appel",
-      "fix": "Il faut un navigateur ou une appli de bureau qui gère les fenêtres toujours au premier plan, et une disposition des panneaux déverrouillée. Sinon, l’appel reste dans son panneau Leaf Voice. Sur téléphone et tablette, l’appel s’affiche en plein écran."
+      "fix": "Il faut un navigateur ou une appli de bureau qui gère les fenêtres toujours au premier plan. Faites alors un clic droit sur l’en-tête du panneau Leaf Voice et choisissez « Détacher en superposition ». Sinon, l’appel reste dans son panneau Leaf Voice. Sur téléphone et tablette, l’appel s’affiche en plein écran."
     },
     "no-journal": {
       "symptom": "Le Journal dit qu'il n'y a pas d'espace de travail",
@@ -70,7 +70,7 @@
     },
     "call-window-closed": {
       "symptom": "L’appel détaché s’est fermé tout seul",
-      "fix": "L’appel revient dans son panneau Leaf Voice, dans la page Leaf principale, et reste connecté. Le bouton de détachement du panneau le détache à nouveau. Si vous l’avez réduit, rouvrez-le depuis la barre d’appel."
+      "fix": "L’appel revient dans son panneau Leaf Voice, dans la page Leaf principale, et reste connecté. Pour le détacher à nouveau, faites un clic droit sur l’en-tête du panneau et choisissez « Détacher en superposition ». Si vous l’avez réduit, rouvrez-le depuis la barre d’appel."
     }
   }
 }

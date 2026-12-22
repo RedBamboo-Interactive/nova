@@ -34,9 +34,9 @@ renders it inside RedLeaf's dock, so it opens on the right beside the chat, can
 be moved and docked like any panel, and stays up as the user navigates RedLeaf.
 **Alt+V** and the discussion's **Voice** action open the panel docked, where the
 user last left it. **Call** starts the session from the panel. The overlay is
-opt-in, as for any panel: the panel's **Pop out call** button or the grip's
-**Pop out as overlay** moves it to the browser's one always-on-top Document
-Picture-in-Picture window, shared by every dock panel. **Dock back** and
+opt-in, as for any panel: **Pop out as overlay** in the grip's menu moves it to
+the browser's one always-on-top Document Picture-in-Picture window, shared by
+every dock panel. **Dock back** and
 closing the overlay window return the panel to its place in the dock. Moving
 between the dock and the overlay moves the same mounted content, so the call
 keeps its audio, captions and controls with no new admission.
@@ -114,7 +114,7 @@ call keeps already displayed rows and follows only activity from the new leg.
 In a desktop and mobile browser run, start a call in discussion A and visit other
 apps, sections and discussions. Assert that the same peer, mic, audio sink and
 admission survive and that new speech is written once into A. Exercise desktop
-Alt+V into the dock, pop out from the panel and the grip, dock back, overlay close and
+Alt+V into the dock, pop out from the grip, dock back, overlay close and
 Conversation, including the unsupported fallback. Exercise phone minimize, visibility pause, resume, and explicit end.
 Check that a pending successful admission cleaned up after End cannot show
 controls or double-close the provider. Verify microphone release on shell

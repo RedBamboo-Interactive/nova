@@ -74,8 +74,8 @@ test("one call service owns the panel: Alt+V and Voice open it docked, and only 
   assert.doesNotMatch(panel, /useVoiceSession\(\)/)
   assert.match(panel, /<DockPanel id=\{VOICE_PANEL_ID\} title="Leaf Voice"[^>]*defaultZone="right"[^>]*onClose=\{onClose\}/)
   assert.match(panel, /layout="dock"\s+overlay=\{inOverlay\}/)
-  // The panel's own pop out runs straight from its click.
-  assert.match(panel, /const popOut = useCallback\(\(\) => \{ dock\?\.popOutToOverlay\?\.\(VOICE_PANEL_ID\) \}, \[dock\]\)/)
+  // Popping out is the dock's own grip menu item, as for any panel: Voice adds no second way.
+  assert.doesNotMatch(panel, /popOutToOverlay/)
   // A shell without the overlay still docks the panel.
   assert.match(panel, /typeof useIsInDockOverlay === "function" \? useIsInDockOverlay : \(\) => false/)
 })

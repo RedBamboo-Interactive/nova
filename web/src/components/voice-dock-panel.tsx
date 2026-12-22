@@ -1,5 +1,5 @@
-import { useCallback, useLayoutEffect, useRef } from "react"
-import { DockPanel, useDockController, useIsInDockOverlay, useUiEnvironment } from "@redbamboo/ui"
+import { useLayoutEffect, useRef } from "react"
+import { DockPanel, useIsInDockOverlay, useUiEnvironment } from "@redbamboo/ui"
 import type { useVoiceSession } from "../hooks/use-voice-session"
 import { useDiscussionToolFields } from "../hooks/use-discussion-tool-fields"
 import { VOICE_PANEL_ID } from "../lib/voice-call-placement"
@@ -41,7 +41,6 @@ export function VoiceDockPanel({ call, onClose, onMinimize, onOverlayWindow, onO
 function VoiceDockContent({ call, onClose, onMinimize, onOverlayWindow, onOpenDiscussion }: Parameters<typeof VoiceDockPanel>[0]) {
   const inOverlay = useInOverlay()
   const environment = useUiEnvironment()
-  const dock = useDockController()
   const returnFocusRef = useRef<HTMLButtonElement>(null)
   const discussionId = call.origin?.discussionId ?? null
   // The panel stands alone, not beside a chat: the tool details of the call's own Sol records.
@@ -55,9 +54,6 @@ function VoiceDockContent({ call, onClose, onMinimize, onOverlayWindow, onOpenDi
   }, [environment.window, inOverlay, onOverlayWindow])
   useLayoutEffect(() => () => onOverlayWindow(null), [onOverlayWindow])
 
-  const canPopOut = !inOverlay && !!dock?.panels.find(panel => panel.id === VOICE_PANEL_ID)?.canPopOut
-  // Straight from the click: the overlay window needs the user's activation, so nothing is awaited first.
-  const popOut = useCallback(() => { dock?.popOutToOverlay?.(VOICE_PANEL_ID) }, [dock])
   const openDiscussion = onOpenDiscussion ?? (inOverlay ? () => undefined : undefined)
 
   return (
@@ -71,7 +67,6 @@ function VoiceDockContent({ call, onClose, onMinimize, onOverlayWindow, onOpenDi
       getTranscriptPayloadDownloadUrl={getTranscriptPayloadDownloadUrl}
       returnFocusRef={returnFocusRef}
       onMinimize={call.phase === "ready" || call.phase === "closing" ? undefined : onMinimize}
-      onPopOut={canPopOut ? popOut : undefined}
       onOpenDiscussion={openDiscussion && (() => {
         // From the overlay, the discussion opens in the RedLeaf window behind it.
         if (inOverlay) window.focus()
