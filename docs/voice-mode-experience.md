@@ -32,11 +32,11 @@ Where the shell docks (1024 px and wider), the call's full view is the
 transcript with its activity squares, settings and controls. The shell service
 renders it inside RedLeaf's dock, so it opens on the right beside the chat, can
 be moved and docked like any panel, and stays up as the user navigates RedLeaf.
-**Alt+V** and the discussion's **Voice** action commit the panel and, in the same
-key press or click, pop it out as the dock overlay: the browser's one
-always-on-top Document Picture-in-Picture window, shared by every dock panel.
-**Call** starts the session from the panel. The panel's **Pop out call** button
-and the grip's **Pop out as overlay** do the same later. **Dock back** and
+**Alt+V** and the discussion's **Voice** action open the panel docked, where the
+user last left it. **Call** starts the session from the panel. The overlay is
+opt-in, as for any panel: the panel's **Pop out call** button or the grip's
+**Pop out as overlay** moves it to the browser's one always-on-top Document
+Picture-in-Picture window, shared by every dock panel. **Dock back** and
 closing the overlay window return the panel to its place in the dock. Moving
 between the dock and the overlay moves the same mounted content, so the call
 keeps its audio, captions and controls with no new admission.
@@ -46,10 +46,10 @@ Leaf header, as **Minimize call** does; before connecting, after End or on
 failure it closes Voice. While the panel is in the overlay the header bar stays
 in the main window, and its open action focuses the overlay. **Open call
 discussion** opens the original chat in the main window. The overlay opens at
-the size last left for the app's layout, else the panel's own.
+the size the user last gave this panel there, else tall (576 x 1024).
 
-When the browser lacks Document Picture-in-Picture, refuses the window or the
-dock layout is locked, the panel stays docked. On a narrow screen there is no
+When the browser lacks Document Picture-in-Picture or refuses the window, the
+panel stays docked. On a narrow screen there is no
 dock: the in-app panel fills the view. The portrait fills the panel through
 connection, then slides up to reveal the shared Nova chat transcript. An
 anchored discussion pane is a dock panel too, so a chat pops out the same way.
@@ -114,7 +114,7 @@ call keeps already displayed rows and follows only activity from the new leg.
 In a desktop and mobile browser run, start a call in discussion A and visit other
 apps, sections and discussions. Assert that the same peer, mic, audio sink and
 admission survive and that new speech is written once into A. Exercise desktop
-Alt+V into the overlay, dock back, pop out from the grip, overlay close and
+Alt+V into the dock, pop out from the panel and the grip, dock back, overlay close and
 Conversation, including the unsupported fallback. Exercise phone minimize, visibility pause, resume, and explicit end.
 Check that a pending successful admission cleaned up after End cannot show
 controls or double-close the provider. Verify microphone release on shell

@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react"
-import { createPortal, flushSync } from "react-dom"
+import { createPortal } from "react-dom"
 import { useLocation, useNavigate } from "react-router-dom"
 import { Button, useAppearanceTheme, useDockController } from "@redbamboo/ui"
 import { useAuth } from "@redbamboo/utility"
@@ -9,7 +9,7 @@ import { isMobileClient } from "../lib/mobile-client"
 import { OPEN_CHAT_STATE } from "../lib/new-discussion-draft"
 import { hasVoiceTransport, publishVoiceCallSurface, type VoiceCallSurface } from "../lib/voice-call-surface"
 import {
-  BAR, DOCK, VOICE_PANEL_ID, chatPlacement, closeAction, dockShowsCall, pageShowsCall, settlePlacement, showsCallBar,
+  BAR, DOCK, chatPlacement, closeAction, dockShowsCall, pageShowsCall, settlePlacement, showsCallBar,
   type VoiceCallPlacement,
 } from "../lib/voice-call-placement"
 import { VoiceCallControls, VoiceCallIdentity } from "./voice-call-controls"
@@ -17,8 +17,8 @@ import { VoiceDockPanel } from "./voice-dock-panel"
 
 /**
  * The one Leaf Voice call of this window: one controller, one microphone, peer and sink, mounted by the shell
- * outside the routes. Its full view is the `nova:voice` dock panel where the shell docks (desktop), which pops
- * out as the overlay, else the chat or Home page that opened it, with the call bar everywhere else.
+ * outside the routes. Its full view is the `nova:voice` dock panel where the shell docks (desktop), which the
+ * user can pop out as the overlay, else the chat or Home page that opened it, with the call bar everywhere else.
  */
 export function VoiceCallService() {
   const call = useVoiceSession()
@@ -32,10 +32,6 @@ export function VoiceCallService() {
   // The overlay window while the panel is in it (the panel reports it), to focus it from the call bar.
   const [overlayWindow, setOverlayWindow] = useState<Window | null>(null)
   const lastUser = useRef(user?.id)
-  const dockRef = useRef(dock)
-  dockRef.current = dock
-  const placementRef = useRef(placement)
-  placementRef.current = placement
   const mobile = useMemo(() => isMobileClient(), [])
   const showPanel = pageShowsCall(placement, pathname, call.phase)
   const showDock = dockShowsCall(placement, dockOn, call.phase)
@@ -50,26 +46,11 @@ export function VoiceCallService() {
   }, [overlayWindow])
 
   const open = useCallback((origin: VoiceCallOrigin) => {
-    const controller = dockRef.current
-    if (!controller?.enabled) {
-      if (openCall(origin)) setPlacement(chatPlacement(false, pathname))
-      return
-    }
-    let opened = false
-    // Commit the panel now, inside the key press or click that asked, so it is registered with the dock
-    // before the overlay window is requested in this same task: the browser grants it only there.
-    flushSync(() => {
-      opened = openCall(origin)
-      if (opened) setPlacement(DOCK)
-    })
-    if (!opened) {
-      // Leaf runs one call: Voice from another chat brings the current one forward.
-      if (placementRef.current.kind === "dock") focusOverlay()
-      return
-    }
-    // Pops out where the browser can (Alt+V, the Voice menu); the panel stays docked otherwise.
-    controller.popOutToOverlay?.(VOICE_PANEL_ID)
-  }, [focusOverlay, openCall, pathname])
+    // Opens docked, like any panel: only the user's own pop out moves it to the overlay.
+    if (openCall(origin)) setPlacement(chatPlacement(dockOn, pathname))
+    // Leaf runs one call: Voice from another chat brings the current one forward.
+    else if (placement.kind === "dock") focusOverlay()
+  }, [dockOn, focusOverlay, openCall, pathname, placement.kind])
 
   const openHere = useCallback((origin: VoiceCallOrigin) => {
     if (!openCall(origin)) return false

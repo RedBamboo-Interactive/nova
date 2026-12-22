@@ -7,8 +7,8 @@ export interface VoiceCallSurface {
   showPanel: boolean
   microphoneReserved: boolean
   /**
-   * Opens Voice for a chat's discussion. Where the shell docks, the call shows in the Leaf Voice dock panel and
-   * pops out as the overlay when the browser can: call it from the click or key press itself.
+   * Opens Voice for a chat's discussion. Where the shell docks, the call shows in the Leaf Voice dock panel,
+   * which the user can pop out as the overlay.
    */
   open: (origin: VoiceCallOrigin) => void
   /** Opens Voice in the current page's own view (Home). */

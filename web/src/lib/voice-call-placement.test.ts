@@ -63,14 +63,11 @@ test("the call bar steps aside only for a call view in this window: the overlay 
   assert.equal(showsCallBar({ ...live, phase: "paused", transport: false }), true)
 })
 
-test("one call service owns the panel: Alt+V and Voice commit it, then pop it out in the same task", () => {
+test("one call service owns the panel: Alt+V and Voice open it docked, and only the user pops it out", () => {
   const service = read("../components/voice-call-service.tsx")
   const open = service.slice(service.indexOf("const open = useCallback("), service.indexOf("const openHere = useCallback("))
-  // The panel registers synchronously inside the key press or click, then the overlay is requested at once.
-  assert.match(open, /flushSync\(\(\) => \{\s+opened = openCall\(origin\)\s+if \(opened\) setPlacement\(DOCK\)\s+\}\)/)
-  assert.match(open, /controller\.popOutToOverlay\?\.\(VOICE_PANEL_ID\)/)
-  assert.doesNotMatch(open, /await|\.then\(|setTimeout|requestAnimationFrame/)
-  assert.ok(open.indexOf("flushSync(") < open.indexOf("popOutToOverlay"))
+  assert.match(open, /if \(openCall\(origin\)\) setPlacement\(chatPlacement\(dockOn, pathname\)\)/)
+  assert.doesNotMatch(service, /popOutToOverlay/)
   // One controller: the service is the only caller of useVoiceSession; the dock panel only presents it.
   assert.equal(service.match(/useVoiceSession\(\)/g)?.length, 1)
   const panel = read("../components/voice-dock-panel.tsx")
