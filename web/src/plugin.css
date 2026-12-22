@@ -17,6 +17,12 @@
   font-family: var(--leaf-discussion-font, var(--font-serif));
 }
 
+/* The shared composer's text column doesn't shrink below an attached file's card, which in a pane's or a
+   phone's width pushes the send button off the edge. Belongs in @redbamboo/chat's composer as `min-w-0`. */
+:is([data-slot="nova-discussion-pane"], [data-slot="nova-anchored-pane"]) [data-slot="composer"] > .flex > :first-child {
+  min-width: 0;
+}
+
 /* Terminal draws a row's icon at 16px, where the state marker sized for the
    32px corner would cover it. The marker steps out into the gap beside the
    icon's foot instead: flat, about 6px, no glow. The icon keeps 6px of margin
