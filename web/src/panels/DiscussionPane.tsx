@@ -13,6 +13,7 @@ import { useDiscussionToolFields } from "../hooks/use-discussion-tool-fields"
 import { useProviderAuthenticationRecovery } from "../hooks/use-provider-authentication-recovery"
 import { useReactions } from "../hooks/use-reactions"
 import { useCardHost } from "../hooks/use-card-host"
+import { useComposerHandoff } from "../hooks/use-composer-handoff"
 import { useLocalSettings } from "../hooks/use-local-settings"
 import { LiveReportBlock, LiveReportHostProvider, type LiveReportHost } from "../components/live-report/live-report"
 import { LIVE_REPORT_LANGUAGE } from "../lib/live-report"
@@ -425,6 +426,8 @@ export const DiscussionPane = memo(function DiscussionPane({
     )
   }, [permissionNotices, activeMessages])
   const discussionNoticeRoot = useRef<HTMLDivElement>(null)
+  const hideComposer = activeDiscussion?.type === "heartbeat" || discussionClosed || !!owningApp
+  useComposerHandoff(activeDiscussionId, discussionNoticeRoot, ready && !!activeDiscussion && !hideComposer)
   const discussionNoticeRows = useMemo(() => activeMessages.map(block => ({
     uid: typeof block.metadata?.messageUid === "string" ? block.metadata.messageUid : block.id,
     role: block.role,
@@ -746,7 +749,7 @@ export const DiscussionPane = memo(function DiscussionPane({
             autoFocusMode={autoFocusMode}
             draftStorageKey={NOVA_DRAFT_STORAGE_KEY}
             disabled={discussionClosed || !!owningApp}
-            hideComposer={activeDiscussion.type === "heartbeat" || discussionClosed || !!owningApp}
+            hideComposer={hideComposer}
             pendingQuestion={pendingQuestion}
             questionOutcome={questionOutcome}
             onAnswerQuestion={handleAnswerQuestion}
