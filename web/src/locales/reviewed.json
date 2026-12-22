@@ -352,10 +352,6 @@
       "sourceHash": "2e5e1aa0b054fe00f092bfcc721d22b3bd2f5071ee119d946cc2f6a548cc9ca4",
       "status": "machine-drafted"
     },
-    "homeBack": {
-      "sourceHash": "3d76ead53e28c070cd6bff9c120510b585189aad2be831e7b077da9f354cac8d",
-      "status": "machine-drafted"
-    },
     "homeBackground": {
       "sourceHash": "e78b75b07e6e665d7e5609753abc1ce18623bdb66ef05e08a653082c0ac1d9a6",
       "status": "machine-drafted"
@@ -382,10 +378,6 @@
     },
     "homeConnecting": {
       "sourceHash": "aae12a14adadad66a99974eff6feefe2d696ecbbf12ca95e4196693b19deb6d3",
-      "status": "machine-drafted"
-    },
-    "homeCost": {
-      "sourceHash": "6d2fa233ee7c65c6d6cde9d7f6a9893178584f4ff75b6e159de5be19cbaf4195",
       "status": "machine-drafted"
     },
     "homeCue": {
@@ -1241,10 +1233,6 @@
       "sourceHash": "2e5e1aa0b054fe00f092bfcc721d22b3bd2f5071ee119d946cc2f6a548cc9ca4",
       "status": "machine-drafted"
     },
-    "homeBack": {
-      "sourceHash": "3d76ead53e28c070cd6bff9c120510b585189aad2be831e7b077da9f354cac8d",
-      "status": "machine-drafted"
-    },
     "homeBackground": {
       "sourceHash": "e78b75b07e6e665d7e5609753abc1ce18623bdb66ef05e08a653082c0ac1d9a6",
       "status": "machine-drafted"
@@ -1271,10 +1259,6 @@
     },
     "homeConnecting": {
       "sourceHash": "aae12a14adadad66a99974eff6feefe2d696ecbbf12ca95e4196693b19deb6d3",
-      "status": "machine-drafted"
-    },
-    "homeCost": {
-      "sourceHash": "6d2fa233ee7c65c6d6cde9d7f6a9893178584f4ff75b6e159de5be19cbaf4195",
       "status": "machine-drafted"
     },
     "homeCue": {
@@ -1947,10 +1931,6 @@
       "sourceHash": "2e5e1aa0b054fe00f092bfcc721d22b3bd2f5071ee119d946cc2f6a548cc9ca4",
       "status": "machine-drafted"
     },
-    "homeBack": {
-      "sourceHash": "3d76ead53e28c070cd6bff9c120510b585189aad2be831e7b077da9f354cac8d",
-      "status": "machine-drafted"
-    },
     "homeBackground": {
       "sourceHash": "e78b75b07e6e665d7e5609753abc1ce18623bdb66ef05e08a653082c0ac1d9a6",
       "status": "machine-drafted"
@@ -1977,10 +1957,6 @@
     },
     "homeConnecting": {
       "sourceHash": "aae12a14adadad66a99974eff6feefe2d696ecbbf12ca95e4196693b19deb6d3",
-      "status": "machine-drafted"
-    },
-    "homeCost": {
-      "sourceHash": "6d2fa233ee7c65c6d6cde9d7f6a9893178584f4ff75b6e159de5be19cbaf4195",
       "status": "machine-drafted"
     },
     "homeCue": {

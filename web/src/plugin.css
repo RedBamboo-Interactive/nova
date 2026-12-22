@@ -755,43 +755,11 @@
   font-size: clamp(1rem, 1.57cqw, 1.5rem);
   letter-spacing: -.018em;
 }
-.nova-home__top, .nova-home h2, .nova-home__time p, .nova-home__weather {
+.nova-home__time p, .nova-home__weather {
   display: flex;
   align-items: center;
 }
-.nova-home__top { width: 100%; gap: max(.6rem, .92cqw); }
-.nova-home h2 {
-  font-size: clamp(1.25rem, 2.07cqw, 2.5rem);
-  letter-spacing: -.045em;
-  font-weight: 620;
-  gap: max(.35rem, .65cqw);
-}
-.nova-home h2 svg { width: 1.13em; }
-.nova-home__place {
-  border-left: 1px solid #ffffff40;
-  padding-left: max(.7rem, 1.32cqw);
-  margin-right: auto;
-  font-size: clamp(.9rem, 1.47cqw, 1.45rem);
-  color: #f0eaf0c7;
-  line-height: 1.3;
-  font-weight: 460;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.nova-home button.nova-home__round {
-  border-radius: 50%;
-  padding: 0;
-  color: inherit;
-  background: #302b379e;
-  box-shadow: var(--home-glass);
-  width: clamp(2.75rem,4.65cqw,4.5rem);
-  height: clamp(2.75rem,4.65cqw,4.5rem);
-  font-size: clamp(1.4rem,2.22cqw,2.2rem);
-  backdrop-filter: blur(22px);
-}
 .nova-home__time { margin-top: min(3cqw,4vh); }
-.nova-home__top + .nova-home__time { margin-top: min(4.8cqw,7vh); }
 .nova-home time {
   display: block;
   font-size: clamp(4.5rem,min(12.15cqw,21vh),13rem);
@@ -822,7 +790,6 @@
   max-width: 100%;
   gap: clamp(.6rem,1.1cqw,1.1rem);
 }
-.nova-home__actions .nova-home__round { flex: none; }
 /* Keep the glow on the full scene: the controls have no surrounding panel. */
 .nova-home__glow {
   position: absolute;
@@ -1029,7 +996,7 @@
     background: linear-gradient(180deg,transparent 8%,#100e1a66 32%,#100e1ac9 62%,#100e1add);
   }
   .nova-home__scene::before { background: linear-gradient(180deg,#100e1ac2,transparent 30%,#100e1a55 53%,#100e1add 72%,#100e1a); }
-  .nova-home__time, .nova-home__top + .nova-home__time { margin-top: auto; }
+  .nova-home__time { margin-top: auto; }
   .nova-home__rest { margin-top: 0; gap: 1.3rem; }
   .nova-home__time + .nova-home__rest { padding-top: 1.4rem; }
   .nova-home__rest { width: min(100%, 31rem); }

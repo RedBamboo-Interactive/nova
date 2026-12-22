@@ -8,7 +8,7 @@ import { WakeInput, type TakeWakeInput } from "../lib/voice-wake-input"
 type WakeState = "off" | "confirm" | "loading" | "request" | "armed" | "calling" | "resume" | "failed" | "unavailable"
 
 // Home owns standby. A successful match transfers the same capture graph to the call.
-export function useRoomWake(phase: VoiceSessionPhase, enabled: boolean, start: (take: TakeWakeInput) => void, remember?: boolean) {
+export function useRoomWake(phase: VoiceSessionPhase, enabled: boolean, start: (take: TakeWakeInput) => void, remember: boolean) {
   const [state, setState] = useState<WakeState>("off")
   const capture = useRef<AbortController | null>(null)
   const onStart = useRef(start)
@@ -143,12 +143,10 @@ export function useRoomWake(phase: VoiceSessionPhase, enabled: boolean, start: (
     }
   }, [stop])
 
-  // Only the Home dashboard supplies a saved choice. A discussion's voice
-  // panel must never inherit permission to listen for a different LIVE.
-  const restoreStandby = remember ?? (phase === "ended" && state === "calling")
+  // The saved choice is Home's alone: a chat's Leaf Voice panel never listens for the wake phrase.
   useLayoutEffect(() => {
-    if (remember === false) stop()
-    if (!restoreStandby || !enabled || (phase !== "ready" && phase !== "ended")) return
+    if (!remember) stop()
+    if (!remember || !enabled || (phase !== "ready" && phase !== "ended")) return
     const restore = () => { void listen(true) }
     document.addEventListener("visibilitychange", restore)
     window.addEventListener("pageshow", restore)
@@ -157,7 +155,7 @@ export function useRoomWake(phase: VoiceSessionPhase, enabled: boolean, start: (
       document.removeEventListener("visibilitychange", restore)
       window.removeEventListener("pageshow", restore)
     }
-  }, [enabled, listen, phase, remember, restoreStandby, stop])
+  }, [enabled, listen, phase, remember, stop])
 
   useLayoutEffect(() => {
     if (!enabled || phase === "paused" || phase === "error" || phase === "degraded" || phase === "closing" || phase === "closed") stop()
