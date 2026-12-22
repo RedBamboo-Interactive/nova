@@ -16,6 +16,15 @@ public sealed record OpenLocalFileRequest(string Path, string? AgentId);
 /// <summary>Journal/memory files, settings, and local media serving.</summary>
 public static class MiscEndpoints
 {
+    internal static IResult ReadMemoryFile(AgentWorkspace workspace, string path, bool optional)
+    {
+        var content = workspace.ReadFile(path);
+        if (content == null && !optional)
+            return Results.NotFound(new { error = "File not found" });
+
+        return Results.Ok(new { path, content });
+    }
+
     public static void Map(RouteGroupBuilder group)
     {
         // ── Journal / memory files ─────────────────────────────────────
@@ -78,18 +87,15 @@ public static class MiscEndpoints
             try
             {
                 var workspace = await workspaces.GetAsync(agentId, ctx.RequestAborted);
-                var content = workspace.ReadFile(path);
-                if (content == null)
-                    return Results.NotFound(new { error = "File not found" });
-
-                return Results.Ok(new { path, content });
+                var optional = string.Equals(ctx.Request.Query["optional"], "true", StringComparison.OrdinalIgnoreCase);
+                return ReadMemoryFile(workspace, path, optional);
             }
             catch (InvalidOperationException ex)
             {
                 return Results.Json(new { error = ex.Message }, statusCode: 409);
             }
         })
-            .WithSummary("Reads one file from an Agent's workspace. Query: agent and path (both required).");
+            .WithSummary("Reads one file from an Agent's workspace. Query: agent and path (both required). With optional=true a missing file returns 200 with null content.");
 
         group.MapPut("/memory/file", async (HttpContext ctx, MemoryFileRequest request, AgentWorkspaces workspaces) =>
         {

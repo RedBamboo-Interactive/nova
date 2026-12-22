@@ -100,7 +100,7 @@ export function useSessionInfoSources(args: {
     void Promise.all([
       workspaceId ? attempt(api.get<EntityLike>(`/api/entities/${encodeURIComponent(workspaceId)}`, signal)) : Promise.resolve(null),
       workspaceId
-        ? attempt(api.get<{ content?: string }>(`/api/apps/nova/memory/file?agent=${encodeURIComponent(agentId)}&path=${encodeURIComponent(MOOD_PATH)}`, signal))
+        ? attempt(api.get<{ content?: string | null }>(`/api/apps/nova/memory/file?agent=${encodeURIComponent(agentId)}&path=${encodeURIComponent(MOOD_PATH)}&optional=true`, signal))
         : Promise.resolve(null),
     ]).then(([workspaceEntity, mood]) => publish({
       workspace: workspaceEntity?.name ? {

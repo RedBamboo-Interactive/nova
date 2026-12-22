@@ -1,9 +1,49 @@
+using System.Text.Json;
+using Leaf.Plugins.Nova.Endpoints;
+using Microsoft.AspNetCore.Http;
 using Xunit;
 
 namespace Leaf.Plugins.Nova.Tests;
 
 public sealed class AgentWorkspaceTests
 {
+    [Fact]
+    public void OptionalMoodReadAllowsAFreshWorkspaceWithoutChangingDirectReads()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"nova-workspace-{Guid.NewGuid():N}");
+        const string path = "memory/dreaming/mood.md";
+        try
+        {
+            var workspace = new AgentWorkspace(root);
+            workspace.EnsureDirectories();
+
+            var direct = MiscEndpoints.ReadMemoryFile(workspace, path, optional: false);
+            Assert.Equal(404, ((IStatusCodeHttpResult)direct).StatusCode);
+            AssertFile(null, optional: true);
+            Assert.Null(workspace.ReadFile(path));
+
+            foreach (var content in new[] { "", "Energy: steady" })
+            {
+                workspace.WriteFile(path, content);
+                AssertFile(content, optional: true);
+                AssertFile(content, optional: false);
+            }
+
+            void AssertFile(string? content, bool optional)
+            {
+                var result = MiscEndpoints.ReadMemoryFile(workspace, path, optional);
+                Assert.Equal(200, ((IStatusCodeHttpResult)result).StatusCode);
+                var value = ((IValueHttpResult)result).Value;
+                Assert.Equal(JsonSerializer.Serialize(new { path, content }), JsonSerializer.Serialize(value));
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
+    }
+
     [Fact]
     public void GenerateClaudeMdPlacesScratchConventionInHarnessInstructions()
     {
