@@ -44,6 +44,7 @@
   "homePlayMusic": "Home dashboard. Play music",
   "homePauseMusic": "Home dashboard. Pause music",
   "homeMusicError": "Home dashboard. Player unavailable",
+  "localSetup": "Open the named provider’s settings from the provider menu",
   "localProviders": "Open the ACP agents extension settings from the provider menu",
   "localUnassigned": "Local AI session provider profiles, Unassigned",
   "localSignIn": "Local AI session provider profiles, Check sign-in",

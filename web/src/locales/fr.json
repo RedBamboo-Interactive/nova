@@ -273,6 +273,7 @@
   "homePlayMusic": "Lire la musique",
   "homePauseMusic": "Mettre la musique en pause",
   "homeMusicError": "Lecteur indisponible",
+  "localSetup": "Configurer",
   "localProviders": "Gérer les agents ACP",
   "localUnassigned": "Non attribué",
   "localSignIn": "Vérifier la connexion",

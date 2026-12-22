@@ -35,7 +35,7 @@ import { AI_SESSION, RUN_ON_COMPACT, loadDiscussionRunOnNodes, runOnCompactAvail
 
 interface QualityTierInfo { slug: string; label: string; color?: string; icon?: string; isDefault: boolean }
 interface ProviderInfo {
-  profile?: { version: number; modes: Record<string, string>; permissions: string; nodeId?: string; error?: string }
+  profile?: { extensionId?: string; version: number; modes: Record<string, string>; permissions: string; nodeId?: string; error?: string }
   models?: { id: string; name: string }[]
   slug: string
   name: string
@@ -235,11 +235,13 @@ export function NewDiscussionPicker({ open, onClose, onSelect }: Props) {
   const profile = selectedProv?.profile
   const modelName = (id: string) => selectedProv?.models?.find(m => m.id === id)?.name ?? id
   const blocked = !!profile && (!!profile.error || !profile.modes[qualityTier])
-  const manage = (slug?: string) => {
+  const manage = (provider?: ProviderInfo) => {
+    const extension = provider?.profile?.extensionId
+    const slug = extension ? undefined : provider?.slug
     if (slug) sessionStorage.setItem("leaf.providerSettings", slug)
     else sessionStorage.removeItem("leaf.providerSettings")
     onClose()
-    window.dispatchEvent(new CustomEvent("open-settings", { detail: { section: "auto:provider-acp" } }))
+    window.dispatchEvent(new CustomEvent("open-settings", { detail: { section: extension ? `auto:${extension}` : "auto:provider-acp" } }))
   }
   // Keep profiles that only have, for example, a Deep mapping reachable from Standard.
   const unavailable = providers.filter(p => p.profile && (p.profile.error || !p.profile.modes[qualityTier]))
@@ -390,16 +392,16 @@ export function NewDiscussionPicker({ open, onClose, onSelect }: Props) {
                     const tier = tiers.find(t => p.profile?.modes[t.slug])
                     const repair = !!p.profile?.error || !tier
                     return <DropdownMenuItem key={p.slug} onClick={() => {
-                      if (repair || !tier) manage(p.slug)
+                      if (repair || !tier) manage(p)
                       else { setQualityTier(tier.slug); setSelectedProvider(p.slug) }
                     }}>
                       {p.name}<span className="ml-auto text-xs text-accent-gold">
-                        {repair ? uiText("localSignIn") : tier?.label}
+                        {repair ? (p.profile?.extensionId ? uiText("localSetup") : uiText("localSignIn")) : tier?.label}
                       </span>
                     </DropdownMenuItem>
                   })}
-                  <DropdownMenuItem className="border-t border-border-subtle text-xs text-text-muted" onClick={() => manage(selectedProv?.profile && selectedProv.slug)}>
-                    <i className="ph-bold ph-gear-six" />{uiText("localProviders")}
+                  <DropdownMenuItem className="border-t border-border-subtle text-xs text-text-muted" onClick={() => manage(profile ? selectedProv : undefined)}>
+                    <i className="ph-bold ph-gear-six" />{profile?.extensionId ? selectedProv?.name : uiText("localProviders")}
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
@@ -430,7 +432,7 @@ export function NewDiscussionPicker({ open, onClose, onSelect }: Props) {
                     </span>}
                   </DropdownMenuItem>
                 ))}
-                {profile && <DropdownMenuItem className="border-t border-border-subtle text-xs text-text-muted" onClick={() => manage(selectedProvider)}>
+                {profile && <DropdownMenuItem className="border-t border-border-subtle text-xs text-text-muted" onClick={() => manage(selectedProv)}>
                   <i className="ph-bold ph-sliders-horizontal" />{uiText("localQuality")}
                 </DropdownMenuItem>}
               </DropdownMenuContent>
@@ -457,7 +459,7 @@ export function NewDiscussionPicker({ open, onClose, onSelect }: Props) {
               {uiText("go")}
             </button>
           </div>
-          {profile && <button type="button" onClick={() => manage(selectedProvider)}
+          {profile && <button type="button" onClick={() => manage(selectedProv)}
             className="flex basis-full min-w-0 items-center gap-2 px-2 text-xs text-text-muted hover:text-foreground">
             <i className={blocked ? "ph-bold ph-warning-circle text-accent-gold" : "ph-bold ph-check-circle text-accent-teal"} />
             <span className="truncate">{profile.error || modelName(profile.modes[qualityTier]) || uiText("localUnassigned")}</span>

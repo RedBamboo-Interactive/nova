@@ -600,6 +600,10 @@
       "sourceHash": "747728deb3efaf34f5bf96ecf9a2423f0619db46959c7f10accb421c360917e9",
       "status": "machine-drafted"
     },
+    "localSetup": {
+      "sourceHash": "b96864fe17151458c48217e618dcc7eaf687afeefc97928fe404515ed3ab3a3e",
+      "status": "machine-drafted"
+    },
     "localSignIn": {
       "sourceHash": "e81bcd8d0a6b8b8e75f3fd8de8153ef36373d6f474779d426ae58e4c6b0ddad9",
       "status": "machine-drafted"
@@ -1433,6 +1437,10 @@
       "sourceHash": "747728deb3efaf34f5bf96ecf9a2423f0619db46959c7f10accb421c360917e9",
       "status": "machine-drafted"
     },
+    "localSetup": {
+      "sourceHash": "b96864fe17151458c48217e618dcc7eaf687afeefc97928fe404515ed3ab3a3e",
+      "status": "machine-drafted"
+    },
     "localSignIn": {
       "sourceHash": "e81bcd8d0a6b8b8e75f3fd8de8153ef36373d6f474779d426ae58e4c6b0ddad9",
       "status": "machine-drafted"
@@ -2177,6 +2185,10 @@
     },
     "localQuality": {
       "sourceHash": "747728deb3efaf34f5bf96ecf9a2423f0619db46959c7f10accb421c360917e9",
+      "status": "machine-drafted"
+    },
+    "localSetup": {
+      "sourceHash": "b96864fe17151458c48217e618dcc7eaf687afeefc97928fe404515ed3ab3a3e",
       "status": "machine-drafted"
     },
     "localSignIn": {

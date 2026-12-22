@@ -273,6 +273,7 @@
   "homePlayMusic": "Play music",
   "homePauseMusic": "Pause music",
   "homeMusicError": "Player unavailable",
+  "localSetup": "Set up",
   "localProviders": "Manage ACP agents",
   "localUnassigned": "Unassigned",
   "localSignIn": "Check sign-in",
