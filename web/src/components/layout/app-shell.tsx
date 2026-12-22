@@ -1,5 +1,5 @@
 import { useUiText } from "../../localization"
-import { useState, useEffect, useCallback } from "react"
+import { useState, useEffect, useLayoutEffect, useCallback } from "react"
 import { useNavigate } from "react-router-dom"
 import { useCommand } from "@redbamboo/utility"
 import { DiscussionSearchOpenContext, SearchOverlay } from "../../components/discussion/search-overlay"
@@ -8,6 +8,7 @@ import { useLocalSettings } from "../../hooks/use-local-settings"
 import { getAdjacentSidebarDiscussion } from "../../lib/discussion-navigation"
 import { useDisc, useNovaAgents, useSidebarGrouping } from "../../App"
 import { OPEN_CHAT_STATE } from "../../lib/new-discussion-draft"
+import { askInDialog, askRequests } from "../../lib/ask-requests"
 import { novaExecution } from "../../lib/api"
 
 /**
@@ -144,7 +145,11 @@ export function AppShell({ children }: Props) {
   const { createDiscussion } = useDisc()
 
   const openSearch = useCallback(() => setSearchOpen(true), [])
-  const openPicker = useCallback(() => setPickerOpen(true), [])
+  // One New Discussion dialog at a time: a page's Ask has its own, in Nova's shell service.
+  const openPicker = useCallback(() => {
+    if (!askInDialog(askRequests.getSnapshot())) setPickerOpen(true)
+  }, [])
+  useLayoutEffect(() => pickerOpen ? askRequests.holdForPageDialog() : undefined, [pickerOpen])
 
   useEffect(() => {
     window.addEventListener("nova:open-new-discussion", openPicker)

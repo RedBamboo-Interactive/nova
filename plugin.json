@@ -40,7 +40,7 @@
       "services": [
         {
           "id": "floating-chat-controller",
-          "description": "Owns Leaf Voice, its dock panel and Nova's anchored panes across RedLeaf app navigation"
+          "description": "Owns Leaf Voice, its dock panel, Nova's anchored panes and the discussion a page asks for (leaf:ask) across RedLeaf app navigation"
         }
       ]
     },

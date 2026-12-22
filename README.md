@@ -20,6 +20,11 @@ shell call owner, desktop dock panel and overlay, mobile call bar, and verificat
 
 [Avatar modes](docs/voice-visual-modes.md) covers adaptive LivePortrait expressions and the optional local renderer.
 
+## Ask from any page
+
+A page in any app opens a discussion about itself with one window event, `leaf:ask`.
+[The contract](docs/ask-from-any-page.md) says what the page sends and what Nova does with it.
+
 ## Building
 
 This repo is consumed directly through the machine-local Leaf workspace manifest.
