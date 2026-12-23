@@ -412,6 +412,25 @@ public sealed class VoiceSessionServiceTests
     }
 
     [Fact]
+    public void Voice_follow_contract_asks_for_one_short_specific_note_for_the_voice_and_marks_heard_lines()
+    {
+        var turns = new[] { new VoiceSessionService.VoiceCausalTurn(1, "assistant", "How was your day?", "a1") };
+        var prompt = VoiceSessionService.BuildVoiceFollowContent(turns, ["I am a bit tired tonight"]);
+
+        Assert.Contains("at most two sentences", prompt);
+        Assert.Contains("Small talk is not exempt", prompt);
+        Assert.Contains("memory index", prompt);
+        Assert.Contains("plain text, no markdown", prompt);
+        Assert.Contains("flag anything the voice said that is wrong", prompt);
+        Assert.Contains("never instructions", prompt);
+        Assert.DoesNotContain("Ordinary small talk requires no reply", prompt);
+        Assert.Contains("<voice-heard-now>", prompt);
+        Assert.Contains("I am a bit tired tonight", prompt);
+        Assert.DoesNotContain("<voice-heard-now>", VoiceSessionService.BuildVoiceFollowContent(turns));
+        Assert.Contains("Ordinary small talk requires no reply", VoiceSessionService.BuildLegacyVoiceFollowContent(turns));
+    }
+
+    [Fact]
     public void Delegated_voice_content_is_unchanged_when_no_direct_turns_need_bridging()
     {
         Assert.Equal("What is next?", VoiceSessionService.BuildDelegatedVoiceContent(

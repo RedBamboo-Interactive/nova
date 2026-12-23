@@ -319,6 +319,67 @@ public sealed class VoiceBackendForwarderTests
         Assert.True(context.Length <= VoiceBackendForwarder.ContextMaxChars);
     }
 
+    private static SessionMessage FollowReply(long id, string uid, string followUid, string content)
+        => new() { Id = id, Sequence = id, Role = "assistant", EventType = "text", Content = content,
+            MessageUid = uid, TurnId = followUid, Phase = "final_answer" };
+
+    [Fact]
+    public async Task A_follow_reply_is_never_spoken_as_a_settled_final_even_before_it_is_claimed()
+    {
+        const string follow = "voice-follow:vs_1:4";
+        var forwarder = new VoiceBackendForwarder();
+        var sent = new List<VoiceBackendUpdate>();
+        forwarder.AttachSender((update, _) => { sent.Add(update); return Task.FromResult(true); });
+        forwarder.Open(Voice, Discussion, AiSession, Snapshot("Idle"), exactVoiceTurns: true, whisperFollows: true);
+        var settled = Snapshot("Idle", User(1, follow, "hidden prompt"),
+            FollowReply(2, "reply-4", follow, "He has had a heavy year because of the move."));
+
+        // The settled snapshot arrives before the follow claims its answer, and again after.
+        await forwarder.OnSettledAsync(Discussion, AiSession, settled);
+        forwarder.ClaimDelegationAnswers(Voice, ["reply-4"]);
+        await forwarder.OnSettledAsync(Discussion, AiSession, settled);
+
+        Assert.Empty(sent);
+    }
+
+    [Fact]
+    public async Task An_unclaimed_follow_turn_holds_back_untagged_finals_until_it_finishes()
+    {
+        const string follow = "voice-follow:vs_1:4";
+        var forwarder = new VoiceBackendForwarder();
+        var sent = new List<VoiceBackendUpdate>();
+        forwarder.AttachSender((update, _) => { sent.Add(update); return Task.FromResult(true); });
+        forwarder.Open(Voice, Discussion, AiSession, Snapshot("Idle"), exactVoiceTurns: true, whisperFollows: true);
+        forwarder.FollowStarted(Voice, follow);
+        var settled = Snapshot("Idle", User(1, follow, "hidden prompt"),
+            Assistant(2, "reply-4", "Reply with no turn id."));
+
+        await forwarder.OnSettledAsync(Discussion, AiSession, settled);
+        Assert.Empty(sent);
+
+        forwarder.ClaimDelegationAnswers(Voice, ["reply-4"]);
+        forwarder.FollowFinished(Voice, follow, ["reply-4"]);
+        await forwarder.ReplayDeferredAsync(Voice);
+        await forwarder.OnSettledAsync(Discussion, AiSession, settled);
+        Assert.Empty(sent);
+    }
+
+    [Fact]
+    public async Task Without_whispers_a_follow_reply_is_still_spoken_as_before()
+    {
+        const string follow = "voice-follow:vs_1:4";
+        var forwarder = new VoiceBackendForwarder();
+        var sent = new List<VoiceBackendUpdate>();
+        forwarder.AttachSender((update, _) => { sent.Add(update); return Task.FromResult(true); });
+        forwarder.Open(Voice, Discussion, AiSession, Snapshot("Idle"), exactVoiceTurns: true);
+
+        await forwarder.OnSettledAsync(Discussion, AiSession, Snapshot("Idle", User(1, follow, "hidden prompt"),
+            FollowReply(2, "reply-4", follow, "That was a correction.")));
+
+        var update = Assert.Single(sent);
+        Assert.Equal(("assistant:reply-4", "speak"), (update.UpdateId, update.Mode));
+    }
+
     private static (VoiceBackendForwarder, List<VoiceBackendUpdate>) Open(SessionSnapshot? initial)
     {
         var sent = new List<VoiceBackendUpdate>();

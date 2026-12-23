@@ -405,10 +405,18 @@ public sealed partial class EventDeliveryQueueTests
         private readonly string provider;
         private readonly bool? supportsExactTurnResults;
         private readonly bool supportsDelegationCancellation;
+        private readonly bool parallel;
+        public readonly ConcurrentQueue<(string Uid, string Content)> Follows = new();
+        public readonly ConcurrentQueue<(string Uid, string Expected, string Content)> Steers = new();
+        public readonly ConcurrentQueue<string> SteerInterrupts = new();
+        // Follow number -> reply content; absent while that follow's turn is still running.
+        public readonly ConcurrentDictionary<string, string> FollowReplies = new();
+        public volatile bool RefuseSteers;
 
         public VoiceFixture(bool? supportsExactTurnResults = true, bool supportsDelegationCancellation = true,
-            string provider = "voice-pipeline")
+            string provider = "voice-pipeline", bool parallel = false)
         {
+            this.parallel = parallel;
             this.provider = provider;
             this.supportsExactTurnResults = supportsExactTurnResults;
             this.supportsDelegationCancellation = supportsDelegationCancellation;
@@ -483,6 +491,7 @@ public sealed partial class EventDeliveryQueueTests
                     ["id"] = $"vs_{++call}", ["provider"] = provider,
                     ["supportsDelegationCancellation"] = supportsDelegationCancellation,
                 };
+                if (parallel) admission["parallelConversation"] = true;
                 if (supportsExactTurnResults is { } advertised) admission["supportsExactTurnResults"] = advertised;
                 return Json(admission);
             }
@@ -525,13 +534,45 @@ public sealed partial class EventDeliveryQueueTests
                     body.GetProperty("displayContent").GetString()!)));
                 return Json(new { messageUid = prompt, queueItemId = $"q_{id}", disposition = "queued" });
             }
+            if (path == "/ai-session/sessions/voice-ai/message" && body.TryGetProperty("messageUid", out var followUid)
+                && followUid.GetString() is { } followed && followed.StartsWith("voice-follow-steer:"))
+            {
+                Steers.Enqueue((followed, body.GetProperty("expectedSteerMessageUid").GetString()!,
+                    body.GetProperty("content").GetString()!));
+                return Json(new { messageUid = followed, queueItemId = $"qs_{Steers.Count}", disposition = "queued" });
+            }
+            if (path == "/ai-session/sessions/voice-ai/message" && body.TryGetProperty("messageUid", out var sentFollow)
+                && sentFollow.GetString() is { } follow && follow.StartsWith("voice-follow:"))
+            {
+                Follows.Enqueue((follow, body.GetProperty("content").GetString()!));
+                return Json(new { messageUid = follow, queueItemId = $"qf_{follow.Split(':')[2]}", disposition = "delivered" });
+            }
             if (path == "/ai-session/sessions/voice-ai/message")
                 return Json(new { messageUid = body.GetProperty("messageUid").GetString(),
                     queueItemId = "q_typed", disposition = "queued" });
             if (path.Contains("/interrupt?"))
             {
-                Interrupts.Enqueue(path);
+                if (path.Contains("/qs_")) SteerInterrupts.Enqueue(path);
+                else Interrupts.Enqueue(path);
                 return Json(new { });
+            }
+            if (path.StartsWith("/ai-session/sessions/voice-ai/input-queue/qs_"))
+            {
+                var index = int.Parse(path.Split("qs_")[1]);
+                var steer = Steers.ElementAt(index - 1);
+                return Json(new { id = $"qs_{index}", sessionId = "voice-ai", messageUid = steer.Uid,
+                    state = RefuseSteers ? "failed" : "delivered", turnId = steer.Expected, delivery = "steer-current" });
+            }
+            if (path.StartsWith("/ai-session/sessions/voice-ai/input-queue/qf_"))
+            {
+                var number = path.Split("qf_")[1].Split('?')[0];
+                var followUidText = $"voice-follow:vs_1:{number}";
+                var done = FollowReplies.TryGetValue(number, out var reply);
+                return Json(new { id = $"qf_{number}", sessionId = "voice-ai", messageUid = followUidText,
+                    state = "delivered", turnId = followUidText,
+                    turnResult = new { turnId = followUidText, state = done ? "completed" : "pending",
+                        content = done ? reply : null,
+                        messageUids = done ? new[] { $"reply-{number}" } : Array.Empty<string>() } });
             }
             if (path.StartsWith("/ai-session/sessions/voice-ai/input-queue/q_"))
             {

@@ -35,6 +35,13 @@ public sealed class VoiceBackendForwarder(ILogger<VoiceBackendForwarder>? logger
     public const string Context = "context";
     /// <summary>Current work activity. Never spoken verbatim or treated as a verified fact.</summary>
     public const string Activity = "activity";
+    /// <summary>
+    /// A note from the deep session for the fast layer: it enters the voice's context as something
+    /// not yet said and is never spoken by itself.
+    /// </summary>
+    public const string Hint = "hint";
+    /// <summary>Prefix of every internal conversation-follow input (the turn and its steers).</summary>
+    internal const string FollowUidPrefix = "voice-follow";
     internal const int SpokenMaxChars = 1_200;
     internal const int ContextMaxChars = 1_500;
 
@@ -46,6 +53,8 @@ public sealed class VoiceBackendForwarder(ILogger<VoiceBackendForwarder>? logger
         public required string DiscussionId { get; init; }
         public required string AiSessionId { get; init; }
         public bool ExactVoiceTurns { get; init; }
+        // Parallel-conversation calls receive follow replies as hints, never as settled finals.
+        public bool WhisperFollows { get; init; }
         public object Lock { get; } = new();
         // Transcript position at admission: the voice already received everything up to
         // here as initial history. Null until a baseline snapshot has been seen.
@@ -69,7 +78,7 @@ public sealed class VoiceBackendForwarder(ILogger<VoiceBackendForwarder>? logger
 
     /// <param name="initial">The snapshot the voice session's initial history came from.</param>
     public void Open(string voiceSessionId, string discussionId, string aiSessionId,
-        SessionSnapshot? initial, bool exactVoiceTurns = false)
+        SessionSnapshot? initial, bool exactVoiceTurns = false, bool whisperFollows = false)
     {
         var tracked = new Tracked
         {
@@ -77,6 +86,7 @@ public sealed class VoiceBackendForwarder(ILogger<VoiceBackendForwarder>? logger
             DiscussionId = discussionId,
             AiSessionId = aiSessionId,
             ExactVoiceTurns = exactVoiceTurns,
+            WhisperFollows = whisperFollows,
             Watermark = initial is null ? null : BaselineWatermark(initial),
         };
         foreach (var retired in _sessions.Values.Where(item => item.DiscussionId == discussionId))
@@ -97,6 +107,16 @@ public sealed class VoiceBackendForwarder(ILogger<VoiceBackendForwarder>? logger
         if (_sessions.TryGetValue(voiceSessionId, out var tracked))
             lock (tracked.Lock) tracked.Delivered.UnionWith(assistantUids);
     }
+
+    /// <summary>
+    /// The turn answering this internal follow prompt is delivered as a hint by the follow itself.
+    /// Until its answer is claimed, an untagged final must wait like a delegation's.
+    /// </summary>
+    internal void FollowStarted(string voiceSessionId, string promptUid)
+        => DelegationStarted(voiceSessionId, [promptUid]);
+
+    internal void FollowFinished(string voiceSessionId, string promptUid, IEnumerable<string> answeredAssistantUids)
+        => DelegationFinished(voiceSessionId, [promptUid], answeredAssistantUids);
 
     internal Task ReplayDeferredAsync(string voiceSessionId)
         => _sessions.TryGetValue(voiceSessionId, out var tracked)
@@ -205,7 +225,8 @@ public sealed class VoiceBackendForwarder(ILogger<VoiceBackendForwarder>? logger
             }
             finals = SelectBackendFinals(snapshot, tracked.Watermark.Value,
                 tracked.Delivered, tracked.PendingDelegationPrompts.Keys.ToHashSet(StringComparer.Ordinal),
-                    tracked.CancelledDelegationPrompts, tracked.ExactVoiceTurns, tracked.HasUnresolvedOwnership);
+                    tracked.CancelledDelegationPrompts, tracked.ExactVoiceTurns, tracked.HasUnresolvedOwnership,
+                tracked.WhisperFollows);
             foreach (var final in finals) tracked.Delivered.Add(final.MessageUid);
         }
         for (var index = 0; index < finals.Count; index++)
@@ -260,7 +281,7 @@ public sealed class VoiceBackendForwarder(ILogger<VoiceBackendForwarder>? logger
     internal static List<BackendFinal> SelectBackendFinals(SessionSnapshot snapshot, long watermark,
         HashSet<string> delivered, IReadOnlySet<string> pendingDelegationPrompts,
         HashSet<string>? cancelledDelegationPrompts = null, bool exactVoiceTurns = false,
-        bool unresolvedOwnership = false)
+        bool unresolvedOwnership = false, bool skipFollowTurns = false)
     {
         var groups = new List<(string Key, string? Prompt, long First, List<SessionMessage> Records)>();
         var index = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -299,6 +320,10 @@ public sealed class VoiceBackendForwarder(ILogger<VoiceBackendForwarder>? logger
             if (exactVoiceTurns && turnId is null && (pendingDelegationPrompts.Count > 0 || unresolvedOwnership))
                 continue;
             var promptUid = turnId ?? group.Prompt;
+            // A follow reply is a note for the voice, delivered once as a hint by the follow itself.
+            // Never a settled final, whether or not its claim has been observed yet.
+            if (skipFollowTurns && promptUid is not null
+                && promptUid.StartsWith(FollowUidPrefix, StringComparison.Ordinal)) continue;
             if (promptUid is not null && pendingDelegationPrompts.Contains(promptUid)) continue;
             if (promptUid is not null && cancelledDelegationPrompts?.Contains(promptUid) == true)
             {
