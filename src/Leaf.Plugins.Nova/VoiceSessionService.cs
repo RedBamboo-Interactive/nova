@@ -29,8 +29,10 @@ public sealed partial class VoiceSessionService(
     }
 
     /// <summary>A line the call heard before its durable row exists.</summary>
-    private sealed class HeardLine(string utteranceId, string uid, string content, DateTimeOffset at)
+    private sealed class HeardLine(string utteranceId, string uid, string content, string text, DateTimeOffset at)
     {
+        // The words alone, without the optional [speaker] label that Content carries.
+        public string Text { get; } = text;
         public string UtteranceId { get; } = utteranceId;
         public string Uid { get; } = uid;
         public string Content { get; } = content;
@@ -509,6 +511,7 @@ public sealed partial class VoiceSessionService(
             var utteranceId = String(data, "utteranceId");
             var heard = String(data, "content")?.Trim();
             if (utteranceId is null || string.IsNullOrEmpty(heard)) return true;
+            var spoken = heard;
             string? speaker = null;
             if (data.TryGetProperty("speaker", out var who))
                 speaker = who.ValueKind == JsonValueKind.Object ? String(who, "name")
@@ -518,7 +521,7 @@ public sealed partial class VoiceSessionService(
                 var label = speaker.Trim().ReplaceLineEndings(" ");
                 heard = $"[{label[..Math.Min(label.Length, 100)]}] {heard}";
             }
-            if (await RecordHeardAsync(binding, utteranceId, heard))
+            if (await RecordHeardAsync(binding, utteranceId, heard, spoken))
                 StartFollowing(binding);
             return true;
         }
@@ -1065,7 +1068,7 @@ public sealed partial class VoiceSessionService(
                 binding.VoiceSessionId, expired);
     }
 
-    private async Task<bool> RecordHeardAsync(Binding binding, string utteranceId, string content)
+    private async Task<bool> RecordHeardAsync(Binding binding, string utteranceId, string content, string text)
     {
         var uid = $"voice:{binding.VoiceSessionId}:{utteranceId}";
         await binding.CausalGate.WaitAsync(CancellationToken.None);
@@ -1076,14 +1079,20 @@ public sealed partial class VoiceSessionService(
             lock (binding.HeardGate)
             {
                 if (!binding.HeardSeen.Add(utteranceId)) return false;
-                binding.Heard.Add(new(utteranceId, uid, content, DateTimeOffset.UtcNow));
+                binding.Heard.Add(new(utteranceId, uid, content, text, DateTimeOffset.UtcNow));
             }
             return true;
         }
         finally { binding.CausalGate.Release(); }
     }
 
-    /// <summary>The durable row of a heard line exists now: it must not be counted twice.</summary>
+    // Shorter heard lines ("Yes.", "Okay.") are too common to identify a row by their words.
+    private const int HeardContainmentMinChars = 12;
+
+    /// <summary>
+    /// The durable row of a heard line exists now: it must not be counted twice. User rows only:
+    /// by exact uid, else (long enough lines) by the heard words inside the row.
+    /// </summary>
     private static void ReconcileHeard(Binding binding, string messageUid, string content)
     {
         lock (binding.HeardGate)
@@ -1091,7 +1100,8 @@ public sealed partial class VoiceSessionService(
             for (var index = binding.Heard.Count - 1; index >= 0; index--)
             {
                 var line = binding.Heard[index];
-                if (line.Uid != messageUid && !content.Contains(line.Content, StringComparison.OrdinalIgnoreCase)) continue;
+                if (line.Uid != messageUid && !(line.Text.Length >= HeardContainmentMinChars
+                    && content.Contains(line.Text, StringComparison.OrdinalIgnoreCase))) continue;
                 if (line.InFlight) line.MatchedUid = messageUid; // settled when its delivery ends
                 else
                 {

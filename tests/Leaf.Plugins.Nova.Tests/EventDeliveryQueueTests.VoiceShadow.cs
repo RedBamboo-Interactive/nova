@@ -116,6 +116,65 @@ public sealed partial class EventDeliveryQueueTests
     }
 
     [Fact]
+    public async Task A_fast_reply_that_quotes_a_sent_heard_line_still_reaches_the_deep_session()
+    {
+        using var fixture = new VoiceFixture(parallel: true) { SnapshotStatus = "Idle" };
+        await fixture.StartAsync();
+        const string said = "I was improving the water heater";
+        await HeardAsync(fixture, "u1", said);
+        await fixture.World.WaitUntilAsync(() => fixture.Follows.Count == 1);
+
+        fixture.SnapshotStatus = "Active";
+        await DurableUserAsync(fixture, "u1", said);
+        await FastReplyAsync(fixture, "r1", $"You were improving the water heater, right? {said}.");
+        await fixture.World.WaitUntilAsync(() => !fixture.Steers.IsEmpty);
+        Assert.Contains("You were improving the water heater, right?", fixture.Steers.First().Content);
+
+        // And it is not filtered out of later batches either.
+        fixture.RefuseSteers = true;
+        await FastReplyAsync(fixture, "r2", "A second reply.");
+        fixture.FollowReplies[FollowNumber(fixture, 0)] = NovaNoReply.Marker;
+        fixture.SnapshotStatus = "Idle";
+        await fixture.World.WaitUntilAsync(() => fixture.Follows.Count == 2);
+        Assert.Contains("A second reply.", fixture.Follows.ElementAt(1).Content);
+    }
+
+    [Fact]
+    public async Task A_short_heard_line_is_not_reconciled_by_a_different_row_that_contains_it()
+    {
+        using var fixture = new VoiceFixture(parallel: true) { SnapshotStatus = "Idle" };
+        await fixture.StartAsync();
+        await HeardAsync(fixture, "u1", "Yes.");
+        await fixture.World.WaitUntilAsync(() => fixture.Follows.Count == 1);
+
+        fixture.SnapshotStatus = "Active";
+        await DurableUserAsync(fixture, "other", "Yes. I think we should move the meeting.");
+        await FastReplyAsync(fixture, "r1", "Moving it sounds fine.");
+        await fixture.World.WaitUntilAsync(() => !fixture.Steers.IsEmpty);
+
+        Assert.Contains("move the meeting", fixture.Steers.Single().Content);
+    }
+
+    [Fact]
+    public async Task A_labelled_heard_line_reconciles_with_its_merged_durable_row()
+    {
+        using var fixture = new VoiceFixture(parallel: true) { SnapshotStatus = "Idle" };
+        await fixture.StartAsync();
+        await fixture.CallbackAsync("voice.speech.heard",
+            new { utteranceId = "u1", content = TiredLine, speaker = new { name = "Sam" } }, "heard:u1");
+        await fixture.World.WaitUntilAsync(() => fixture.Follows.Count == 1);
+        Assert.Contains("[Sam] " + TiredLine, fixture.Follows.Single().Content);
+
+        fixture.SnapshotStatus = "Active";
+        await fixture.UtteranceAsync("user", $"{TiredLine}, honestly.", "voice:vs_1:merged", "user-merged");
+        // The room payload labels the durable row too.
+        await FastReplyAsync(fixture, "r1", "Rest well.");
+        await fixture.World.WaitUntilAsync(() => !fixture.Steers.IsEmpty);
+
+        Assert.DoesNotContain("honestly", fixture.Steers.Single().Content);
+    }
+
+    [Fact]
     public async Task A_heard_notification_that_trails_its_durable_row_starts_nothing()
     {
         using var fixture = new VoiceFixture(parallel: true) { SnapshotStatus = "Idle" };
