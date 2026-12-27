@@ -20,6 +20,15 @@ public sealed class VoicePreferencesTests
     }
 
     [Fact]
+    public void Reply_language_is_a_default_the_person_can_leave_by_speaking()
+    {
+        var rule = VoicePreferences.ReplyLanguageRule("en");
+        Assert.StartsWith("Reply in the language the person is speaking or writing to you now", rule);
+        Assert.Contains("English is the starting language", rule);
+        Assert.Null(VoicePreferences.ReplyLanguageRule(null));
+    }
+
+    [Fact]
     public void Legacy_language_prefers_reply_then_explicit_listening()
     {
         var split = VoicePreferences.Read(new VoicePreferences("en", "fr").Patch());

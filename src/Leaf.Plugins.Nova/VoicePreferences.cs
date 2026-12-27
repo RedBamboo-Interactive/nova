@@ -82,6 +82,13 @@ public sealed record VoicePreferences(
         _ => null,
     };
 
+    /// <summary>The saved language is where a conversation starts. The person changes it by speaking or asking.</summary>
+    internal static string? ReplyLanguageRule(string? code) => LanguageName(code) is { } name
+        ? "Reply in the language the person is speaking or writing to you now, or the one they last asked for. "
+            + $"{name} is the starting language, for when that is unclear. A few foreign words in a sentence do not change it. "
+            + "Keep user text and quotations in their original language."
+        : null;
+
     private string? ConversationLanguage => Language
         ?? (LanguageName(ListeningLanguage) is not null ? ListeningLanguage : null);
 

@@ -260,8 +260,8 @@ public sealed partial class VoiceSessionService(
                 [new ComputeContextReference("discussion", discussion.Id),
                  new ComputeContextReference("session", sessionId)], method: "POST", ct: ct, cause: cause);
             var instructions = BuildVoiceInstructions(agent);
-            if (provider != "voice-pipeline" && VoicePreferences.LanguageName(preferences.Language) is { } replyLanguage)
-                instructions += $"\nThe conversation language is {replyLanguage}. Use it to understand speech and for all spoken replies. Keep quotations in their original language.";
+            if (provider != "voice-pipeline" && VoicePreferences.ReplyLanguageRule(preferences.Language) is { } replyLanguage)
+                instructions += "\n" + replyLanguage;
             // The previous transport is fully drained above. Only now may a replacement
             // snapshot canonical history, otherwise phone-sleep reconnect can rewind.
             var historySnapshot = await redCompute.GetSessionAsync(sessionId, ct, tail: 100);

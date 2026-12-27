@@ -640,8 +640,8 @@ public sealed partial class MessagePipeline(
         {
             var language = voiceSettings is null ? null
                 : (await voiceSettings.ReadAsync(userId ?? discussion.OwnerId, ct)).Language;
-            if (VoicePreferences.LanguageName(language) is { } replyLanguage)
-                contextBlock += $"\n<nova-reply-language>Use {replyLanguage} for the reply. Keep user text and quotations in their original language.</nova-reply-language>\n";
+            if (VoicePreferences.ReplyLanguageRule(language) is { } replyLanguage)
+                contextBlock += $"\n<nova-reply-language>{replyLanguage}</nova-reply-language>\n";
         }
 
         var metadata = NovaContextBuilder.BuildMetadata(currentSnapshot, now, device, input, discussion.Id, agentName);

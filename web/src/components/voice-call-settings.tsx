@@ -288,7 +288,7 @@ function VoicePreferencesForm({ draft, catalog, update, retry, avatarModes, inCa
       <section className="nova-voice-settings__group" aria-label="Language">
         <h3><i className="ph ph-translate" aria-hidden="true" />Language</h3>
         <SettingRow label={languageLabel} hint={requiresNewCall ? newCallHint
-          : "Used to recognize speech and for replies in chat and calls."}>
+          : "Your usual language in chat and calls. Speak or write another and replies follow."}>
           <LanguageField label={languageLabel} disabled={requiresNewCall}
             value={requiresNewCall ? active?.language : values.language}
             onChange={language => set({ language })} />
