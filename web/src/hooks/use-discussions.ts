@@ -20,7 +20,7 @@ import { appendEvent, byTimestamp, isRawEventMessage, markEventFrameSources, ord
 import { readNoteSender } from "../lib/agent-note"
 import { heldFromOverlays, withHeld, withoutHeld, type HeldEvents } from "../lib/held-events"
 import { accumulateHistoryOverlays, coalesceDiscussionTurnBlocks, filterInternalBootstrapBlock, mergeDiscussionAndSessionBlocks, mergeNovaMessageArrival, mergePagedDiscussionRecordsAndOverlays, withVoiceReplyDetails } from "../lib/discussion-transcript"
-import { applySavedWithoutSession, applySendRefusedAsStopped, applyStartedSession, stopReasonOf, applySessionStatus, applySettledSessionStatus, preservesRecentStreamingLatch, SESSION_STOPPED_CODE, sendNeedsExplicitResume, sessionStreamEffects, shouldRequestSessionTitleSync, type RequestedSessionTitle } from "../lib/discussion-runtime"
+import { applySavedWithoutSession, applySendRefusedAsStopped, applyStartedSession, stopReasonOf, applySessionStatus, applySettledSessionStatus, cacheAnnouncementMark, isCacheAnnouncement, preservesRecentStreamingLatch, SESSION_STOPPED_CODE, sendNeedsExplicitResume, sessionStreamEffects, shouldRequestSessionTitleSync, type CacheAnnouncementMark, type CacheAnnouncementSession, type RequestedSessionTitle } from "../lib/discussion-runtime"
 import { resolveRotatedDiscussionSelection } from "../lib/discussion-rotation"
 import { applyConversationMessageArrival, applyDiscussionMessageArrival } from "../lib/discussion-unread"
 import { HistoryLifecycleTombstones, historyRevalidationDirection, invalidateHistoryGeneration, isCurrentHistoryGeneration, shouldAccumulatePushedHistoryOverlay, shouldCatchUpHistory } from "../lib/discussion-history-page"
@@ -436,6 +436,8 @@ export function useDiscussions(eventResolver?: EventResolver) {
   // Snapshot arbitration also observes stream/send events; keep it separate
   // from the session-update generation that owns delayed settlement work.
   const runtimeReadGenerationRef = useRef<Record<string, number>>({})
+  // Each session as last read or announced, by session id: tells a cache announcement from a turn's end.
+  const cacheMarksRef = useRef(new Map<string, CacheAnnouncementMark>())
   const handleWsEventRef = useRef<((event: WsEvent, settling?: boolean) => void) | null>(null)
   const confidentialInvalidations = useMemo(() => new DeferredInvalidationCoordinator<string>({
     setTimeout: (callback, delayMs) => environment.window.setTimeout(callback, delayMs),
@@ -585,8 +587,11 @@ export function useDiscussions(eventResolver?: EventResolver) {
       && (runtimeReadGenerationRef.current[id] ?? 0) === read.generation
       && connectionGenerationRef.current === read.connection
   }, [])
-  const hydrateRuntime = useCallback((id: string, session: (RecoverySession & { status?: string; stopReason?: string | null; supportsSteering?: boolean; supportsRollback?: boolean; backgroundTasks?: BackgroundTaskInfo[] }) | null | undefined, read: ReturnType<typeof captureRuntimeRead>) => {
+  const hydrateRuntime = useCallback((id: string, session: (RecoverySession & { status?: string; stopReason?: string | null; supportsSteering?: boolean; supportsRollback?: boolean; backgroundTasks?: BackgroundTaskInfo[]; promptCache?: CacheAnnouncementSession["promptCache"] }) | null | undefined, read: ReturnType<typeof captureRuntimeRead>) => {
     if (!session?.status || session.id !== read.sessionId || !runtimeReadIsCurrent(id, read)) return
+    const mark = cacheAnnouncementMark(session)
+    // Not every session read says what keeps the cache warm; one that does not leaves what is known.
+    if (mark.keepWarm !== null) cacheMarksRef.current.set(session.id, mark)
     recordRecovery(id, read.order, session)
     applyProviderRetry(id, session)
     if (typeof session.supportsSteering === "boolean")
@@ -1957,7 +1962,7 @@ export function useDiscussions(eventResolver?: EventResolver) {
         void refreshDiscussions()
       }
     } else if (event.type === "session.updated") {
-      const session = event.data as RecoverySession & { status: string; stopReason?: string; title?: string; supportsSteering?: boolean; supportsRollback?: boolean; backgroundTasks?: BackgroundTaskInfo[] }
+      const session = event.data as RecoverySession & { status: string; stopReason?: string; title?: string; supportsSteering?: boolean; supportsRollback?: boolean; backgroundTasks?: BackgroundTaskInfo[]; promptCache?: CacheAnnouncementSession["promptCache"] }
       const discId = sessionToDiscussion.get(session.id)
       if (!discId) return
       const known = discussionsRef.current.find((d) => d.id === discId)
@@ -1981,6 +1986,14 @@ export function useDiscussions(eventResolver?: EventResolver) {
             // Not applied: let the next frame with this title ask again.
             if (requestedSessionTitlesRef.current.get(discId) === requested) requestedSessionTitlesRef.current.delete(discId)
           })
+      }
+
+      // Before anything below marks a turn as settled, or outdates a read or a settlement still pending.
+      if (!settling) {
+        const mark = cacheAnnouncementMark(session)
+        const previousMark = cacheMarksRef.current.get(session.id)
+        cacheMarksRef.current.set(session.id, mark)
+        if (isCacheAnnouncement(session.status, previousMark, mark)) return
       }
 
       const updateGeneration = (sessionUpdateGenerationRef.current[discId] ?? 0) + 1

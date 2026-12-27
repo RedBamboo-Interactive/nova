@@ -214,3 +214,40 @@ export function preservesRecentStreamingLatch(
     && sessionStatus !== "Error"
     && now - lastSendAt < graceMs
 }
+
+/** The parts of a RedCompute session, from a read or a frame, that tell a cache announcement from everything else. */
+export interface CacheAnnouncementSession {
+  status?: string | null
+  stopReason?: string | null
+  lastTurn?: { turnId?: string | null; endedAt?: string | null } | null
+  backgroundTasks?: readonly { taskId: string; status?: string | null }[] | null
+  promptCache?: object | null
+}
+
+/** One session as last seen: `keepWarm` is what a cache announcement changes (null: not said), `rest` what it never does. */
+export interface CacheAnnouncementMark { keepWarm: string | null; rest: string }
+
+export function cacheAnnouncementMark(session: CacheAnnouncementSession): CacheAnnouncementMark {
+  // `keepWarm` is always on the wire, null included, from a RedCompute that refreshes caches.
+  const cache = session.promptCache as { keepWarm?: unknown; lastRequestAt?: string | null } | null | undefined
+  return {
+    keepWarm: cache?.keepWarm === undefined ? null : JSON.stringify(cache.keepWarm),
+    rest: JSON.stringify([
+      session.status ?? null, session.stopReason ?? null,
+      session.lastTurn?.turnId ?? null, session.lastTurn?.endedAt ?? null, cache?.lastRequestAt ?? null,
+      (session.backgroundTasks ?? []).map(task => [task.taskId, task.status ?? null]),
+    ]),
+  }
+}
+
+/**
+ * RedCompute refreshes the prompt cache of a resting session, or plans to, and says so with session.updated.
+ * No turn ran, so the frame must not settle one: that would move the discussion's last activity (its place in the
+ * list), reload its transcript and could mark it read. True only when the cache's keep-warm is all that changed
+ * since the session was last seen; a frame with nothing to compare to is handled like any other.
+ */
+export function isCacheAnnouncement(status: string, previous: CacheAnnouncementMark | undefined, next: CacheAnnouncementMark): boolean {
+  return (status === "Idle" || status === "Stopped")
+    && previous !== undefined && previous.keepWarm !== null && next.keepWarm !== null
+    && previous.keepWarm !== next.keepWarm && previous.rest === next.rest
+}

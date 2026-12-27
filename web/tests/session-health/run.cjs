@@ -8,6 +8,81 @@ const { chromium } = require(require.resolve('playwright', { paths: [path.join(s
 // useSessionHealth into ChatPanel. Mocked API; no live service.
 const iso = ms => new Date(Date.now() + ms).toISOString()
 
+// RedCompute refreshes an idle session's cache by itself and says so with session.updated: the open
+// discussion's stats follow, and nothing takes it for the end of a turn.
+async function verifyKeepWarm(browser, url) {
+  const page = await browser.newPage()
+  const errors = []
+  page.on('pageerror', e => errors.push(e.message))
+  await page.goto(url)
+  const planned = { lastRefreshedAt: null, warmUntil: null, nextRefreshAt: iso(60_000), refreshes: 0 }
+  await page.evaluate(([lastRequestAt, keepWarm]) => {
+    healthTest.session = {
+      model: 'claude-fable-5-2', provider: 'claude-code', contextTokens: 85_000, contextWindow: 200_000,
+      lastTurn: { turnId: 'turn-1', endedAt: lastRequestAt, outcome: 'completed' },
+      promptCache: { lastRequestAt, ttlSeconds: 3600, invalidatedBy: null, guaranteedSeconds: null, keepWarm },
+    }
+  }, [iso(-55 * 60_000), planned])
+  await page.getByRole('button', { name: 'Open LIVE' }).click()
+  await page.waitForFunction(() => window.healthProps?.stats?.promptCache)
+  // The runtime knows the session from its list read, as after any page load.
+  await page.evaluate(() => healthTest.runtime.handleUpstreamReconnect())
+  await page.waitForTimeout(1500)
+
+  const state = () => page.evaluate(() => {
+    const { isStreaming, activeMessages, activeDiscussion } = healthTest.runtime
+    return { isStreaming, messages: activeMessages.length, discussion: activeDiscussion, calls: [...healthTest.calls] }
+  })
+  const settled = calls => calls.filter(call => /\/activity|\/read|\/stopped|history-page/.test(call))
+  const before = await state()
+
+  const refreshed = { ...planned, lastRefreshedAt: iso(0), warmUntil: iso(3600_000), nextRefreshAt: iso(55 * 60_000), refreshes: 1, futureMember: { kept: true } }
+  await page.evaluate(([keepWarm]) => {
+    healthTest.session = { ...healthTest.session, promptCache: { ...healthTest.session.promptCache, keepWarm } }
+    healthTest.updated({ ...healthTest.session, status: 'Idle' })
+  }, [refreshed])
+  await page.waitForFunction(() => window.healthProps.stats.promptCache.keepWarm.refreshes === 1)
+  assert.deepEqual(await page.evaluate(() => window.healthProps.stats.promptCache), await page.evaluate(() => healthTest.session.promptCache))
+  // Longer than the delayed transcript reload that follows the end of a turn.
+  await page.waitForTimeout(1500)
+  const after = await state()
+  assert.deepEqual({ ...after, calls: null }, { ...before, calls: null }, 'transcript, streaming, status and last activity untouched')
+  assert.deepEqual(after.calls.slice(before.calls.length), [], 'no request at all')
+
+  // Another session's refresh changes nothing.
+  await page.evaluate(() => healthTest.emit({ type: 'session.updated', data: { ...healthTest.session, id: 'session-other', status: 'Idle',
+    promptCache: { ...healthTest.session.promptCache, keepWarm: { refreshes: 99 } } } }))
+  await page.waitForTimeout(100)
+  assert.equal(await page.evaluate(() => window.healthProps.stats.promptCache.keepWarm.refreshes), 1)
+
+  // Opening Session Info reads the session once.
+  const reads = await page.evaluate(async () => {
+    const from = healthTest.calls.length
+    healthTest.refresh()
+    await new Promise(r => setTimeout(r, 200))
+    return healthTest.calls.slice(from)
+  })
+  assert.deepEqual(reads, ['GET /ai-session/sessions/session-live?tail=0'])
+
+  // The end of a real turn still settles, with its activity and its transcript reload.
+  const turn = (await state()).calls.length
+  await page.evaluate(() => healthTest.updated({ ...healthTest.session, status: 'Active' }))
+  await page.waitForFunction(() => healthTest.runtime.isStreaming)
+  await page.evaluate(([at]) => {
+    healthTest.session = { ...healthTest.session, lastTurn: { turnId: 'turn-2', endedAt: at, outcome: 'completed' },
+      promptCache: { ...healthTest.session.promptCache, lastRequestAt: at } }
+    healthTest.updated({ ...healthTest.session, status: 'Idle' })
+  }, [iso(0)])
+  await page.waitForFunction(() => !healthTest.runtime.isStreaming)
+  await page.waitForTimeout(1500)
+  const calls = settled((await state()).calls.slice(turn))
+  assert.ok(calls.some(call => call.includes('/activity')), 'a real turn records activity')
+  assert.ok(calls.some(call => call.includes('history-page')), 'a real turn reloads the transcript')
+  assert.deepEqual(errors, [])
+  await page.close()
+  console.log('keep-warm: stats follow the event, no activity, read, reload or streaming change, other session ignored, one read on open, a real turn still settles - passed')
+}
+
 async function main() {
   const scratch = process.env.REDLEAF_SCRATCH_DIR
   if (!scratch) throw new Error('REDLEAF_SCRATCH_DIR required')
@@ -24,6 +99,8 @@ async function main() {
   let browser
   try {
     await server.listen(); browser = await chromium.launch({ headless: true })
+    await verifyKeepWarm(browser, server.resolvedUrls.local[0])
+    if (process.argv.includes('--keep-warm')) return
     const context = await browser.newContext({ viewport: { width: 1100, height: 720 }, deviceScaleFactor: 2 })
     const page = await context.newPage()
     const errors = []

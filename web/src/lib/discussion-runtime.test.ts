@@ -1,7 +1,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
-import { applySavedWithoutSession, applySendRefusedAsStopped, applyStartedSession, savesMessagesDuringUpdate, composerPlaceholder, stopReasonOf, applySessionStatus, applySettledSessionStatus, discussionStatusForSession, preservesRecentStreamingLatch, sendNeedsExplicitResume, shouldRequestSessionTitleSync } from "./discussion-runtime.ts"
+import { applySavedWithoutSession, applySendRefusedAsStopped, applyStartedSession, savesMessagesDuringUpdate, composerPlaceholder, stopReasonOf, applySessionStatus, applySettledSessionStatus, cacheAnnouncementMark, discussionStatusForSession, isCacheAnnouncement, preservesRecentStreamingLatch, sendNeedsExplicitResume, shouldRequestSessionTitleSync } from "./discussion-runtime.ts"
 import type { DiscussionInfo } from "./types.ts"
 
 function discussion(status: DiscussionInfo["status"] = "idle", type: DiscussionInfo["type"] = "chat"): DiscussionInfo {
@@ -253,4 +253,40 @@ test("a read of an already stopped session gives the memory placeholder, and the
   // An ordinary idle discussion never shows the memory text.
   const [idle] = applySessionStatus([discussion("idle")], "discussion-a", "Idle")
   assert.equal(composerPlaceholder("Nova", idle.status, stopReasonOf("Idle")), USUAL)
+})
+
+const planned = { lastRefreshedAt: null, warmUntil: null, nextRefreshAt: "2026-12-27T20:55:00Z", refreshes: 0 }
+const refreshed = { lastRefreshedAt: "2026-12-27T20:55:00Z", warmUntil: "2026-12-27T21:55:00Z", nextRefreshAt: null, refreshes: 1 }
+const resting = {
+  status: "Idle",
+  lastTurn: { turnId: "t1", endedAt: "2026-12-27T20:00:05Z" },
+  promptCache: { lastRequestAt: "2026-12-27T20:00:00Z", keepWarm: planned as object | null },
+}
+const announces = (before: Parameters<typeof cacheAnnouncementMark>[0], after: Parameters<typeof cacheAnnouncementMark>[0]) =>
+  isCacheAnnouncement(after.status ?? "", cacheAnnouncementMark(before), cacheAnnouncementMark(after))
+const withKeepWarm = (keepWarm: object | null) => ({ ...resting, promptCache: { ...resting.promptCache, keepWarm } })
+
+test("a cache refresh, or a refresh planned or given up, is not the end of a turn", () => {
+  assert.equal(announces(resting, withKeepWarm(refreshed)), true)
+  assert.equal(announces(resting, withKeepWarm(null)), true)
+  assert.equal(announces(withKeepWarm(null), resting), true)
+  const parked = { status: "Stopped", stopReason: "idle_timeout" }
+  assert.equal(announces({ ...resting, ...parked }, { ...withKeepWarm(refreshed), ...parked }), true)
+})
+
+test("every other session.updated still settles as before", () => {
+  // Nothing to compare to, or a RedCompute that does not refresh caches.
+  assert.equal(isCacheAnnouncement("Idle", undefined, cacheAnnouncementMark(resting)), false)
+  assert.equal(announces({ status: "Idle" }, { status: "Idle" }), false)
+  assert.equal(announces({ status: "Idle" }, resting), false)
+  assert.equal(announces(resting, resting), false, "the same cache: something else was announced")
+  // Whatever else moved with the cache.
+  const after = withKeepWarm(refreshed)
+  assert.equal(announces({ ...resting, status: "Active" }, after), false, "a turn ended")
+  assert.equal(announces(resting, { ...after, lastTurn: { turnId: "t2", endedAt: "2026-12-27T21:00:00Z" } }), false, "a turn whose Active frame was missed")
+  assert.equal(announces(resting, { ...after, promptCache: { ...after.promptCache, lastRequestAt: "2026-12-27T21:00:00Z" } }), false, "a real request")
+  assert.equal(announces(resting, { ...after, status: "Stopped", stopReason: "user_stopped" }), false, "a stop")
+  assert.equal(announces(resting, { ...after, status: "Active" }), false, "a turn started")
+  assert.equal(announces({ ...resting, backgroundTasks: [{ taskId: "b", status: "running" }] },
+    { ...after, backgroundTasks: [{ taskId: "b", status: "completed" }] }), false, "background work finished")
 })

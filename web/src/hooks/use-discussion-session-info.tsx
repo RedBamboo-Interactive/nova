@@ -86,9 +86,12 @@ export function useDiscussionSessionInfo({
   const agent = discussion ? getAgent(discussion.agentId) : undefined
   const closed = discussion?.status === "archived" || discussion?.status === "archiving"
   const owned = !!discussion?.ownedBy
-  const { stats, applyAccessSettings, nodeId: sessionNodeId, projectPath: sessionProjectPath } = session
+  const { stats, applyAccessSettings, refresh: refreshSession, nodeId: sessionNodeId, projectPath: sessionProjectPath } = session
 
-  // Opening Info reads the delegations again, so its list is current.
+  // Opening Info reads the session and the delegations again, so what it shows is current.
+  useEffect(() => {
+    if (open) refreshSession()
+  }, [open, refreshSession])
   useEffect(() => {
     if (open) void refreshDelegationActivity(true)
   }, [open, refreshDelegationActivity])

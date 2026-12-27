@@ -214,3 +214,15 @@ test("subscribers hear every recorded reading", () => {
   assert.equal(heard, 1)
   assert.equal(store.getVersion(), before + 2)
 })
+
+test("a usage snapshot reaches Session Info and the shared cache unmodified, keepWarm and unknown members included", async () => {
+  const snapshot = {
+    provider: "claude-code", displayName: "Claude", fetchedAt: "2026-12-27T20:00:00Z", buckets: [],
+    keepWarm: { enabled: true, days: 7, refreshes: 4, refreshCostUsd: null, netSavedUsd: 1.25, futureMember: "kept" }, futureMember: [1],
+  }
+  const store = new ProviderUsageStore()
+  const load = recordingUsageLoader(store, async () => snapshot)
+  assert.equal(await load("claude-code", true), snapshot)
+  assert.equal(store.get("claude-code"), snapshot)
+  assert.equal(await load("claude-code", false), snapshot)
+})

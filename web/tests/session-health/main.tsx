@@ -1,6 +1,7 @@
 import { useCallback, useState } from "react"
 import { createRoot } from "react-dom/client"
 import { ChatPanel } from "@redbamboo/chat"
+import { WsEventContext } from "@redbamboo/utility"
 import { api } from "../../src/lib/api"
 import { useDiscussions } from "../../src/hooks/use-discussions"
 import { useSessionStats } from "../../src/hooks/use-session-stats"
@@ -19,12 +20,22 @@ const discussion = { id: "live", entityId: "entity", title: "LIVE fixture", titl
 const page = { direction: "newest", epoch: null, oldestCursor: null, newestCursor: null, hasEarlier: false, hasLater: false, fromSequence: null, throughSequence: null, boundaryComplete: true }
 
 const store = new ProviderUsageStore()
+type SocketEvent = { type: string; data?: unknown }
+const subscribers = new Set<(event: SocketEvent) => void>()
+const socket = {
+  subscribe: (handler: (event: SocketEvent) => void) => { subscribers.add(handler); return () => { subscribers.delete(handler) } },
+  dispatch: (event: SocketEvent) => { for (const handler of subscribers) handler(event) },
+}
 const test = {
   /** The session RedCompute returns; replace it between reads. */
   session: {} as Record<string, unknown>,
   /** The lifecycle every read reports; the page keeps it in step with the session.updated it sends. */
   status: "Idle",
   detailsOpened: 0,
+  /** Every API call, as "METHOD path". */
+  calls: [] as string[],
+  /** Read the session again, as opening Session Info does. */
+  refresh: () => {},
   runtime: null as ReturnType<typeof useDiscussions> | null,
   providers: [{ slug: "claude-code", backend: "claude-code" }],
   usage: (percent: number) => store.record("claude-code", {
@@ -33,14 +44,17 @@ const test = {
       resetsAt: new Date(Date.now() + 90 * 60_000).toISOString() }] }],
   }),
   updated: (session: { status?: string }) => { if (session.status) test.status = session.status; return test.apply(session) },
-  apply: (session: object) => test.runtime!.handleWsEvent({ type: "session.updated", data: { id: "session-live", ...session } }),
+  /** A frame reaches the runtime (through WsDiscussionBridge in Nova) and every socket subscriber. */
+  emit: (event: SocketEvent) => { test.runtime!.handleWsEvent(event as never); socket.dispatch(event) },
+  apply: (session: object) => test.emit({ type: "session.updated", data: { id: "session-live", ...session } }),
 }
 Object.assign(api, {
   get: async (path: string) => {
+    test.calls.push(`GET ${path}`)
     if (path === "/openapi.json") return { paths: {} }
     if (path.includes("delegations")) return {}
     if (path === "/api/apps/nova/discussions") return [{ ...discussion }]
-    if (path.includes("/ai-session/sessions?")) return [{ id: "session-live", status: test.status }]
+    if (path.includes("/ai-session/sessions?")) return [{ id: "session-live", ...test.session, status: test.status }]
     if (path.includes("history-page")) return { discussion, session: { id: "session-live", status: test.status }, messages: [], overlays: [], page }
     if (path === "/compute/nodes") return { nodes: [{ id: "node-1", isLocal: true }] }
     if (path.startsWith("/ai-session/sessions/session-live")) {
@@ -50,7 +64,7 @@ Object.assign(api, {
   },
   post: async () => ({ accepted: true, disposition: "queued" }),
   postWithHeaders: async () => ({ accepted: true, disposition: "queued" }),
-  put: async () => ({ ...discussion }),
+  put: async (path: string) => { test.calls.push(`PUT ${path}`); return { ...discussion } },
 })
 setDiscussionList([{ ...discussion }])
 
@@ -59,7 +73,8 @@ function App() {
   test.runtime = runtime
   const [opened, setOpened] = useState(0)
   const active = runtime.activeDiscussion
-  const { stats } = useSessionStats(active?.sessionId, runtime.isStreaming, active)
+  const { stats, refresh } = useSessionStats(active?.sessionId, runtime.isStreaming, active)
+  test.refresh = refresh
   // As ChatView: a stable opener, so an unchanged session hands the badge the same object.
   const openDetails = useCallback(() => { test.detailsOpened++; setOpened(test.detailsOpened) }, [])
   const sessionHealth = useSessionHealth(stats, store, test.providers, openDetails)
@@ -86,4 +101,4 @@ function App() {
   )
 }
 ;(window as unknown as { healthTest: typeof test }).healthTest = test
-createRoot(document.getElementById("root")!).render(<App />)
+createRoot(document.getElementById("root")!).render(<WsEventContext.Provider value={socket as never}><App /></WsEventContext.Provider>)

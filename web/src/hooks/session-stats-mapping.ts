@@ -14,7 +14,7 @@ export interface RedComputeSession {
   messageCount?: number
   outputTokens?: number
   cachedInputTokens?: number
-  /** lastRequestAt, ttlSeconds and invalidatedBy ride along with the counts; null when unknown. */
+  /** Passed on whole, members this client does not know included; null when unknown. */
   promptCache?: SessionStats["promptCache"]
   contextTokens?: number
   contextWindow?: number
