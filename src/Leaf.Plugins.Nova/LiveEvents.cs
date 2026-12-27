@@ -485,7 +485,8 @@ public sealed class EventInjector(
     /// Under <see cref="DiscussionEntityGate"/>: queues the event when the discussion has no
     /// session, or when earlier events are still queued (so it cannot overtake them). An entry
     /// already queued under the same uid is not added twice. Expired entries and, past the
-    /// discussion's cap, the oldest ones leave the queue and are counted in the discussion.
+    /// discussion's cap, the oldest ones leave the queue and are counted in the discussion. A person's
+    /// waiting message is neither expired, dropped nor counted against the cap.
     /// </summary>
     private async Task<QueueDecision> EnqueueIfWaitingAsync(Guid entityId, PendingEventDelivery entry, CancellationToken ct)
     {
@@ -493,7 +494,7 @@ public sealed class EventInjector(
         var current = entity is { TypeSlug: "discussion" } ? DiscussionStore.Map(entity) : null;
         if (current is null) return new(null, false);
         var queue = PendingEventDeliveries.Read(entity!.Data);
-        if (current.SessionId is not null && queue.Count == 0) return new(current, false);
+        if (current.SessionId is not null && PendingEventDeliveries.Deliverable(queue).Count == 0) return new(current, false);
         if (queue.Any(item => item.Uid == entry.Uid)) return new(current, true);
 
         var policy = EventQueuePolicy.For(current);
@@ -501,7 +502,8 @@ public sealed class EventInjector(
         queue.RemoveAll(expired.Contains);
         queue.Add(entry);
         // Newest first matters most (a LIVE fills with automation outcomes and whispers): drop the oldest.
-        var overflow = queue.Take(Math.Max(0, queue.Count - policy.MaxQueued)).ToList();
+        var queuedEvents = queue.Where(item => item.Person is null).ToList();
+        var overflow = queuedEvents.Take(Math.Max(0, queuedEvents.Count - policy.MaxQueued)).ToList();
         queue.RemoveAll(overflow.Contains);
         var patch = PendingEventDeliveries.Patch(queue);
         await RecordDropsAsync(entity, current, patch, overflow, expired, policy, ct);
@@ -512,7 +514,7 @@ public sealed class EventInjector(
     private List<PendingEventDelivery> Expired(List<PendingEventDelivery> queue, EventQueuePolicy policy)
     {
         var now = Clock();
-        return queue.Where(item => item.QueuedAt is { } at && now - at > policy.MaxAge).ToList();
+        return queue.Where(item => item.Person is null && item.QueuedAt is { } at && now - at > policy.MaxAge).ToList();
     }
 
     /// <summary>
@@ -587,10 +589,12 @@ public sealed class EventInjector(
     /// A transient failure counts an attempt, schedules a retry and stops the drain so later events
     /// keep their order; the last allowed attempt or a refusal gives the event up, visibly. Without
     /// a session the queue stays. With <paramref name="lockWait"/>, a drain already running for
-    /// longer than that is left to finish on its own (<see cref="EventDrainStatus.Busy"/>).
+    /// longer than that is left to finish on its own (<see cref="EventDrainStatus.Busy"/>). A person's
+    /// waiting message goes in at its own place through <see cref="PersonMessages"/>, as a message and
+    /// never as an event; <paramref name="presentUserId"/> names the person whose request runs this drain.
     /// </summary>
     public async Task<EventDrainResult> DeliverPendingAsync(Guid discussionEntityId, CancellationToken ct = default,
-        TimeSpan? lockWait = null)
+        TimeSpan? lockWait = null, string? presentUserId = null)
     {
         var drainLock = DeliveryLocks.GetOrAdd(discussionEntityId, _ => new SemaphoreSlim(1, 1));
         if (lockWait is { } wait)
@@ -605,6 +609,7 @@ public sealed class EventInjector(
             {
                 var (current, queue, records) = await DiscussionEntityGate.RunAsync(discussionEntityId,
                     () => ReadQueueAsync(discussionEntityId, ct), ct);
+                queue = PendingEventDeliveries.Deliverable(queue);
                 if (current is null || queue.Count == 0)
                 {
                     if (delivered > 0) await ReleaseHeldQuietlyAsync(discussionEntityId, ct);
@@ -623,6 +628,19 @@ public sealed class EventInjector(
                             entry.Uid, current.Id);
                         await RemoveAsync(discussionEntityId, entry.Uid, ct);
                         continue;
+                    }
+                    if (entry.Person is not null)
+                    {
+                        if (PersonMessages is not { } deliver) return new(EventDrainStatus.WaitingForSession, delivered);
+                        var outcome = await deliver(current, entry, record, presentUserId);
+                        if (outcome == PersonDelivery.Delivered)
+                        {
+                            delivered++;
+                            continue;
+                        }
+                        // Cancelled or failed meanwhile: what may follow it changed, so read the queue again.
+                        if (outcome == PersonDelivery.Settled) break;
+                        return new(outcome == PersonDelivery.Later ? EventDrainStatus.Failed : EventDrainStatus.WaitingForSession, delivered);
                     }
                     var source = record.Metadata["source"]?.GetValue<string>() is { } tag && tag.StartsWith("event:", StringComparison.Ordinal)
                         ? tag["event:".Length..] : null;
@@ -654,6 +672,51 @@ public sealed class EventInjector(
             }
         }
         finally { drainLock.Release(); }
+    }
+
+    /// <summary>
+    /// Sends one waiting person's message into the discussion's session. The message pipeline sets it
+    /// (<see cref="MessagePipeline.ServeWaitingMessages"/>): it depends on this injector, so the injector
+    /// cannot ask for it. Without it such a message stays where it is.
+    /// </summary>
+    internal Func<DiscussionRead, PendingEventDelivery, DiscussionMessage, string?, Task<PersonDelivery>>? PersonMessages { get; set; }
+
+    /// <summary>
+    /// Tells every open client that a discussion's waiting messages changed. It is the event clients
+    /// already follow for RedCompute's queue, with the discussion named because there may be no session
+    /// yet; a confidential discussion only says that it changed. Never carries text.
+    /// </summary>
+    internal async Task PublishWaitingMessageAsync(DiscussionRead discussion, string uid, string transition)
+    {
+        try
+        {
+            if (discussion.Confidential)
+            {
+                await events.PublishAsync("discussion.changed", new JsonObject
+                {
+                    ["discussionId"] = discussion.Id,
+                    ["timestamp"] = DateTimeOffset.UtcNow.ToString("O"),
+                    ["confidential"] = true,
+                    ["change"] = "input-queue",
+                });
+                return;
+            }
+            if (transition == "delivered")
+                await events.PublishAsync("discussion.user-message", new JsonObject
+                {
+                    ["discussionId"] = discussion.Id, ["sessionId"] = discussion.SessionId, ["messageUid"] = uid,
+                });
+            await events.PublishAsync("session.input-queue.updated", new JsonObject
+            {
+                ["discussionId"] = discussion.Id, ["sessionId"] = discussion.SessionId,
+                ["messageUid"] = uid, ["transition"] = transition,
+            });
+        }
+        catch (Exception ex)
+        {
+            // Convergence only: a reload or a reconnect reads the queue again.
+            logger?.LogDebug(ex, "Could not announce a waiting message change for discussion {DiscussionId}", discussion.Id);
+        }
     }
 
     /// <summary>One in-memory retry per discussion; after a restart the startup sweep takes over.</summary>
@@ -775,7 +838,7 @@ public sealed class EventInjector(
         return (current, queue, await ReadQueuedRecordsAsync(entityId, queue, ct));
     }
 
-    private async Task<Dictionary<string, DiscussionMessage>> ReadQueuedRecordsAsync(Guid entityId,
+    internal async Task<Dictionary<string, DiscussionMessage>> ReadQueuedRecordsAsync(Guid entityId,
         IReadOnlyList<PendingEventDelivery> queue, CancellationToken ct)
     {
         var records = new Dictionary<string, DiscussionMessage>(StringComparer.Ordinal);

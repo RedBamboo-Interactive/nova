@@ -695,6 +695,18 @@ public sealed class JournalReadModelTests
         Assert.Contains("transcripts", day.Unavailable);
     }
 
+    [Fact]
+    public async Task A_first_message_still_waiting_for_an_update_has_said_nothing_yet()
+    {
+        var world = new World();
+        var chat = world.Chat("aaaaaaa1", "Thread", Morning, Morning);
+        world.Overlay(chat, "user", "hello later", WaitingPersonMessages.ToRecord(new WaitingSend("hello later", null, [], null, [],
+            new ResolvedDevice(), "typed", null, "q-u1", "u1", null, null, null)), Morning);
+
+        // Read as any person's record, it would mark the day as one spent with its person.
+        Assert.DoesNotContain((await world.MonthAsync(Morning.ToString("yyyy-MM"))).Days, day => day.WithYou);
+    }
+
     // ── The header ──────────────────────────────────────────────────────────────
 
     [Fact]

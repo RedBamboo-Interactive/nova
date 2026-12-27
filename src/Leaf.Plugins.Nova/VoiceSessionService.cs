@@ -772,7 +772,8 @@ public sealed partial class VoiceSessionService(
                     displayContent: utterance.Content, requestedMessageUid: utterance.MessageUid,
                     ct: CancellationToken.None,
                     dedicatedTurn: binding.UsesExactTurnResults || binding.SupportsDelegationCancellation,
-                    requiredSessionId: binding.UsesExactTurnResults ? binding.AiSessionId : null);
+                    requiredSessionId: binding.UsesExactTurnResults ? binding.AiSessionId : null,
+                    mayWait: false);
 
                 if (outcome.Success && causalCutoff > 0 && (!binding.UsesExactTurnResults
                     || outcome.SessionId == binding.AiSessionId && outcome.MessageUid == utterance.MessageUid))

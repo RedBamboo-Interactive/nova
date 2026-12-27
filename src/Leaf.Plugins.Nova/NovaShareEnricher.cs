@@ -71,6 +71,8 @@ public sealed class NovaShareEnricher(
         IReadOnlyList<CardState>? cards = null)
     {
         var messages = new List<ShareableMessage>();
+        // A first message still waiting for an update was not delivered, so it is not shared.
+        records = records.Where(record => !WaitingPersonMessages.IsWaiting(record)).ToList();
         var cardIndex = new NovaShareCards.StateIndex(cards);
         var userPartsByUid = records
             .Where(m => m.Role == "user")

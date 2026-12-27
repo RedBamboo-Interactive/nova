@@ -19,7 +19,7 @@ import { LiveReportBlock, LiveReportHostProvider, type LiveReportHost } from "..
 import { LIVE_REPORT_LANGUAGE } from "../lib/live-report"
 import { DiscussionStateDetails } from "../components/discussion/discussion-summary"
 import { currentDiscussionSummary } from "../lib/discussion-summaries"
-import { composerPlaceholder } from "../lib/discussion-runtime"
+import { composerPlaceholder, savesMessagesDuringUpdate } from "../lib/discussion-runtime"
 import { DiscussionThumbnailCacheContext, type useDiscussionThumbnailCache } from "../components/discussion/discussion-thumbnail"
 import { discussionLabel, groupingIcon } from "../lib/discussion-grouping"
 import { NovaStatusLine } from "../components/nova-status-line"
@@ -738,7 +738,7 @@ export const DiscussionPane = memo(function DiscussionPane({
             queuedEventsWait
             maintenanceStatus={maintenance.status}
             maintenanceStatusUnavailable={maintenance.unavailable}
-            hasServerSession={Boolean(payloadSessionId)}
+            hasServerSession={savesMessagesDuringUpdate(activeDiscussion)}
             sessionHealth={sessionHealth}
             providerAuthenticationRecovery={providerAuthenticationRecovery}
             prepareOutgoingMessage={prepareOutgoingMessage}

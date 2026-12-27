@@ -105,6 +105,37 @@ export function applySendRefusedAsStopped(discussions: DiscussionInfo[], discuss
 }
 
 /**
+ * Whether a message sent now is saved on the server even while RedCompute drains for an update: any message
+ * of a discussion with a session, and a person's first message to an ordinary one without. LIVE, Heartbeat
+ * and discussions another application owns still refuse a first message then (see MessagePipeline.Waiting.cs).
+ */
+export function savesMessagesDuringUpdate(
+  discussion: Pick<DiscussionInfo, "sessionId" | "type" | "status" | "ownedBy"> | null | undefined,
+): boolean {
+  if (!discussion) return false
+  if (discussion.sessionId) return true
+  return discussion.type === "chat" && !discussion.ownedBy
+    && discussion.status !== "archived" && discussion.status !== "archiving"
+}
+
+/**
+ * The server saved a first message that waits for an update: there is no session, so no turn runs. Undoes the
+ * "thinking" the send showed at once; a discussion whose session appeared meanwhile is left to that session.
+ */
+export function applySavedWithoutSession(discussions: DiscussionInfo[], discussionId: string): DiscussionInfo[] {
+  return discussions.map(discussion =>
+    discussion.id === discussionId && !discussion.sessionId && discussion.status === "thinking"
+      ? { ...discussion, status: "idle" as const }
+      : discussion)
+}
+
+/** The session a waiting message got after the update, for a client that knew the discussion without one. */
+export function applyStartedSession(discussions: DiscussionInfo[], discussionId: string, sessionId: string): DiscussionInfo[] {
+  if (!discussions.some(discussion => discussion.id === discussionId && !discussion.sessionId)) return discussions
+  return discussions.map(discussion => discussion.id === discussionId ? { ...discussion, sessionId } : discussion)
+}
+
+/**
  * Project RedCompute's provider-neutral session lifecycle onto the smaller
  * discussion lifecycle used by the list indicator.
  */

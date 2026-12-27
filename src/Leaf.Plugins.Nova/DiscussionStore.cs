@@ -1316,6 +1316,8 @@ public sealed class DiscussionStore(
             var patch = new JsonObject { ["status"] = to };
             if (to == DiscussionStatus.Archived)
                 patch["archived_at"] = DateTimeOffset.UtcNow.ToString("O");
+            // In the same write, so an archive never leaves a person's waiting message that could still run.
+            if (DiscussionStatus.IsClosed(to)) WaitingPersonMessages.CancelAll(entity.Data, patch);
             await entities.PatchAsync(entityId, patch, null, ct);
             NotifyStatusWritten(entity, to);
             return to;

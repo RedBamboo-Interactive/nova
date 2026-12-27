@@ -11,7 +11,14 @@ public sealed record SendMessageOutcome(
     bool Success, string? SessionId, string? ErrorCode, string? ErrorMessage,
     Dictionary<string, object?>? Metadata = null, string? MessageUid = null,
     string Disposition = "delivered", string? QueueItemId = null,
-    JsonElement? Queue = null, JsonElement? Item = null);
+    JsonElement? Queue = null, JsonElement? Item = null)
+{
+    /// <summary>RedCompute's HTTP status when it was RedCompute that refused the message; null for Nova's own refusals.</summary>
+    internal int? Status { get; init; }
+
+    /// <summary>True when this message went out earlier, from the discussion's queue, and was announced then.</summary>
+    internal bool Announced { get; init; }
+}
 
 public sealed class ImageAttachmentDto
 {
@@ -32,7 +39,7 @@ public sealed class InputPartDto
 /// &lt;nova-context&gt; block, and delivers the message. Used by
 /// POST /discussions/{id}/message and POST /ask.
 /// </summary>
-public sealed class MessagePipeline(
+public sealed partial class MessagePipeline(
     DiscussionStore store,
     IDiscussions discussions,
     IEntityStore entities,
@@ -50,12 +57,14 @@ public sealed class MessagePipeline(
     InstallationOwner? installationOwner = null,
     DiscussionSkillService? discussionSkills = null,
     CardStates? cards = null,
-    VoiceSettingsStore? voiceSettings = null)
+    VoiceSettingsStore? voiceSettings = null,
+    DiscussionActivity? discussionActivity = null)
 {
     private readonly InstallationOwner _installationOwner = installationOwner ?? new InstallationOwner(entities);
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
 
-    internal sealed record SessionCreation(string? SessionId, string? ErrorCode = null, string? ErrorMessage = null);
+    /// <param name="Status">RedCompute's HTTP status for a refusal it gave; null when it gave none.</param>
+    internal sealed record SessionCreation(string? SessionId, string? ErrorCode = null, string? ErrorMessage = null, int? Status = null);
 
     private readonly ConcurrentDictionary<string, Task<SessionCreation>> _pendingSessions = new();
 
@@ -173,15 +182,16 @@ public sealed class MessagePipeline(
 
     private async Task<SessionCreation> CreateDiscussionSessionAsync(DiscussionRead discussion,
         string? ownerId, string? cause, string? callerSessionId, CancellationToken ct = default,
-        string? questionDiscussionId = null, string entrypointRoute = "/api/apps/nova/discussions/{id}/messages")
+        string? questionDiscussionId = null, string entrypointRoute = "/api/apps/nova/discussions/{id}/messages",
+        string? maxAccessLevel = null)
     {
         SessionCreateRefusal? refusal = null;
         var id = await TryCreateSessionAsync(discussion.AgentId, ownerId, discussion.QualityTier, discussion.Provider,
             ct, discussion.Id, entrypointRoute, confidential: discussion.Confidential,
             keepResident: KeepsSessionResident(discussion), cause: cause, unattended: StartsUnattended(discussion),
             callerSessionId: callerSessionId, runOnNodeId: discussion.RunOnNodeId, refused: value => refusal = value,
-            questionDiscussionId: questionDiscussionId);
-        return id is not null ? new(id) : refusal is not null ? new(null, refusal.Code, refusal.Describe())
+            questionDiscussionId: questionDiscussionId, maxAccessLevel: maxAccessLevel);
+        return id is not null ? new(id) : refusal is not null ? new(null, refusal.Code, refusal.Describe(), refusal.Status)
             : new(null, "redcompute_unavailable", "RedCompute refused to create a session.");
     }
 
@@ -316,6 +326,10 @@ public sealed class MessagePipeline(
         }
     }
 
+    /// <param name="mayWait">
+    /// Whether a person's first message may be saved and sent after an update RedCompute is draining for. A
+    /// caller that waits for the turn itself, or speaks to a live call, passes false and gets the refusal.
+    /// </param>
     public Task<SendMessageOutcome> SendAsync(
         DiscussionRead discussion, string? userId,
         string content, ImageAttachmentDto[]? images, ResolvedDevice device, string input,
@@ -323,11 +337,11 @@ public sealed class MessagePipeline(
         string? requestedMessageUid = null,
         CancellationToken ct = default, bool humanInitiated = true, string? cause = null,
         string? callerSessionId = null, bool attendSession = false, bool dedicatedTurn = false,
-        string? requiredSessionId = null)
+        string? requiredSessionId = null, bool mayWait = true, string? senderName = null)
         => SendCoreAsync(discussion, userId, content, images, null, device, input,
             delivery, idempotencyKey, displayContent, persistUserMessage: true,
             requestedMessageUid, ct, humanInitiated, cause, callerSessionId, attendSession, dedicatedTurn,
-            requiredSessionId);
+            requiredSessionId, mayWait, senderName);
 
     /// <summary>
     /// Starts a real discussion turn while keeping its bootstrap instruction out of
@@ -379,14 +393,16 @@ public sealed class MessagePipeline(
         string? delivery = null, string? idempotencyKey = null, string? displayContent = null,
         string? requestedMessageUid = null,
         CancellationToken ct = default, bool humanInitiated = true, string? cause = null,
-        string? callerSessionId = null, bool attendSession = false)
+        string? callerSessionId = null, bool attendSession = false, string? senderName = null,
+        SentAttachmentDto[]? attachments = null)
     {
         var content = string.Join("\n", parts
             .Where(part => string.Equals(part.Type, "text", StringComparison.OrdinalIgnoreCase))
             .Select(part => part.Text ?? ""));
         return SendCoreAsync(discussion, userId, content, null, parts, device, input,
             delivery, idempotencyKey, displayContent, persistUserMessage: true,
-            requestedMessageUid, ct, humanInitiated, cause, callerSessionId, attendSession);
+            requestedMessageUid, ct, humanInitiated, cause, callerSessionId, attendSession,
+            mayWait: true, senderName: senderName, attachments: attachments);
     }
 
     private async Task<SendMessageOutcome> SendCoreAsync(
@@ -396,7 +412,8 @@ public sealed class MessagePipeline(
         string? displayContent, bool persistUserMessage, string? requestedMessageUid,
         CancellationToken ct = default, bool humanInitiated = true, string? cause = null,
         string? callerSessionId = null, bool attendSession = false, bool dedicatedTurn = false,
-        string? requiredSessionId = null)
+        string? requiredSessionId = null, bool mayWait = false, string? senderName = null,
+        SentAttachmentDto[]? attachments = null, WaitingSend? waiting = null)
     {
         // Endpoint checks provide the immediate 409, while this authoritative
         // re-read protects every internal caller that sends by explicit record.
@@ -413,10 +430,28 @@ public sealed class MessagePipeline(
             return new(false, current.SessionId, "session_changed", "The discussion's connected session changed.");
         discussion = current;
 
+        // A person's own message can wait for an update instead of being refused: never an Agent's, an
+        // automation's or a call's, and not in LIVE or Heartbeat, whose sessions have their own recovery.
+        WaitingSend? person = null;
+        if (mayWait && waiting is null && eventInjector is not null && persistUserMessage && humanInitiated
+            && callerSessionId is null && requiredSessionId is null && !dedicatedTurn
+            && current.Type != "live" && current.Type != HeartbeatService.DiscussionType)
+        {
+            requestedMessageUid = string.IsNullOrWhiteSpace(requestedMessageUid) ? Guid.NewGuid().ToString("N") : requestedMessageUid;
+            person = new WaitingSend(content, displayContent, [], inputParts, attachments ?? [], device, input, delivery,
+                string.IsNullOrWhiteSpace(idempotencyKey) ? $"q-{requestedMessageUid}" : idempotencyKey,
+                requestedMessageUid, userId, senderName, cause);
+            if (await HoldBehindWaitingAsync(discussion, person, images, ct) is { } held) return held;
+        }
+
         discussion = await conversationUnread.EnsureBaselineAsync(discussion, ct);
         var sessionId = discussion.SessionId;
         var sessionIsNew = false;
         var computeOwnerId = discussion.OwnerId;
+
+        // A waiting message starts its own session first; this path only ever sends it.
+        if (sessionId is null && waiting is not null)
+            return new(false, null, "session_not_started", "The discussion has no session yet.");
 
         // A normal send can join a concurrent open or signed brief recovery.
         if (sessionId is null && PendingSessionCreation(discussion.Id) is { } pending)
@@ -450,6 +485,13 @@ public sealed class MessagePipeline(
             });
 
             sessionId = result.SessionId;
+            if (sessionId is null && person is not null && result.ErrorCode == ComputeMaintenanceException.ErrorCode)
+            {
+                if (await StoreWaitingAsync(discussion.EntityId, person, images, refusedForUpdate: true, ct) is { } saved)
+                    return saved;
+                // Another request started the session meanwhile: nothing to wait for.
+                sessionId = (await store.GetAsync(discussion.EntityId, ct))?.SessionId;
+            }
             if (sessionId is null)
                 return new(false, null, result.ErrorCode, result.ErrorMessage);
         }
@@ -478,32 +520,14 @@ public sealed class MessagePipeline(
             [new ComputeContextReference("discussion", discussion.Id),
              new ComputeContextReference("session", sessionId)], method: "POST", ct: ct, cause: cause);
 
-        if (sessionIsNew)
-        {
-            // Replay pending assistant messages (from nova-message on pre-created
-            // discussions) into the new session so they appear as visible chat bubbles.
-            var existing = await discussions.GetMessagesAsync(discussion.EntityId, ct: ct);
-            foreach (var msg in existing.Where(m =>
-                m.Role == "assistant" && m.Metadata["source"]?.GetValue<string>() == "nova-message"))
-            {
-                try
-                {
-                    await redCompute.InjectAsync(sessionId, new
-                    {
-                        role = "assistant",
-                        content = msg.Content,
-                        messageUid = msg.Metadata["uid"]?.GetValue<string>(),
-                    }, provenance, ct);
-                }
-                catch { /* best-effort — don't block the user's message */ }
-            }
-        }
+        if (sessionIsNew) await ReplayNovaMessagesAsync(discussion.EntityId, sessionId, provenance, ct);
 
         // Events accepted before this message reach the session first: those posted before a
         // deferred discussion's first reply, or while its session was being created or reset.
         // A person talking outranks them: an event that fails now, or a drain still busy, never
         // holds this message back. That event stays queued and is retried after this turn.
-        await DeliverQueuedEventsAsync(discussion, ct, userSend: true);
+        // A waiting message is sent by that drain, in its place in line.
+        if (waiting is null) await DeliverQueuedEventsAsync(discussion, ct, userSend: true);
 
         var priorMessage = discussion.InjectedContext;
         var now = DateTime.UtcNow;
@@ -700,7 +724,8 @@ public sealed class MessagePipeline(
         {
             return new(false, sessionId,
                 sendResult.ErrorCode ?? "redcompute_unavailable",
-                sendResult.ErrorMessage ?? "RedCompute could not deliver the message to the session.");
+                sendResult.ErrorMessage ?? "RedCompute could not deliver the message to the session.")
+            { Status = sendResult.StatusCode };
         }
         // RedCompute owns the message uid at ingestion, echoing the caller's stable
         // identity when supplied and minting one otherwise. Carry the accepted value
@@ -790,7 +815,10 @@ public sealed class MessagePipeline(
         else if (hasImages)
         {
             var parts = new List<object>();
-            foreach (var img in images!)
+            // A message that waited stored its images then.
+            foreach (var stored in waiting?.Images ?? [])
+                parts.Add(new { type = "image", assetId = stored.AssetId, url = stored.Url, mediaType = stored.MediaType });
+            foreach (var img in waiting is null ? images! : [])
             {
                 var bytes = Convert.FromBase64String(img.Base64);
                 using var ms = new MemoryStream(bytes);
@@ -823,6 +851,29 @@ public sealed class MessagePipeline(
         if (eventInjector is not null) await eventInjector.ReleaseHeldQuietlyAsync(discussion.EntityId, ct);
         return new(true, sessionId, null, null, metadata, acceptedMessageUid,
             disposition, queueItemId, queue, item);
+    }
+
+    /// <summary>
+    /// Replays pending assistant messages (from nova-message on pre-created discussions) into a new
+    /// session, so they appear as visible chat bubbles. Best effort: it never blocks the user's message.
+    /// </summary>
+    private async Task ReplayNovaMessagesAsync(Guid entityId, string sessionId, ComputeProvenance provenance, CancellationToken ct)
+    {
+        var existing = await discussions.GetMessagesAsync(entityId, ct: ct);
+        foreach (var msg in existing.Where(m =>
+            m.Role == "assistant" && m.Metadata["source"]?.GetValue<string>() == "nova-message"))
+        {
+            try
+            {
+                await redCompute.InjectAsync(sessionId, new
+                {
+                    role = "assistant",
+                    content = msg.Content,
+                    messageUid = msg.Metadata["uid"]?.GetValue<string>(),
+                }, provenance, ct);
+            }
+            catch { }
+        }
     }
 
     /// <summary>The answer a send gets when the session is stopped and only an explicit resume lifts it.</summary>

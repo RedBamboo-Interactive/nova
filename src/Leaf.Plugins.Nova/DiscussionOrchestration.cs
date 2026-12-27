@@ -501,13 +501,17 @@ public static class DiscussionOrchestration
 /// retried, then settled. A wait past <see cref="DiscussionOrchestration.SafetyNet"/> with no change on its target
 /// is handed back once. An ongoing discussion with nothing armed is repaired, from the first sweep at startup.
 /// RedCompute unreachable, or a delivery that failed, leaves the state for the next sweep.
+/// Each pass also gives <paramref name="waitingMessages"/> its turn: people's first messages that wait for an
+/// update to finish (<see cref="MessagePipeline.DeliverWaitingMessagesAsync"/>), so at startup and then every
+/// <see cref="Interval"/>.
 /// </summary>
 public sealed class OrchestrationSweeper(
     DiscussionStore store, IEntityStore entities, EventInjector injector, RedComputeClient redCompute,
     ILogger<OrchestrationSweeper>? logger = null, TimeProvider? clock = null, DiscussionSummaries? summaries = null,
-    IPluginEvents? events = null)
+    IPluginEvents? events = null, Func<CancellationToken, Task>? waitingMessages = null)
 {
-    private static readonly TimeSpan Interval = TimeSpan.FromSeconds(30);
+    internal static readonly TimeSpan Interval = TimeSpan.FromSeconds(30);
+    private Task _waitingPass = Task.CompletedTask;
     private readonly TimeProvider clock = clock ?? TimeProvider.System;
     private readonly ILogger logger = (ILogger?)logger ?? NullLogger.Instance;
 
@@ -516,6 +520,8 @@ public sealed class OrchestrationSweeper(
     {
         while (!ct.IsCancellationRequested)
         {
+            // Beside the sweep, one pass at a time: a slow session start delays neither.
+            if (waitingMessages is not null && _waitingPass.IsCompleted) _waitingPass = DeliverWaitingAsync(waitingMessages, ct);
             try { await SweepAsync(ct); }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { break; }
             catch (Exception ex)
@@ -524,6 +530,16 @@ public sealed class OrchestrationSweeper(
             }
             try { await Task.Delay(Interval, clock, ct); }
             catch (OperationCanceledException) { break; }
+        }
+    }
+
+    private async Task DeliverWaitingAsync(Func<CancellationToken, Task> deliver, CancellationToken ct)
+    {
+        try { await deliver(ct); }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Messages waiting for an update could not be sent; the next pass retries");
         }
     }
 

@@ -469,14 +469,17 @@ public sealed partial class EventDeliveryQueueTests
         public List<(string Name, JsonObject? Data)> Published { get; } = [];
         public LeafEntity Entity => Store.Get(Store.DiscussionId);
 
-        public World(string? sessionId, string type = "chat")
-            : this(EntityStore.Create(sessionId, type), new MessageStream(), new Gateway(), null) { }
+        public AssetShelf Assets { get; }
 
-        private World(EntityStore store, MessageStream stream, Gateway gateway, string? sharedScratch)
+        public World(string? sessionId, string type = "chat")
+            : this(EntityStore.Create(sessionId, type), new MessageStream(), new Gateway(), null, new AssetShelf()) { }
+
+        private World(EntityStore store, MessageStream stream, Gateway gateway, string? sharedScratch, AssetShelf assets)
         {
             Store = store;
             Stream = stream;
             Gateway = gateway;
+            Assets = assets;
             ownsScratch = sharedScratch is null;
             scratch = sharedScratch ?? Path.Combine(Path.GetTempPath(), $"nova-event-queue-test-{Guid.NewGuid():N}");
             Directory.CreateDirectory(scratch);
@@ -503,14 +506,14 @@ public sealed partial class EventDeliveryQueueTests
                 "CollectContextAsync" => Task.FromResult<IReadOnlyList<PluginContextFragment>>([]),
                 _ => new Noop(),
             });
-            Pipeline = new MessagePipeline(Discussions, stream, store, null!, client, agents,
+            Pipeline = new MessagePipeline(Discussions, stream, store, assets, client, agents,
                 new AgentWorkspaces(agents, new NoWorkspace()), new Scratch(scratch),
                 new ExtensionContributions(extensions, Live = new LiveEvents(Discussions, Injector, agents)),
-                unread, NullLogger<MessagePipeline>.Instance, eventInjector: Injector);
+                unread, NullLogger<MessagePipeline>.Instance, eventInjector: Injector).ServeWaitingMessages();
         }
 
         /// <summary>A new process over the same durable state: no in-memory queue, locks or pending creations.</summary>
-        public World Restart() => new(Store, Stream, Gateway, scratch);
+        public World Restart() => new(Store, Stream, Gateway, scratch, Assets);
 
         public DiscussionRead Discussion() => DiscussionStore.Map(Entity)!;
 
@@ -655,13 +658,23 @@ public sealed partial class EventDeliveryQueueTests
     private sealed class MessageStream : IDiscussions
     {
         private readonly List<DiscussionMessage> records = [];
+        private long lastId;
+        /// <summary>The kernel refuses every write until cleared.</summary>
+        public bool FailPosts { get; set; }
 
+        /// <summary>What readers see: records marked as rolled back are gone.</summary>
         public DiscussionMessage[] Snapshot() { lock (records) return records.ToArray(); }
 
         public Task PostAsync(Guid discussionId, string role, string content, JsonObject? metadata = null, string? userId = null, CancellationToken ct = default)
         {
-            lock (records) records.Add(new(records.Count + 1, discussionId, role, content, metadata ?? new JsonObject(), DateTimeOffset.UtcNow));
+            if (FailPosts) throw new IOException("Simulated full disk");
+            lock (records) records.Add(new(++lastId, discussionId, role, content, metadata ?? new JsonObject(), DateTimeOffset.UtcNow));
             return Task.CompletedTask;
+        }
+
+        public Task<int> MarkRolledBackAsync(Guid discussionId, IReadOnlyCollection<long> recordIds, string rollbackId, CancellationToken ct = default)
+        {
+            lock (records) return Task.FromResult(records.RemoveAll(r => r.DiscussionId == discussionId && recordIds.Contains(r.Id)));
         }
 
         public async Task<IReadOnlyList<DiscussionMessage>> GetMessagesAsync(Guid discussionId, int limit = 1000, long afterId = 0, CancellationToken ct = default)
@@ -682,6 +695,39 @@ public sealed partial class EventDeliveryQueueTests
         public IDisposable Subscribe(Guid discussionId, Func<DiscussionMessage, Task> onMessage) => new Noop();
     }
 
+    /// <summary>The kernel's asset store: the same stable key stores one asset.</summary>
+    private sealed class AssetShelf : IAssets
+    {
+        private readonly Dictionary<string, AssetFile> files = [];
+        private readonly Dictionary<string, string> stable = [];
+        public int Count { get { lock (files) return files.Count; } }
+        public string GetUrl(string assetId) => $"/assets/{assetId}";
+        public void Clear() { lock (files) files.Clear(); }
+
+        public async Task<AssetRef> UploadAsync(Stream content, string fileName, string? contentType = null, CancellationToken ct = default)
+        {
+            using var copy = new MemoryStream();
+            await content.CopyToAsync(copy, ct);
+            var id = Guid.NewGuid().ToString("N");
+            lock (files) files[id] = new(copy.ToArray(), contentType ?? "application/octet-stream");
+            return new(id, $"/assets/{id}");
+        }
+
+        public async Task<AssetRef> UploadIdempotentAsync(Stream content, string stableKey, string fileName, string? contentType = null, CancellationToken ct = default)
+        {
+            lock (files) if (stable.TryGetValue(stableKey, out var known)) return new(known, $"/assets/{known}");
+            var asset = await UploadAsync(content, fileName, contentType, ct);
+            lock (files) stable[stableKey] = asset.AssetId;
+            return asset;
+        }
+
+        public Task<AssetRef> UploadScratchAsync(Stream content, string fileName, string? contentType = null, CancellationToken ct = default)
+            => throw new NotSupportedException();
+
+        public Task<AssetFile?> ReadAsync(string assetId, CancellationToken ct = default)
+        { lock (files) return Task.FromResult(files.GetValueOrDefault(assetId)); }
+    }
+
     /// <summary>RedCompute's session API: durable admission deduplicated by X-Idempotency-Key.</summary>
     private sealed class Gateway : IComputeGateway
     {
@@ -697,6 +743,9 @@ public sealed partial class EventDeliveryQueueTests
         public bool AdmitBeforeFailure { get; set; }
         public bool RefuseMessages { get; set; }
         public bool RefuseOnlyEvents { get; set; }
+        /// <summary>As the real RedCompute: a repeated key is judged by what the person sent, not by the context
+        /// Nova wrapped around it, which is new each time.</summary>
+        public bool JudgesKeysByIntent { get; set; }
         /// <summary>RedCompute's admission to a session that is not running: durably queued, not delivered (202).</summary>
         public bool AdmitAsQueued { get; set; }
         /// <summary>RedCompute's session read lags its own resume: it keeps the old snapshot for this long after
@@ -753,6 +802,8 @@ public sealed partial class EventDeliveryQueueTests
                 var key = request.Headers.TryGetValues("X-Idempotency-Key", out var values) ? values.Single() : null;
                 var raw = await request.Content!.ReadAsStringAsync(ct);
                 using var body = JsonDocument.Parse(raw);
+                var intent = JudgesKeysByIntent && body.RootElement.TryGetProperty("displayContent", out var display)
+                    ? display.GetString() ?? "" : raw;
                 var content = body.RootElement.TryGetProperty("content", out var sentText) ? sentText.GetString()! : "";
                 var isEvent = content.StartsWith("<nova-event", StringComparison.Ordinal);
                 var text = isEvent ? content.Split('\n')[1] : content;
@@ -769,11 +820,11 @@ public sealed partial class EventDeliveryQueueTests
                     {
                         if (key is not null && admittedKeys.TryGetValue(key, out var original))
                         {
-                            if (original != raw) return Json(HttpStatusCode.Conflict, """{"error":"idempotency_conflict"}""");
+                            if (original != intent) return Json(HttpStatusCode.Conflict, """{"error":"idempotency_conflict"}""");
                         }
                         else
                         {
-                            if (key is not null) admittedKeys.Add(key, raw);
+                            if (key is not null) admittedKeys.Add(key, intent);
                             Messages.Add(new(session, text, uid, key, content,
                                 body.RootElement.TryGetProperty("metadata", out var sent) ? sent.GetRawText() : null,
                                 body.RootElement.TryGetProperty("delivery", out var policy) ? policy.GetString() : null,

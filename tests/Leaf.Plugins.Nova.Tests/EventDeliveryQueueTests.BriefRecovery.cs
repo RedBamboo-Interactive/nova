@@ -185,10 +185,9 @@ public sealed partial class EventDeliveryQueueTests
         var device = new ResolvedDevice { Name = "local", Type = "desktop", Platform = "test" };
         var result = await world.Pipeline.SendAsync(discussion, RecoveryOwner, "Human first send", null, device,
             "text", idempotencyKey: "same-user-input", requestedMessageUid: "same-user-input");
-        Assert.False(result.Success);
-        Assert.Equal("maintenance_draining", result.ErrorCode);
-        Assert.Contains("kept on this device", result.ErrorMessage);
-        Assert.Empty(world.Stream.Snapshot());
+        Assert.True(result.Success);
+        Assert.Equal("queued", result.Disposition);
+        Assert.True(WaitingPersonMessages.IsWaiting(Assert.Single(world.Stream.Snapshot())));
         world.Gateway.MaintenanceDraining = false;
 
         Assert.False((await ResumeAsync(world, discussion, caller)).Body.GetProperty("initialized").GetBoolean());

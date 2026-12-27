@@ -1,6 +1,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { applySendRefusedAsStopped, composerPlaceholder, stopReasonOf, applySessionStatus, applySettledSessionStatus, discussionStatusForSession, preservesRecentStreamingLatch, sendNeedsExplicitResume, shouldRequestSessionTitleSync } from "./discussion-runtime.ts"
+import { readFileSync } from "node:fs"
+import { applySavedWithoutSession, applySendRefusedAsStopped, applyStartedSession, savesMessagesDuringUpdate, composerPlaceholder, stopReasonOf, applySessionStatus, applySettledSessionStatus, discussionStatusForSession, preservesRecentStreamingLatch, sendNeedsExplicitResume, shouldRequestSessionTitleSync } from "./discussion-runtime.ts"
 import type { DiscussionInfo } from "./types.ts"
 
 function discussion(status: DiscussionInfo["status"] = "idle", type: DiscussionInfo["type"] = "chat"): DiscussionInfo {
@@ -21,6 +22,44 @@ function discussion(status: DiscussionInfo["status"] = "idle", type: DiscussionI
     agentId: "agent-a",
   }
 }
+
+test("a first message saved for after an update leaves the discussion idle, not thinking", () => {
+  const waiting = { ...discussion("thinking"), sessionId: null }
+  const other = { ...waiting, id: "discussion-b" }
+  const [saved, untouched] = applySavedWithoutSession([waiting, other], "discussion-a")
+  assert.equal(saved?.status, "idle")
+  assert.equal(untouched?.status, "thinking")
+  // Its session started before the answer came back: the session says what runs.
+  assert.equal(applySavedWithoutSession([discussion("thinking")], "discussion-a")[0]?.status, "thinking")
+})
+
+test("the session a waiting message starts is attached once, and never replaces a known one", () => {
+  const list = [{ ...discussion(), sessionId: null }]
+  assert.equal(applyStartedSession(list, "discussion-a", "session-new")[0]?.sessionId, "session-new")
+  const known = [discussion()]
+  assert.equal(applyStartedSession(known, "discussion-a", "session-new"), known)
+  assert.equal(applyStartedSession(known, "unknown", "session-new"), known)
+})
+
+test("the update notice promises saving only where the server saves", () => {
+  const first = { ...discussion(), sessionId: null }
+  assert.equal(savesMessagesDuringUpdate(discussion()), true)
+  assert.equal(savesMessagesDuringUpdate(first), true)
+  assert.equal(savesMessagesDuringUpdate(null), false)
+  assert.equal(savesMessagesDuringUpdate({ ...first, type: "live" }), false)
+  assert.equal(savesMessagesDuringUpdate({ ...first, type: "heartbeat" }), false)
+  assert.equal(savesMessagesDuringUpdate({ ...first, status: "archived" }), false)
+  assert.equal(savesMessagesDuringUpdate({ ...first, ownedBy: { app: "RedForm" } }), false)
+})
+
+test("the discussion hook settles a queued answer without a session and follows the queue event by discussion", () => {
+  const source = readFileSync(new URL("../hooks/use-discussions.ts", import.meta.url), "utf8")
+  assert.match(source, /res\.disposition === "queued" && !admissionRead\.sessionId && !res\.sessionId\s*&& runtimeReadIsCurrent\(discussionId, admissionRead\)\) \{\s*delete lastSendAtRef\.current\[discussionId\]\s*clearStreamingLatch\(discussionId\)\s*setDiscussions\(prev => applySavedWithoutSession\(prev, discussionId\)\)/)
+  assert.match(source, /discussion\.id === update\.discussionId\)\?\.id\s*if \(!discId\) return/)
+  assert.match(source, /change === "input-queue"\)\s*environment\.window\.dispatchEvent\(new CustomEvent\("nova:input-queue-updated"/)
+  const pane = readFileSync(new URL("../panels/DiscussionPane.tsx", import.meta.url), "utf8")
+  assert.match(pane, /hasServerSession=\{savesMessagesDuringUpdate\(activeDiscussion\)\}/)
+})
 
 test("an active compute session makes the discussion indicator active", () => {
   const [updated] = applySessionStatus([discussion("idle")], "discussion-a", "Active")

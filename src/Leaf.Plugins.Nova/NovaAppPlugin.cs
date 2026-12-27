@@ -273,7 +273,8 @@ public sealed class NovaAppPlugin : ILeafPlugin
                 sp.GetRequiredService<InstallationOwner>(),
                 sp.GetRequiredService<DiscussionSkillService>(),
                 sp.GetRequiredService<CardStates>(),
-                sp.GetRequiredService<VoiceSettingsStore>()));
+                sp.GetRequiredService<VoiceSettingsStore>(),
+                sp.GetRequiredService<DiscussionActivity>()).ServeWaitingMessages());
         services.AddSingleton(sp => new CardStates(sp.GetRequiredKeyedService<IRecordStreams>(PluginId),
             sp.GetService<Microsoft.Extensions.Logging.ILogger<CardStates>>()));
         services.AddSingleton(sp => new InstallationOwner(sp.GetRequiredKeyedService<IEntityStore>(PluginId)));
@@ -300,7 +301,8 @@ public sealed class NovaAppPlugin : ILeafPlugin
             sp.GetRequiredService<RedComputeClient>(),
             sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<OrchestrationSweeper>>(),
             summaries: sp.GetRequiredService<DiscussionSummaries>(),
-            events: sp.GetRequiredKeyedService<IPluginEvents>(PluginId)));
+            events: sp.GetRequiredKeyedService<IPluginEvents>(PluginId),
+            waitingMessages: sp.GetRequiredService<MessagePipeline>().DeliverWaitingMessagesAsync));
         services.AddSingleton(sp => new DiscussionMcpService(
             sp.GetRequiredService<DiscussionStore>(),
             sp.GetRequiredKeyedService<IEntityStore>(PluginId),

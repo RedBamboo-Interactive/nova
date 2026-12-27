@@ -55,7 +55,104 @@ async function newDiscussion(page) {
   return id
 }
 
-;(async () => {
+// With --waiting: the other half, a first message the server saved for after the update (202, no session).
+// The answers of the message and queue routes are replayed in the server's shape by intercepting them for
+// one new discussion, so no message reaches RedLeaf and no session is started. Two windows share one
+// replayed queue; a reload, the second window and a phone width must each show the message once, waiting.
+async function waitingFirstMessage() {
+  const browser = await chromium.launch({ headless: true })
+  let id
+  try {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 900 } })
+    const errors = []
+    const watch = page => page.on('pageerror', error => errors.push(`page: ${error.message}`))
+    const page = await context.newPage()
+    watch(page)
+    id = await newDiscussion(page)
+
+    let items = []
+    let posts = 0
+    const summary = () => ({
+      depth: items.length, state: items.length ? 'waiting_for_session' : 'empty',
+      blockedReason: items.length ? 'maintenance_drain' : null, headItemId: items[0]?.id ?? null, errorCode: null,
+    })
+    const json = (status, body) => ({ status, contentType: 'application/json', body: JSON.stringify(body) })
+    await context.route(`**/api/apps/nova/discussions/${id}/message`, route => {
+      posts++
+      const sent = route.request().postDataJSON()
+      const at = new Date().toISOString()
+      const item = {
+        id: `wait-${sent.messageUid}`, clientId: route.request().headers()['x-idempotency-key'], sessionId: '',
+        sequence: 1, state: 'pending', delivery: 'after-current', displayContent: sent.displayContent,
+        messageUid: sent.messageUid, attachments: [], createdAt: at, updatedAt: at, attemptCount: 0, error: null,
+      }
+      items = [item]
+      return route.fulfill(json(202, {
+        success: true, accepted: true, sessionId: null, disposition: 'queued', queueItemId: item.id,
+        messageUid: item.messageUid, queue: summary(), item,
+      }))
+    })
+    await context.route(url => url.pathname === `/api/apps/nova/discussions/${id}/input-queue`,
+      route => route.fulfill(json(200, { items, queue: summary() })))
+    await context.route(url => url.pathname.startsWith(`/api/apps/nova/discussions/${id}/input-queue/wait-`), route => {
+      assert.equal(route.request().method(), 'DELETE')
+      const [cancelled] = items
+      items = []
+      return route.fulfill(json(200, { ...cancelled, state: 'cancelled' }))
+    })
+
+    const ghosts = target => target.locator('[data-slot="queued-message"]')
+    async function showsItWaiting(target) {
+      await ghosts(target).first().waitFor({ timeout: 30_000 })
+      await target.getByText('Saved, waiting for the update to finish').first().waitFor({ timeout: 30_000 })
+      assert.equal(await ghosts(target).count(), 1, 'one bubble')
+      assert.equal(await ghosts(target).getAttribute('data-queue-state'), 'pending')
+      assert.equal(await ghosts(target).getByText(PROMPT).count(), 1)
+      assert.equal(await target.locator('[data-chat-assistant-text]').count(), 0, 'no reply and nothing thinking')
+      await target.locator('textarea').first().waitFor()
+    }
+
+    await page.locator('textarea').first().fill(PROMPT)
+    await page.locator('textarea').first().press('Enter')
+    await showsItWaiting(page)
+    // The optimistic "thinking" of the send is over: this discussion's row and the server agree it is idle.
+    assert.equal((await history(id)).discussion.status, 'idle')
+
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await showsItWaiting(page)
+    assert.equal(posts, 1, 'a reload does not send it again')
+
+    const second = await context.newPage()
+    watch(second)
+    await second.setViewportSize({ width: 412, height: 900 })
+    await second.goto(`${base}/apps/nova/chat/${id}`, { waitUntil: 'domcontentloaded' })
+    await showsItWaiting(second)
+    if (shots) {
+      await page.screenshot({ path: path.join(shots, 'waiting-first-message-1280.png') })
+      await second.screenshot({ path: path.join(shots, 'waiting-first-message-412.png') })
+    }
+
+    // Cancelled in the second window; the first one follows the queue event the server publishes.
+    await ghosts(second).hover()
+    await ghosts(second).getByRole('button', { name: 'Cancel queued message', exact: true }).click()
+    await ghosts(second).waitFor({ state: 'detached', timeout: 30_000 })
+    await page.evaluate(discussionId => window.dispatchEvent(
+      new CustomEvent('nova:input-queue-updated', { detail: { discussionId } })), id)
+    await ghosts(page).waitFor({ state: 'detached', timeout: 30_000 })
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await page.locator('textarea').first().waitFor()
+    await page.waitForLoadState('networkidle').catch(() => {})
+    assert.equal(await ghosts(page).count(), 0)
+    assert.equal(posts, 1)
+    assert.deepEqual(errors, [])
+    console.log(JSON.stringify({ passed: true, waitingId: id }))
+  } finally {
+    await browser.close()
+    if (id) await api('DELETE', `/api/apps/nova/discussions/${id}`).catch(error => console.error(`archive ${id}: ${error.message}`))
+  }
+}
+
+async function refusedFirstMessage() {
   const browser = await chromium.launch({ headless: true })
   const created = []
   const errors = []
@@ -138,4 +235,7 @@ async function newDiscussion(page) {
     for (const id of created)
       await api('DELETE', `/api/apps/nova/discussions/${id}`).catch(error => console.error(`archive ${id}: ${error.message}`))
   }
-})().catch(error => { console.error(error); process.exitCode = 1 })
+}
+
+const scenario = process.argv.includes('--waiting') ? waitingFirstMessage : refusedFirstMessage
+scenario().catch(error => { console.error(error); process.exitCode = 1 })

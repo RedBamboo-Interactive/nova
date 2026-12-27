@@ -74,7 +74,9 @@ public static class AskEndpoints
                     device: new ResolvedDevice { Name = "API", Type = "api", Platform = "api" }, input: "api",
                     humanInitiated: DiscussionAccessPolicy.IsHumanInitiated(ctx.User),
                     cause: NovaComputeProvenance.RequestCause(ctx, discussion.OwnerId),
-                    callerSessionId: DelegateEndpoints.CallerSessionId(ctx.User));
+                    callerSessionId: DelegateEndpoints.CallerSessionId(ctx.User),
+                    // The caller waits here for the reply, so an update answers it now.
+                    mayWait: false);
 
             if (noteSender is not null)
                 await SentNote.RecordAsync(ctx.User, store, injector, discussion, request.Content, outcome.MessageUid,

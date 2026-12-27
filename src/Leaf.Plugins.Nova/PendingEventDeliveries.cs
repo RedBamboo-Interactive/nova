@@ -45,7 +45,37 @@ public sealed record EventDrainResult(
 /// </summary>
 internal sealed record PendingEventDelivery(
     string Uid, string AdmissionKey, bool Framed, string? ReplyToDiscussionId,
-    DateTimeOffset? QueuedAt = null, int Attempts = 0);
+    DateTimeOffset? QueuedAt = null, int Attempts = 0, PersonDeliveryState? Person = null);
+
+/// <summary>
+/// Marks a queue entry as a person's own first message, saved while RedCompute was draining for an
+/// update (see <see cref="WaitingPersonMessages"/>). It keeps its place among the events, never
+/// expires, is never dropped for room and has no attempt limit. Its admission key is the client's own
+/// idempotency key. A <see cref="Failed"/> entry stays, readable, until a person retries or cancels it.
+/// </summary>
+internal sealed record PersonDeliveryState(
+    string State = PersonDeliveryState.Waiting, string? ErrorCode = null, string? ErrorMessage = null, bool Retryable = true)
+{
+    public const string Waiting = "waiting";
+    /// <summary>Handed to RedCompute, which may already hold it: from here it can no longer be cancelled.</summary>
+    public const string Delivering = "delivering";
+    public const string Failed = "failed";
+
+    public bool IsFailed => State == Failed;
+
+    public JsonObject ToJson() => new()
+    {
+        ["state"] = State, ["error_code"] = ErrorCode, ["error_message"] = ErrorMessage, ["retryable"] = Retryable,
+    };
+
+    public static PersonDeliveryState? Read(JsonNode? node)
+    {
+        if (node is not JsonObject item) return null;
+        string? Text(string key) => item[key] is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
+        return new(Text("state") ?? Waiting, Text("error_code"), Text("error_message"),
+            item["retryable"] is not JsonValue flag || !flag.TryGetValue<bool>(out var retryable) || retryable);
+    }
+}
 
 /// <summary>
 /// Events their sender held for the receiver's next turn (delivery <c>with-next</c>): persisted and
@@ -135,10 +165,34 @@ internal static class PendingEventDeliveries
                 Text(item, "reply_to_discussion_id"),
                 DateTimeOffset.TryParse(Text(item, "queued_at"), CultureInfo.InvariantCulture,
                     DateTimeStyles.RoundtripKind, out var at) ? at : null,
-                item["attempts"] is JsonValue attempts && attempts.TryGetValue<int>(out var n) ? n : 0));
+                item["attempts"] is JsonValue attempts && attempts.TryGetValue<int>(out var n) ? n : 0,
+                PersonDeliveryState.Read(item["person"])));
         }
         return entries;
     }
+
+    /// <summary>Whether a person's own message still waits here, failed or not.</summary>
+    public static bool HasPeople(IEnumerable<PendingEventDelivery> queue) => queue.Any(entry => entry.Person is not null);
+
+    /// <summary>
+    /// What a drain may send now, in the order it was accepted. A failed person's message waits for that
+    /// person, and their later messages wait behind it; events don't, since nobody may be there to decide.
+    /// </summary>
+    public static List<PendingEventDelivery> Deliverable(IEnumerable<PendingEventDelivery> queue)
+    {
+        var blocked = false;
+        var ready = new List<PendingEventDelivery>();
+        foreach (var entry in queue)
+        {
+            if (entry.Person is { IsFailed: true }) blocked = true;
+            if (entry.Person is null || !blocked) ready.Add(entry);
+        }
+        return ready;
+    }
+
+    /// <summary>The person's message a session may be started for, or null when none may go now.</summary>
+    public static PendingEventDelivery? NextPerson(IEnumerable<PendingEventDelivery> queue)
+        => queue.FirstOrDefault(entry => entry.Person is not null) is { Person.IsFailed: false } first ? first : null;
 
     public static JsonObject Patch(IReadOnlyList<PendingEventDelivery> entries) => new()
     {
@@ -147,14 +201,19 @@ internal static class PendingEventDeliveries
     };
 
     internal static JsonArray List(IReadOnlyList<PendingEventDelivery> entries)
-        => new(entries.Select(entry => (JsonNode)new JsonObject
+        => new(entries.Select(entry =>
         {
-            ["uid"] = entry.Uid,
-            ["admission_key"] = entry.AdmissionKey,
-            ["framed"] = entry.Framed,
-            ["reply_to_discussion_id"] = entry.ReplyToDiscussionId,
-            ["queued_at"] = entry.QueuedAt?.ToString("O"),
-            ["attempts"] = entry.Attempts,
+            var item = new JsonObject
+            {
+                ["uid"] = entry.Uid,
+                ["admission_key"] = entry.AdmissionKey,
+                ["framed"] = entry.Framed,
+                ["reply_to_discussion_id"] = entry.ReplyToDiscussionId,
+                ["queued_at"] = entry.QueuedAt?.ToString("O"),
+                ["attempts"] = entry.Attempts,
+            };
+            if (entry.Person is { } person) item["person"] = person.ToJson();
+            return (JsonNode)item;
         }).ToArray());
 
     /// <summary>Records why an event left the queue without being delivered, newest last, bounded.</summary>

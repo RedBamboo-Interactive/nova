@@ -134,6 +134,8 @@ public class DiscussionMessageRequest
     public string? Delivery { get; set; }
     public string? DisplayContent { get; set; }
     public string? MessageUid { get; set; }
+    /// <summary>What the client knows of the attachments in <see cref="Input"/>, only shown if the message has to wait.</summary>
+    public SentAttachmentDto[]? Attachments { get; set; }
 }
 
 public class ReactionRequest
@@ -2202,23 +2204,26 @@ public static partial class DiscussionEndpoints
                     request.InputMethod ?? "typed", request.Delivery,
                     idempotencyKey, request.DisplayContent, request.MessageUid,
                     humanInitiated: humanInitiated, cause: cause,
-                    callerSessionId: DelegateEndpoints.CallerSessionId(ctx.User), attendSession: attendSession)
+                    callerSessionId: DelegateEndpoints.CallerSessionId(ctx.User), attendSession: attendSession,
+                    senderName: ctx.User.FindFirstValue("name"), attachments: request.Attachments)
                 : await pipeline.SendAsync(
                     discussion, userId, request.Content, request.Images, resolved,
                     request.InputMethod ?? "typed", request.Delivery,
                     idempotencyKey, request.DisplayContent, request.MessageUid,
                     humanInitiated: humanInitiated, cause: cause,
-                    callerSessionId: DelegateEndpoints.CallerSessionId(ctx.User), attendSession: attendSession);
+                    callerSessionId: DelegateEndpoints.CallerSessionId(ctx.User), attendSession: attendSession,
+                    senderName: ctx.User.FindFirstValue("name"));
 
             if (!outcome.Success)
             {
                 var statusCode = outcome.ErrorCode switch
                 {
-                    "closed" or DiscussionApplicationOwner.ErrorCode or MessagePipeline.SessionStoppedCode => 409,
+                    "closed" or DiscussionApplicationOwner.ErrorCode or MessagePipeline.SessionStoppedCode
+                        or MessagePipeline.MessageCancelledCode => 409,
                     "invalid_images" or "invalid_image" or "unsupported_image_type" or "missing_content" => 400,
                     "image_attachments_not_supported" or "file_attachments_not_supported" => 422,
                     "attachment_not_found" or "attachment_expired" or "attachment_forbidden" or "invalid_attachment" or "attachment_limit_exceeded" => 422,
-                    ComputeMaintenanceException.ErrorCode => 503,
+                    ComputeMaintenanceException.ErrorCode or MessagePipeline.MessageNotSavedCode => 503,
                     _ => 502,
                 };
                 return Results.Json(new
@@ -2228,7 +2233,7 @@ public static partial class DiscussionEndpoints
                 }, statusCode: statusCode);
             }
 
-            if (outcome.Disposition == "delivered")
+            if (outcome is { Disposition: "delivered", Announced: false })
             {
                 _ = activity.OnUserMessage(discussion,
                     string.IsNullOrWhiteSpace(request.Content)
@@ -2273,34 +2278,36 @@ public static partial class DiscussionEndpoints
                 item = outcome.Item,
             }, statusCode: outcome.Disposition == "delivered" ? 200 : 202);
         })
-            .WithSummary("Sends a person's message into a discussion. It returns 200 when the provider accepted the turn, or 202 when it was queued behind a running turn. Body: content, or images or input (at least one); optional delivery, inputMethod, displayContent, messageUid. A signed Agent gets 409 agent_must_post_event: it posts to the event route instead. A discussion whose session is stopped for a reason RedCompute does not resume from on its own (a memory stop, a stop by the person) answers 409 session_stopped and delivers nothing: POST the discussion's resume route first, as the web client does. Use ask instead to wait for the reply.");
+            .WithSummary("Sends a person's message into a discussion. It returns 200 when the provider accepted the turn, or 202 when it was queued: behind a running turn, or, for a person's first message sent while RedCompute drains for an update, until the update is over (queue.blockedReason maintenance_drain), when it starts the session by itself. Body: content, or images or input (at least one); optional delivery, inputMethod, displayContent, messageUid. A signed Agent gets 409 agent_must_post_event: it posts to the event route instead. A discussion whose session is stopped for a reason RedCompute does not resume from on its own (a memory stop, a stop by the person) answers 409 session_stopped and delivers nothing: POST the discussion's resume route first, as the web client does. Use ask instead to wait for the reply.");
 
         // Discussion-scoped facade over RedCompute's canonical durable queue. The
         // browser never needs to discover or retain the backing session id, while
         // agents get the same inspect/cancel/retry/send-now control surface.
         group.MapGet("/discussions/{id}/input-queue", async (
-            string id, HttpContext ctx, DiscussionStore store, RedComputeClient redCompute) =>
-            await ProxyInputQueueAsync(id, "" + ctx.Request.QueryString,
-                HttpMethod.Get, ctx, store, redCompute, emptyWhenSessionless: true))
-            .WithSummary("Lists the inputs queued on the discussion's session; empty when the discussion has no session yet.");
+            string id, HttpContext ctx, DiscussionStore store, RedComputeClient redCompute, MessagePipeline pipeline) =>
+            await ListInputQueueAsync(id, ctx, store, redCompute, pipeline))
+            .WithSummary("Lists the inputs queued on the discussion's session, after any person's first message still waiting for an update to finish (item id wait-...). Without a session only those are listed.");
 
         group.MapGet("/discussions/{id}/input-queue/{itemId}", async (
-            string id, string itemId, HttpContext ctx, DiscussionStore store, RedComputeClient redCompute) =>
-            await ProxyInputQueueAsync(id, $"/{Uri.EscapeDataString(itemId)}",
+            string id, string itemId, HttpContext ctx, DiscussionStore store, RedComputeClient redCompute, MessagePipeline pipeline) =>
+            await WaitingItemAsync(id, itemId, WaitingAction.Read, ctx, store, pipeline)
+            ?? await ProxyInputQueueAsync(id, $"/{Uri.EscapeDataString(itemId)}",
                 HttpMethod.Get, ctx, store, redCompute))
-            .WithSummary("Returns one queued input of the discussion's session.");
+            .WithSummary("Returns one queued input of the discussion.");
 
         group.MapDelete("/discussions/{id}/input-queue/{itemId}", async (
-            string id, string itemId, HttpContext ctx, DiscussionStore store, RedComputeClient redCompute) =>
-            await ProxyInputQueueAsync(id, $"/{Uri.EscapeDataString(itemId)}",
+            string id, string itemId, HttpContext ctx, DiscussionStore store, RedComputeClient redCompute, MessagePipeline pipeline) =>
+            await WaitingItemAsync(id, itemId, WaitingAction.Cancel, ctx, store, pipeline)
+            ?? await ProxyInputQueueAsync(id, $"/{Uri.EscapeDataString(itemId)}",
                 HttpMethod.Delete, ctx, store, redCompute))
-            .WithSummary("Cancels one queued input before it runs.");
+            .WithSummary("Cancels one queued input before it runs. A message already being handed to the session answers 409 delivery_in_progress.");
 
         group.MapPost("/discussions/{id}/input-queue/{itemId}/retry", async (
-            string id, string itemId, HttpContext ctx, DiscussionStore store, RedComputeClient redCompute) =>
-            await ProxyInputQueueAsync(id, $"/{Uri.EscapeDataString(itemId)}/retry",
+            string id, string itemId, HttpContext ctx, DiscussionStore store, RedComputeClient redCompute, MessagePipeline pipeline) =>
+            await WaitingItemAsync(id, itemId, WaitingAction.Retry, ctx, store, pipeline)
+            ?? await ProxyInputQueueAsync(id, $"/{Uri.EscapeDataString(itemId)}/retry",
                 HttpMethod.Post, ctx, store, redCompute))
-            .WithSummary("Retries one queued input that failed to run.");
+            .WithSummary("Retries one queued input that failed to run. Only a person can retry a first message that waited for an update.");
 
         group.MapPost("/discussions/{id}/input-queue/{itemId}/steer", SteerQueuedInputAsync)
             .WithSummary("Sends one queued input into the running turn without interrupting it. Answers outcome (steering, delivering, delivered or unavailable) and, when unavailable, the reason; the item stays queued.");
@@ -2413,35 +2420,95 @@ public static partial class DiscussionEndpoints
         string id, string itemId, HttpContext ctx, DiscussionStore store, RedComputeClient redCompute)
         => ProxyInputQueueAsync(id, $"/{Uri.EscapeDataString(itemId)}/steer", HttpMethod.Post, ctx, store, redCompute);
 
+    internal enum WaitingAction { Read, Cancel, Retry }
+
+    /// <summary>
+    /// Handles an item that waits in Nova rather than in RedCompute (<see cref="WaitingPersonMessages"/>),
+    /// whether or not the discussion has a session yet. Null for RedCompute's own items.
+    /// </summary>
+    internal static async Task<IResult?> WaitingItemAsync(string discussionId, string itemId, WaitingAction action,
+        HttpContext ctx, DiscussionStore store, MessagePipeline pipeline)
+    {
+        if (WaitingPersonMessages.UidOf(itemId) is null) return null;
+        var discussion = await store.GetAsync(discussionId, ctx.RequestAborted);
+        if (discussion is null) return NotFound();
+        if (!DiscussionAccessPolicy.CanRead(discussion, ctx)) return AccessDenied(discussion);
+        if (action != WaitingAction.Read)
+        {
+            if (DiscussionApplicationOwner.IsForeign(discussion)) return DiscussionApplicationOwner.Refusal(discussion);
+            if (DiscussionMutationPolicy.RejectSend(discussion)) return Closed();
+        }
+        // Retry sends a person's words under that person's name, so nobody else may ask for it.
+        if (action == WaitingAction.Retry && (!DiscussionAccessPolicy.IsHumanInitiated(ctx.User)
+            || DelegateEndpoints.CallerSessionId(ctx.User) is not null))
+            return Results.Json(new
+            {
+                error = "person_required",
+                message = "Only a person can retry their own waiting message.",
+            }, statusCode: 403);
+
+        var reply = action switch
+        {
+            WaitingAction.Cancel => await pipeline.CancelWaitingAsync(discussion.EntityId, itemId, ctx.RequestAborted),
+            WaitingAction.Retry => await pipeline.RetryWaitingAsync(discussion.EntityId, itemId, UserId(ctx), ctx.RequestAborted),
+            _ => await pipeline.ReadWaitingAsync(discussion.EntityId, itemId, ctx.RequestAborted),
+        };
+        return Results.Json(reply.Body, statusCode: reply.Status);
+    }
+
+    /// <summary>The waiting messages Nova keeps, then RedCompute's queue: the first ones go first.</summary>
+    internal static async Task<IResult> ListInputQueueAsync(string discussionId, HttpContext ctx,
+        DiscussionStore store, RedComputeClient redCompute, MessagePipeline pipeline)
+    {
+        var discussion = await store.GetAsync(discussionId, ctx.RequestAborted);
+        if (discussion is null) return NotFound();
+        if (!DiscussionAccessPolicy.CanRead(discussion, ctx)) return AccessDenied(discussion);
+        var waiting = DiscussionApplicationOwner.IsForeign(discussion)
+            ? [] : await pipeline.ListWaitingAsync(discussion.EntityId, ctx.RequestAborted);
+        if (discussion.SessionId is null) return Results.Json(MergeWaiting(null, waiting));
+        if (waiting.Count == 0)
+            return await ProxyInputQueueAsync(discussionId, "" + ctx.Request.QueryString, HttpMethod.Get, ctx, store, redCompute);
+
+        var result = await redCompute.ProxyInputQueueAsync(discussion.SessionId, HttpMethod.Get,
+            "" + ctx.Request.QueryString, null, ctx.RequestAborted);
+        JsonObject? own = null;
+        if (result.StatusCode == 200)
+            try { own = JsonNode.Parse(result.Content) as JsonObject; }
+            catch (JsonException) { }
+        // RedCompute not answering must not hide what Nova itself holds.
+        return Results.Json(MergeWaiting(own, waiting));
+    }
+
+    internal static JsonObject MergeWaiting(JsonObject? own, IReadOnlyList<JsonObject> waiting)
+    {
+        var merged = own ?? new JsonObject { ["items"] = new JsonArray() };
+        var theirs = (merged["items"] as JsonArray ?? new JsonArray()).OfType<JsonObject>().ToList();
+        // RedCompute took it a moment ago and Nova's own entry is about to go: one message, one item.
+        var taken = theirs.Select(item => (string?)item["clientId"]).Where(key => key is not null).ToHashSet();
+        waiting = waiting.Where(item => !taken.Contains((string?)item["clientId"])).ToList();
+        var items = new JsonArray(waiting.Concat(theirs).Select(item => item.DeepClone()).ToArray());
+        merged["items"] = items;
+        if (own is not null && waiting.Count == 0) return merged;
+        var queue = WaitingPersonMessages.Summary(waiting);
+        queue["depth"] = items.Count;
+        merged["queue"] = queue;
+        return merged;
+    }
+
     private static async Task<IResult> ProxyInputQueueAsync(
         string discussionId, string suffix, HttpMethod method, HttpContext ctx,
-        DiscussionStore store, RedComputeClient redCompute, bool emptyWhenSessionless = false)
+        DiscussionStore store, RedComputeClient redCompute)
     {
         var discussion = await store.GetAsync(discussionId, ctx.RequestAborted);
         if (discussion is null) return NotFound();
         var userId = UserId(ctx);
         if (!DiscussionAccessPolicy.CanRead(discussion, ctx)) return AccessDenied(discussion);
         if (discussion.SessionId is null)
-        {
-            if (emptyWhenSessionless)
-                return Results.Ok(new
-                {
-                    items = Array.Empty<object>(),
-                    queue = new
-                    {
-                        depth = 0,
-                        state = "empty",
-                        blockedReason = (string?)null,
-                        headItemId = (string?)null,
-                        errorCode = (string?)null,
-                    },
-                });
             return Results.Json(new
             {
                 error = "session_not_started",
                 message = "This discussion has no RedCompute session yet",
             }, statusCode: 409);
-        }
 
         ComputeProvenance? provenance = null;
         if (method != HttpMethod.Get && method != HttpMethod.Head)

@@ -20,7 +20,7 @@ import { appendEvent, byTimestamp, isRawEventMessage, markEventFrameSources, ord
 import { readNoteSender } from "../lib/agent-note"
 import { heldFromOverlays, withHeld, withoutHeld, type HeldEvents } from "../lib/held-events"
 import { accumulateHistoryOverlays, coalesceDiscussionTurnBlocks, filterInternalBootstrapBlock, mergeDiscussionAndSessionBlocks, mergeNovaMessageArrival, mergePagedDiscussionRecordsAndOverlays, withVoiceReplyDetails } from "../lib/discussion-transcript"
-import { applySendRefusedAsStopped, stopReasonOf, applySessionStatus, applySettledSessionStatus, preservesRecentStreamingLatch, SESSION_STOPPED_CODE, sendNeedsExplicitResume, sessionStreamEffects, shouldRequestSessionTitleSync, type RequestedSessionTitle } from "../lib/discussion-runtime"
+import { applySavedWithoutSession, applySendRefusedAsStopped, applyStartedSession, stopReasonOf, applySessionStatus, applySettledSessionStatus, preservesRecentStreamingLatch, SESSION_STOPPED_CODE, sendNeedsExplicitResume, sessionStreamEffects, shouldRequestSessionTitleSync, type RequestedSessionTitle } from "../lib/discussion-runtime"
 import { resolveRotatedDiscussionSelection } from "../lib/discussion-rotation"
 import { applyConversationMessageArrival, applyDiscussionMessageArrival } from "../lib/discussion-unread"
 import { HistoryLifecycleTombstones, historyRevalidationDirection, invalidateHistoryGeneration, isCurrentHistoryGeneration, shouldAccumulatePushedHistoryOverlay, shouldCatchUpHistory } from "../lib/discussion-history-page"
@@ -1626,8 +1626,10 @@ export function useDiscussions(eventResolver?: EventResolver) {
       messageUid?: string | null
     }
 
+    // The attachments' names and types are only shown if this message has to wait for a session.
     const body = input
-      ? { input, inputMethod: options?.inputMethod, delivery: options?.delivery, displayContent, messageUid: options?.messageUid }
+      ? { input, inputMethod: options?.inputMethod, delivery: options?.delivery, displayContent, messageUid: options?.messageUid,
+          attachments: attachments?.map(({ id, kind, name, mediaType, size }) => ({ id, kind, name, mediaType, size })) }
       : { content, images, inputMethod: options?.inputMethod, delivery: options?.delivery, displayContent, messageUid: options?.messageUid }
     let res: Admission
     try {
@@ -1682,6 +1684,13 @@ export function useDiscussions(eventResolver?: EventResolver) {
       setDiscussions((prev) =>
         prev.map((d) => d.id === discussionId ? { ...d, status: "thinking" as const } : d)
       )
+    }
+    // Saved for after an update, with no session anywhere: nothing runs and there is no session to ask.
+    if (locallyStartedTurn && res.disposition === "queued" && !admissionRead.sessionId && !res.sessionId
+      && runtimeReadIsCurrent(discussionId, admissionRead)) {
+      delete lastSendAtRef.current[discussionId]
+      clearStreamingLatch(discussionId)
+      setDiscussions(prev => applySavedWithoutSession(prev, discussionId))
     }
     // Waiting confirms that admission did not start this optimistic turn, but
     // maintenance can also pause input to an already Active provider. Resolve
@@ -1920,12 +1929,17 @@ export function useDiscussions(eventResolver?: EventResolver) {
       })
     } else if (event.type === "session.input-queue.updated") {
       const update = event.data as {
-        sessionId?: string
+        sessionId?: string | null
+        discussionId?: string
         transition?: string
       }
-      if (!update.sessionId) return
-      const discId = sessionToDiscussion.get(update.sessionId)
+      // Nova names the discussion: a message waiting for an update has no session yet, and the session it
+      // then starts is new to this client.
+      const discId = (update.sessionId ? sessionToDiscussion.get(update.sessionId) : undefined)
+        ?? discussionsRef.current.find((discussion) => discussion.id === update.discussionId)?.id
       if (!discId) return
+      const startedSession = update.sessionId
+      if (startedSession) setDiscussions((prev) => applyStartedSession(prev, discId, startedSession))
       environment.window.dispatchEvent(new CustomEvent("nova:input-queue-updated", {
         detail: {
           discussionId: discId,
@@ -2117,6 +2131,8 @@ export function useDiscussions(eventResolver?: EventResolver) {
         return
       }
       if (!discussionId) return
+      if (change === "input-queue")
+        environment.window.dispatchEvent(new CustomEvent("nova:input-queue-updated", { detail: { discussionId } }))
       void refreshSummaries()
       void refreshDiscussions()
       const archive = getArchiveDiscussionState()

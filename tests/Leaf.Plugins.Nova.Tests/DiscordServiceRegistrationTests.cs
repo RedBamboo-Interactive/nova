@@ -121,6 +121,43 @@ public sealed class DiscordServiceRegistrationTests
         Assert.NotNull(provider.GetRequiredService<VoiceSessionService>());
     }
 
+    // The loop that sends messages waiting for an update asks for the message pipeline, and the pipeline
+    // for the discussion activity: both must resolve with what the kernel registers, keyed where it is keyed.
+    [Fact]
+    public void Message_pipeline_and_its_waiting_message_loop_resolve_with_kernel_keyed_services()
+    {
+        var plugin = new NovaAppPlugin();
+        var services = new ServiceCollection();
+        plugin.ConfigureServices(services, new PluginContext
+        {
+            Manifest = plugin.Manifest,
+            PluginDirectory = AppContext.BaseDirectory,
+            DevMode = true,
+        });
+
+        services.AddLogging();
+        services.AddKeyedSingleton<IEntityStore>(NovaAppPlugin.PluginId, new NoIoEntityStore());
+        services.AddKeyedSingleton<IRecordStreams>(NovaAppPlugin.PluginId, new NoIoRecordStreams());
+        services.AddKeyedSingleton(NovaAppPlugin.PluginId, Kernel<IPluginEvents>());
+        services.AddKeyedSingleton(NovaAppPlugin.PluginId, Kernel<IPluginExtensions>());
+        services.AddSingleton(Kernel<IDiscussions>());
+        services.AddSingleton(Kernel<IAssets>());
+        services.AddSingleton(Kernel<IComputeGateway>());
+        services.AddSingleton<IAgentWorkspacePathResolver>(new NoIoWorkspacePaths());
+        services.AddSingleton<IAgentScratchSpace>(new NoIoScratchSpace());
+
+        using var provider = services.BuildServiceProvider();
+
+        Assert.NotNull(provider.GetRequiredService<OrchestrationSweeper>());
+        Assert.NotNull(provider.GetRequiredService<MessagePipeline>());
+        Assert.NotNull(provider.GetRequiredService<EventInjector>().PersonMessages);
+    }
+
+    private static T Kernel<T>() where T : class
+        => CallbackDeliveryTests.Proxy.Create<T>((method, _) => method.StartsWith("Subscribe", StringComparison.Ordinal)
+            || method.StartsWith("Contribute", StringComparison.Ordinal) || method.StartsWith("Register", StringComparison.Ordinal)
+                ? new CancellationTokenSource() : throw new NotSupportedException(method));
+
     [Fact]
     public void Nova_treats_sentinel_as_optional_and_needs_the_kernel_api_that_declares_it()
     {

@@ -762,7 +762,7 @@ public sealed class JournalReadModel(
                 before = page.OldestId;
             }
             pages.Reverse();
-            return pages.SelectMany(page => page).ToList();
+            return pages.SelectMany(page => page).Where(record => !WaitingPersonMessages.IsWaiting(record)).ToList();
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -866,7 +866,12 @@ public sealed class JournalReadModel(
     private async Task<IReadOnlyList<DiscussionMessage>> ReadOverlayHeadAsync(DiscussionRead discussion, CancellationToken ct)
     {
         await _overlaySlots.WaitAsync(ct);
-        try { return await messages.GetMessagesAsync(discussion.EntityId, 20, 0, ct); }
+        // A message still waiting for an update has said nothing yet.
+        try
+        {
+            return (await messages.GetMessagesAsync(discussion.EntityId, 20, 0, ct))
+                .Where(record => !WaitingPersonMessages.IsWaiting(record)).ToList();
+        }
         finally { _overlaySlots.Release(); }
     }
 
@@ -927,7 +932,8 @@ public sealed class JournalReadModel(
         for (var page = 0; page < 10; page++)
         {
             var records = await messages.GetMessagesAsync(discussion.EntityId, 1000, after, ct);
-            if (records.FirstOrDefault(record => Text(record.Metadata, "uid") == uid) is { } found)
+            if (records.FirstOrDefault(record => Text(record.Metadata, "uid") == uid
+                && !WaitingPersonMessages.IsWaiting(record)) is { } found)
                 return (JournalProjection.Quote(found.Content), found.CreatedAt, true);
             if (records.Count < 1000) break;
             after = records.Max(record => record.Id);
