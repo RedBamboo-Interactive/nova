@@ -607,17 +607,23 @@ public sealed partial class EventDeliveryQueueTests
         Assert.Null(DiscussionEndpoints.RefuseAgentMessage(ContextOf(null), "abcd1234"));
     }
 
-    [Fact]
-    public void The_message_route_asks_before_it_sends()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_message_route_asks_before_it_sends(bool draining)
     {
-        var root = new DirectoryInfo(AppContext.BaseDirectory);
-        while (!File.Exists(Path.Combine(root.FullName, "src", "Leaf.Plugins.Nova", "LiveEvents.cs"))) root = root.Parent!;
-        var source = File.ReadAllText(Path.Combine(root.FullName, "src", "Leaf.Plugins.Nova", "Endpoints", "DiscussionEndpoints.cs"));
-        var route = source.IndexOf("group.MapPost(\"/discussions/{id}/message\"", StringComparison.Ordinal);
-        Assert.True(route > 0);
-        var refusal = source.IndexOf("RefuseAgentMessage(ctx, id)", route, StringComparison.Ordinal);
-        var send = source.IndexOf("pipeline.Send", route, StringComparison.Ordinal);
-        Assert.InRange(refusal, route, send);
+        using var world = new World(draining ? null : "session-1");
+        world.Gateway.MaintenanceDraining = draining;
+
+        var refused = Answer(await DiscussionEndpoints.SendMessageAsync(world.Discussion().Id,
+            new DiscussionMessageRequest { Content = "Hello" }, ContextOf(SignedAgent(world)), world.Discussions,
+            world.Pipeline, new DeviceResolver(), world.Live, activity: null!, world.Events));
+
+        Assert.Equal(409, refused.Status);
+        Assert.Equal("agent_must_post_event", refused.Body.GetProperty("error").GetString());
+        Assert.Empty(world.Gateway.Messages);
+        Assert.Empty(world.Queue());
+        Assert.Empty(world.Stream.Snapshot());
     }
 
     // ── /ask ────────────────────────────────────────────────────────────────────────────

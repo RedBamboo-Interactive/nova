@@ -586,6 +586,118 @@ public static partial class DiscussionEndpoints
         return Results.Json(info, statusCode: status);
     }
 
+    /// <summary>A person's message from a page. Who counts as one is decided here, from the request's identity.</summary>
+    internal static async Task<IResult> SendMessageAsync(string id, DiscussionMessageRequest request, HttpContext ctx,
+        DiscussionStore store, MessagePipeline pipeline, DeviceResolver devices, LiveEvents live, DiscussionActivity activity,
+        [FromKeyedServices(NovaAppPlugin.PluginId)] IPluginEvents events)
+    {
+        var discussion = await store.GetAsync(id);
+        if (discussion is null) return NotFound();
+        var userId = UserId(ctx);
+        if (!DiscussionAccessPolicy.CanRead(discussion, ctx)) return AccessDenied(discussion);
+        if (DiscussionApplicationOwner.IsForeign(discussion)) return DiscussionApplicationOwner.Refusal(discussion);
+        if (DiscussionMutationPolicy.RejectSend(discussion)) return Closed();
+        if (RefuseAgentMessage(ctx, id) is { } refusal) return refusal;
+
+        if (string.IsNullOrWhiteSpace(request.Content)
+            && (request.Images == null || request.Images.Length == 0)
+            && (request.Input == null || request.Input.Length == 0))
+            return Results.BadRequest(new { error = "Content or at least one attachment is required" });
+
+        var ua = ctx.Request.Headers.UserAgent.ToString();
+        var browserId = ctx.Request.Headers.TryGetValue("X-Leaf-Installation-Id", out var leafId)
+            ? leafId.ToString()
+            : ctx.Request.Headers.TryGetValue("X-Device-Id", out var legacyId) ? legacyId.ToString() : null;
+        var resolved = await devices.ResolveAsync(ua, browserId);
+
+        live.NoteDevice(resolved);
+
+        var idempotencyKey = ctx.Request.Headers["X-Idempotency-Key"].FirstOrDefault();
+
+        var humanInitiated = DiscussionAccessPolicy.IsHumanInitiated(ctx.User);
+        var attendSession = DiscussionAccessPolicy.CanAttendSession(ctx.User);
+        var cause = NovaComputeProvenance.RequestCause(ctx, discussion.OwnerId);
+        var outcome = request.Input is { Length: > 0 }
+            ? await pipeline.SendInputAsync(
+                discussion, userId, request.Input, resolved,
+                request.InputMethod ?? "typed", request.Delivery,
+                idempotencyKey, request.DisplayContent, request.MessageUid,
+                humanInitiated: humanInitiated, cause: cause,
+                callerSessionId: DelegateEndpoints.CallerSessionId(ctx.User), attendSession: attendSession,
+                senderName: ctx.User.FindFirstValue("name"), attachments: request.Attachments)
+            : await pipeline.SendAsync(
+                discussion, userId, request.Content, request.Images, resolved,
+                request.InputMethod ?? "typed", request.Delivery,
+                idempotencyKey, request.DisplayContent, request.MessageUid,
+                humanInitiated: humanInitiated, cause: cause,
+                callerSessionId: DelegateEndpoints.CallerSessionId(ctx.User), attendSession: attendSession,
+                senderName: ctx.User.FindFirstValue("name"));
+
+        if (!outcome.Success)
+        {
+            var statusCode = outcome.ErrorCode switch
+            {
+                "closed" or DiscussionApplicationOwner.ErrorCode or MessagePipeline.SessionStoppedCode
+                    or MessagePipeline.MessageCancelledCode => 409,
+                "invalid_images" or "invalid_image" or "unsupported_image_type" or "missing_content" => 400,
+                "image_attachments_not_supported" or "file_attachments_not_supported" => 422,
+                "attachment_not_found" or "attachment_expired" or "attachment_forbidden" or "invalid_attachment" or "attachment_limit_exceeded" => 422,
+                ComputeMaintenanceException.ErrorCode or MessagePipeline.MessageNotSavedCode => 503,
+                _ => 502,
+            };
+            return Results.Json(new
+            {
+                error = outcome.ErrorCode ?? "delivery_failed",
+                message = outcome.ErrorMessage ?? "The message could not be delivered",
+            }, statusCode: statusCode);
+        }
+
+        if (outcome is { Disposition: "delivered", Announced: false })
+        {
+            _ = activity.OnUserMessage(discussion,
+                string.IsNullOrWhiteSpace(request.Content)
+                    ? request.Input is { Length: > 0 } ? "[attachment]" : "[image]"
+                    : request.Content,
+                ctx.User.FindFirstValue("name"), outcome.MessageUid);
+
+            // Only a provider-accepted turn is a transcript message. Durable
+            // admission while another turn runs is represented by the shared
+            // queue ghost and converges through session.input-queue.updated.
+            try
+            {
+                await events.PublishAsync(
+                    discussion.Confidential ? "discussion.changed" : "discussion.user-message",
+                    discussion.Confidential
+                        ? new JsonObject
+                        {
+                            ["discussionId"] = id,
+                            ["timestamp"] = DateTimeOffset.UtcNow.ToString("O"),
+                            ["confidential"] = true,
+                        }
+                        : new JsonObject
+                        {
+                            ["discussionId"] = id,
+                            ["sessionId"] = outcome.SessionId,
+                            ["messageUid"] = outcome.MessageUid,
+                        });
+            }
+            catch { /* best-effort convergence; reconnect/reselection revalidates */ }
+        }
+
+        return Results.Json(new
+        {
+            success = true,
+            accepted = true,
+            sessionId = outcome.SessionId,
+            disposition = outcome.Disposition,
+            queueItemId = outcome.QueueItemId,
+            metadata = outcome.Metadata,
+            messageUid = outcome.MessageUid,
+            queue = outcome.Queue,
+            item = outcome.Item,
+        }, statusCode: outcome.Disposition == "delivered" ? 200 : 202);
+    }
+
     /// <summary>
     /// <c>/message</c> means a person talking: display text, images, delivery modes and queue
     /// items have no meaning for a note, and quietly converting would keep the wrong call alive.
@@ -2170,114 +2282,7 @@ public static partial class DiscussionEndpoints
         })
             .WithSummary("Posts a message as Nova into a discussion without starting a turn: it is stored, shown and injected into the session as an assistant message. Body: content (required), optional title, audioUrl, senderAgentId, idempotencyKey. The id may be live.");
 
-        group.MapPost("/discussions/{id}/message", async (string id, DiscussionMessageRequest request, HttpContext ctx, DiscussionStore store, MessagePipeline pipeline, DeviceResolver devices, LiveEvents live, DiscussionActivity activity, [FromKeyedServices(NovaAppPlugin.PluginId)] IPluginEvents events) =>
-        {
-            var discussion = await store.GetAsync(id);
-            if (discussion is null) return NotFound();
-            var userId = UserId(ctx);
-            if (!DiscussionAccessPolicy.CanRead(discussion, ctx)) return AccessDenied(discussion);
-            if (DiscussionApplicationOwner.IsForeign(discussion)) return DiscussionApplicationOwner.Refusal(discussion);
-            if (DiscussionMutationPolicy.RejectSend(discussion)) return Closed();
-            if (RefuseAgentMessage(ctx, id) is { } refusal) return refusal;
-
-            if (string.IsNullOrWhiteSpace(request.Content)
-                && (request.Images == null || request.Images.Length == 0)
-                && (request.Input == null || request.Input.Length == 0))
-                return Results.BadRequest(new { error = "Content or at least one attachment is required" });
-
-            var ua = ctx.Request.Headers.UserAgent.ToString();
-            var browserId = ctx.Request.Headers.TryGetValue("X-Leaf-Installation-Id", out var leafId)
-                ? leafId.ToString()
-                : ctx.Request.Headers.TryGetValue("X-Device-Id", out var legacyId) ? legacyId.ToString() : null;
-            var resolved = await devices.ResolveAsync(ua, browserId);
-
-            live.NoteDevice(resolved);
-
-            var idempotencyKey = ctx.Request.Headers["X-Idempotency-Key"].FirstOrDefault();
-
-            var humanInitiated = DiscussionAccessPolicy.IsHumanInitiated(ctx.User);
-            var attendSession = DiscussionAccessPolicy.CanAttendSession(ctx.User);
-            var cause = NovaComputeProvenance.RequestCause(ctx, discussion.OwnerId);
-            var outcome = request.Input is { Length: > 0 }
-                ? await pipeline.SendInputAsync(
-                    discussion, userId, request.Input, resolved,
-                    request.InputMethod ?? "typed", request.Delivery,
-                    idempotencyKey, request.DisplayContent, request.MessageUid,
-                    humanInitiated: humanInitiated, cause: cause,
-                    callerSessionId: DelegateEndpoints.CallerSessionId(ctx.User), attendSession: attendSession,
-                    senderName: ctx.User.FindFirstValue("name"), attachments: request.Attachments)
-                : await pipeline.SendAsync(
-                    discussion, userId, request.Content, request.Images, resolved,
-                    request.InputMethod ?? "typed", request.Delivery,
-                    idempotencyKey, request.DisplayContent, request.MessageUid,
-                    humanInitiated: humanInitiated, cause: cause,
-                    callerSessionId: DelegateEndpoints.CallerSessionId(ctx.User), attendSession: attendSession,
-                    senderName: ctx.User.FindFirstValue("name"));
-
-            if (!outcome.Success)
-            {
-                var statusCode = outcome.ErrorCode switch
-                {
-                    "closed" or DiscussionApplicationOwner.ErrorCode or MessagePipeline.SessionStoppedCode
-                        or MessagePipeline.MessageCancelledCode => 409,
-                    "invalid_images" or "invalid_image" or "unsupported_image_type" or "missing_content" => 400,
-                    "image_attachments_not_supported" or "file_attachments_not_supported" => 422,
-                    "attachment_not_found" or "attachment_expired" or "attachment_forbidden" or "invalid_attachment" or "attachment_limit_exceeded" => 422,
-                    ComputeMaintenanceException.ErrorCode or MessagePipeline.MessageNotSavedCode => 503,
-                    _ => 502,
-                };
-                return Results.Json(new
-                {
-                    error = outcome.ErrorCode ?? "delivery_failed",
-                    message = outcome.ErrorMessage ?? "The message could not be delivered",
-                }, statusCode: statusCode);
-            }
-
-            if (outcome is { Disposition: "delivered", Announced: false })
-            {
-                _ = activity.OnUserMessage(discussion,
-                    string.IsNullOrWhiteSpace(request.Content)
-                        ? request.Input is { Length: > 0 } ? "[attachment]" : "[image]"
-                        : request.Content,
-                    ctx.User.FindFirstValue("name"), outcome.MessageUid);
-
-                // Only a provider-accepted turn is a transcript message. Durable
-                // admission while another turn runs is represented by the shared
-                // queue ghost and converges through session.input-queue.updated.
-                try
-                {
-                    await events.PublishAsync(
-                        discussion.Confidential ? "discussion.changed" : "discussion.user-message",
-                        discussion.Confidential
-                            ? new JsonObject
-                            {
-                                ["discussionId"] = id,
-                                ["timestamp"] = DateTimeOffset.UtcNow.ToString("O"),
-                                ["confidential"] = true,
-                            }
-                            : new JsonObject
-                            {
-                                ["discussionId"] = id,
-                                ["sessionId"] = outcome.SessionId,
-                                ["messageUid"] = outcome.MessageUid,
-                            });
-                }
-                catch { /* best-effort convergence; reconnect/reselection revalidates */ }
-            }
-
-            return Results.Json(new
-            {
-                success = true,
-                accepted = true,
-                sessionId = outcome.SessionId,
-                disposition = outcome.Disposition,
-                queueItemId = outcome.QueueItemId,
-                metadata = outcome.Metadata,
-                messageUid = outcome.MessageUid,
-                queue = outcome.Queue,
-                item = outcome.Item,
-            }, statusCode: outcome.Disposition == "delivered" ? 200 : 202);
-        })
+        group.MapPost("/discussions/{id}/message", SendMessageAsync)
             .WithSummary("Sends a person's message into a discussion. It returns 200 when the provider accepted the turn, or 202 when it was queued: behind a running turn, or, for a person's first message sent while RedCompute drains for an update, until the update is over (queue.blockedReason maintenance_drain), when it starts the session by itself. Body: content, or images or input (at least one); optional delivery, inputMethod, displayContent, messageUid. A signed Agent gets 409 agent_must_post_event: it posts to the event route instead. A discussion whose session is stopped for a reason RedCompute does not resume from on its own (a memory stop, a stop by the person) answers 409 session_stopped and delivers nothing: POST the discussion's resume route first, as the web client does. Use ask instead to wait for the reply.");
 
         // Discussion-scoped facade over RedCompute's canonical durable queue. The

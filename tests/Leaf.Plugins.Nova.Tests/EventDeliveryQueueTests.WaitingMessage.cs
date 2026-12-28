@@ -149,6 +149,70 @@ public sealed partial class EventDeliveryQueueTests
         Assert.DoesNotContain(world.Published.Concat(restarted.Published), e => e.Data?.ToJsonString().Contains(FirstText) == true);
     }
 
+    /// <summary>
+    /// The identity a signed-in person's Nova page sends with: the claims RedLeaf signs for it
+    /// (<c>/api/auth/execution-token</c>). Not a bare user: an app execution whose beneficiary is the person.
+    /// </summary>
+    private static ClaimsPrincipal NovaPageOf(string userId, string discussionId) => new(new ClaimsIdentity(
+    [
+        new Claim("sub", userId),
+        new Claim("email", "person@example.com"),
+        new Claim("roles", "[\"admin\"]"),
+        new Claim("token_use", "execution"),
+        new Claim("client_id", "nova"),
+        new Claim("name", "A person"),
+        new Claim("execution_identity", new JsonObject
+        {
+            ["schemaVersion"] = 1,
+            ["executionId"] = "5b0f6d1e-0c53-4c0e-9a53-6f3f0f0f7a11",
+            ["app"] = new JsonObject { ["id"] = "nova", ["name"] = "Nova" },
+            ["actor"] = new JsonObject { ["kind"] = "app", ["id"] = "nova", ["name"] = "Nova" },
+            ["beneficiary"] = new JsonObject { ["kind"] = "user", ["id"] = userId, ["name"] = "A person" },
+            ["context"] = new JsonArray(new JsonObject { ["kind"] = "browser", ["route"] = $"/apps/nova/chat/{discussionId}" }),
+        }.ToJsonString()),
+    ], "Bearer"));
+
+    [Theory]
+    [InlineData("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/143.0.0.0 Safari/537.36", "Windows computer")]
+    [InlineData("Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 Chrome/143.0.0.0 Mobile Safari/537.36", "Android phone")]
+    public async Task A_signed_in_page_has_its_first_message_saved_and_sent_once(string userAgent, string device)
+    {
+        using var world = new World(null);
+        world.Gateway.MaintenanceDraining = true;
+        // The page opens the discussion and writes to it, both during the drain, as on 27 December.
+        var opened = await OpenAsync(world, NovaPageOf(RecoveryOwner, "new"), new CreateDiscussionRequest());
+        Assert.Equal(200, opened.Status);
+        var discussion = Opened(world, opened.Body)!;
+        await world.WaitUntilAsync(() => world.Pipeline.PendingSessionCreation(discussion.Id) is null);
+        Assert.Equal(RecoveryOwner, discussion.OwnerId);
+
+        var page = ContextOf(NovaPageOf(RecoveryOwner, discussion.Id));
+        page.Request.Headers.UserAgent = userAgent;
+        page.Request.Headers["X-Idempotency-Key"] = $"q-{FirstUid}";
+        var sent = Answer(await DiscussionEndpoints.SendMessageAsync(discussion.Id,
+            new DiscussionMessageRequest { Content = FirstText, DisplayContent = FirstText, MessageUid = FirstUid },
+            page, world.Discussions, world.Pipeline, new DeviceResolver(), world.Live, activity: null!, world.Events));
+
+        Assert.Equal(202, sent.Status);
+        Assert.Equal("queued", sent.Body.GetProperty("disposition").GetString());
+        Assert.Equal(JsonValueKind.Null, sent.Body.GetProperty("sessionId").ValueKind);
+        Assert.Equal("maintenance_drain", sent.Body.GetProperty("queue").GetProperty("blockedReason").GetString());
+        Assert.Equal(0, world.Gateway.SessionsCreated);
+
+        world.Gateway.MaintenanceDraining = false;
+        using var restarted = world.Restart();
+        await PassAsync(restarted);
+        await PassAsync(restarted);
+
+        Assert.Equal(RecoveryOwner, Assert.Single(world.Gateway.SessionStarts).OnBehalfOf.Id);
+        var message = Assert.Single(world.Gateway.Messages);
+        Assert.Equal(FirstUid, message.MessageUid);
+        Assert.Equal($"q-{FirstUid}", message.Key);
+        Assert.EndsWith(FirstText, message.Content);
+        Assert.Contains(device, message.Content);
+        Assert.Empty(QueueOf(world, discussion));
+    }
+
     private static List<JsonObject> QueueEvents(World world)
         => world.Published.Where(e => e.Name == "session.input-queue.updated").Select(e => e.Data!).ToList();
 
