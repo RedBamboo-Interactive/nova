@@ -2313,7 +2313,7 @@ public static partial class DiscussionEndpoints
             await WaitingItemAsync(id, itemId, WaitingAction.Retry, ctx, store, pipeline)
             ?? await ProxyInputQueueAsync(id, $"/{Uri.EscapeDataString(itemId)}/retry",
                 HttpMethod.Post, ctx, store, redCompute))
-            .WithSummary("Retries one queued input that failed to run. Only a person can retry a first message that waited for an update.");
+            .WithSummary("Retries one queued input that failed to run. Only a person can retry a first message that waited for an update; a page with nobody signed in, only one written that way.");
 
         group.MapPost("/discussions/{id}/input-queue/{itemId}/steer", SteerQueuedInputAsync)
             .WithSummary("Sends one queued input into the running turn without interrupting it. Answers outcome (steering, delivering, delivered or unavailable) and, when unavailable, the reason; the item stays queued.");
@@ -2444,19 +2444,17 @@ public static partial class DiscussionEndpoints
             if (DiscussionApplicationOwner.IsForeign(discussion)) return DiscussionApplicationOwner.Refusal(discussion);
             if (DiscussionMutationPolicy.RejectSend(discussion)) return Closed();
         }
-        // Retry sends a person's words under that person's name, so nobody else may ask for it.
-        if (action == WaitingAction.Retry && (!DiscussionAccessPolicy.IsHumanInitiated(ctx.User)
+        // Retry sends a person's words again, so only whoever could have had them kept may ask for it. An
+        // unsigned page reaches its own ones only: the pipeline knows who wrote the message.
+        if (action == WaitingAction.Retry && (!DiscussionAccessPolicy.MayKeepMessage(ctx.User, discussion.Id)
             || DelegateEndpoints.CallerSessionId(ctx.User) is not null))
-            return Results.Json(new
-            {
-                error = "person_required",
-                message = "Only a person can retry their own waiting message.",
-            }, statusCode: 403);
+            return Results.Json(MessagePipeline.RetryNeedsItsPerson.Body, statusCode: MessagePipeline.RetryNeedsItsPerson.Status);
 
         var reply = action switch
         {
             WaitingAction.Cancel => await pipeline.CancelWaitingAsync(discussion.EntityId, itemId, ctx.RequestAborted),
-            WaitingAction.Retry => await pipeline.RetryWaitingAsync(discussion.EntityId, itemId, UserId(ctx), ctx.RequestAborted),
+            WaitingAction.Retry => await pipeline.RetryWaitingAsync(discussion.EntityId, itemId, UserId(ctx),
+                signedIn: DiscussionAccessPolicy.IsHumanInitiated(ctx.User), ctx.RequestAborted),
             _ => await pipeline.ReadWaitingAsync(discussion.EntityId, itemId, ctx.RequestAborted),
         };
         return Results.Json(reply.Body, statusCode: reply.Status);

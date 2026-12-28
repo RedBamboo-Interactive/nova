@@ -341,6 +341,91 @@ public sealed partial class EventDeliveryQueueTests
         Assert.Empty(QueueOf(world, discussion));
     }
 
+    private static async Task AssertRetryRefusedAsync(World world, DiscussionRead discussion, ClaimsPrincipal caller)
+    {
+        var refused = await ItemAsync(world, discussion, DiscussionEndpoints.WaitingAction.Retry, user: caller);
+        Assert.Equal(403, refused.Status);
+        Assert.Equal("person_required", refused.Body.GetProperty("error").GetString());
+        Assert.Equal("failed", (await OnlyItemAsync(world, discussion)).GetProperty("state").GetString());
+        Assert.Empty(world.Gateway.Messages);
+    }
+
+    [Fact]
+    public async Task An_unsigned_page_retries_its_own_failed_message_and_a_script_a_service_or_an_agent_cannot()
+    {
+        using var world = new World(null);
+        world.Gateway.MaintenanceDraining = true;
+        var discussion = world.Discussion();
+        var page = UnsignedPage(discussion.Id);
+        Assert.Equal(202, (await SayAsync(world, discussion, page)).Status);
+        world.Gateway.MaintenanceDraining = false;
+        Refuse(world, "/ai-session/sessions", HttpStatusCode.Forbidden, """{"error":"refused","message":"Refused for now."}""");
+        await PassAsync(world);
+        Assert.True((await OnlyItemAsync(world, discussion)).GetProperty("error").GetProperty("retryable").GetBoolean());
+
+        var starts = Capture(world, "/ai-session/sessions");
+        foreach (var caller in new[]
+        {
+            new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "local-user"), new Claim("roles", "[\"admin\"]")], "LocalDefault")),
+            Person("service:redcompute"),
+            SignedAgent(world),
+            UnsignedPage(discussion.Id, "codered"),
+        })
+            await AssertRetryRefusedAsync(world, discussion, caller);
+        Assert.Empty(starts);
+
+        var retried = await ItemAsync(world, discussion, DiscussionEndpoints.WaitingAction.Retry, user: page);
+        await PassAsync(world);
+
+        Assert.Equal(200, retried.Status);
+        Assert.Equal("delivered", retried.Body.GetProperty("state").GetString());
+        Assert.Equal(FirstUid, Assert.Single(world.Gateway.Messages).MessageUid);
+        using var start = JsonDocument.Parse(Assert.Single(starts));
+        Assert.Equal("ask", start.RootElement.GetProperty("maxAccessLevel").GetString());
+        Assert.Equal("local-user", (await world.Discussions.GetAsync(discussion.EntityId))!.OwnerId);
+        Assert.Empty(QueueOf(world, discussion));
+    }
+
+    [Fact]
+    public async Task An_unsigned_page_cannot_retry_a_signed_in_persons_message()
+    {
+        using var world = new World(null);
+        world.Gateway.MaintenanceDraining = true;
+        // A local discussion, so the page may read it, and a person who signed in wrote the message.
+        var discussion = world.Discussion();
+        Assert.Equal("queued", (await WriteAsync(world, discussion)).Disposition);
+        await world.Discussions.TrySetStatusAsync(discussion.EntityId, DiscussionStatus.Stopped);
+        world.Gateway.MaintenanceDraining = false;
+
+        await AssertRetryRefusedAsync(world, discussion, UnsignedPage(discussion.Id));
+
+        Assert.Equal(DiscussionStatus.Stopped, (await world.Discussions.GetAsync(discussion.EntityId))!.Status);
+        Assert.Equal(0, world.Gateway.SessionsCreated);
+    }
+
+    [Fact]
+    public async Task An_unsigned_page_cannot_retry_in_a_discussion_a_person_took_over()
+    {
+        using var world = new World(null);
+        world.Gateway.MaintenanceDraining = true;
+        var discussion = world.Discussion();
+        Assert.Equal(202, (await SayAsync(world, discussion, UnsignedPage(discussion.Id))).Status);
+        world.Gateway.MaintenanceDraining = false;
+        await world.Store.PatchAsync(discussion.EntityId, new JsonObject
+        {
+            ["owner_id"] = RecoveryOwner, ["status"] = DiscussionStatus.Stopped,
+        });
+
+        // Below the route: on the installation owner's computer the page may read their discussion.
+        var refused = await world.Pipeline.RetryWaitingAsync(discussion.EntityId, WaitingPersonMessages.ItemId(FirstUid),
+            "local-user", signedIn: false, default);
+
+        Assert.Equal(403, refused.Status);
+        Assert.Equal(DiscussionStatus.Stopped, (await world.Discussions.GetAsync(discussion.EntityId))!.Status);
+        Assert.Equal(0, world.Gateway.SessionsCreated);
+        Assert.Empty(world.Gateway.Messages);
+    }
+
     [Fact]
     public async Task A_message_saved_before_the_sender_was_recorded_is_a_signed_in_persons()
     {

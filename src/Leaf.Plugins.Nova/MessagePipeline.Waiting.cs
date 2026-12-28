@@ -555,6 +555,11 @@ public sealed partial class MessagePipeline
         ["error"] = "queue_item_not_found", ["message"] = "This message is no longer waiting.",
     });
 
+    internal static WaitingReply RetryNeedsItsPerson => new(403, new JsonObject
+    {
+        ["error"] = "person_required", ["message"] = "Only a person can retry their own waiting message.",
+    });
+
     /// <summary>
     /// Takes a waiting message back for good. Decided under the entity gate against a start or a send: either
     /// this comes first and it never runs, or it was already handed to RedCompute and the answer says so.
@@ -589,8 +594,10 @@ public sealed partial class MessagePipeline
     /// <summary>
     /// A person asks again for a message that failed or was stopped: it goes in their own request, so a
     /// provider that needs its owner present sees them. The answer is where the message stands afterwards.
+    /// A page with nobody signed in (<paramref name="signedIn"/> false) may retry only a message written that
+    /// way, and never in a signed-in person's discussion.
     /// </summary>
-    internal async Task<WaitingReply> RetryWaitingAsync(Guid entityId, string itemId, string? presentUserId, CancellationToken ct)
+    internal async Task<WaitingReply> RetryWaitingAsync(Guid entityId, string itemId, string? presentUserId, bool signedIn, CancellationToken ct)
     {
         if (eventInjector is null || WaitingPersonMessages.UidOf(itemId) is not { } uid) return NotWaiting;
         WaitingSend? send = null;
@@ -604,12 +611,13 @@ public sealed partial class MessagePipeline
             var index = queue.FindIndex(item => item.Uid == uid && item.Person is not null);
             if (index < 0) return NotWaiting;
             var person = queue[index].Person!;
+            send = WaitingPersonMessages.Read((await eventInjector.ReadQueuedRecordsAsync(entityId, [queue[index]], ct)).GetValueOrDefault(uid));
+            if (!signedIn && (send is not { HumanInitiated: false } || IsPerson(found.OwnerId))) return RetryNeedsItsPerson;
             if (person is { IsFailed: true, Retryable: false })
                 return new WaitingReply(409, new JsonObject
                 {
                     ["error"] = "not_retryable_state", ["message"] = person.ErrorMessage ?? "This message can't be retried.",
                 });
-            send = WaitingPersonMessages.Read((await eventInjector.ReadQueuedRecordsAsync(entityId, [queue[index]], ct)).GetValueOrDefault(uid));
             current = found;
             resume = person.ErrorCode == SessionStoppedCode;
             if (!person.IsFailed && !WaitingPersonMessages.StoppedByPerson(found)) return null;
