@@ -97,7 +97,9 @@ public sealed partial class EventDeliveryQueueTests
         Assert.Equal(RecoveryOwner, start.OnBehalfOf.Id);
         Assert.Equal(AgentOf(world), start.Actor.EntityId);
         Assert.Equal("agent", start.Cause);
-        Assert.Equal("current-signed-session", Assert.Single(start.Context, item => item.Kind == "session").Id);
+        // Either resume may get there first; the start carries the one that did.
+        Assert.Contains(Assert.Single(start.Context, item => item.Kind == "session").Id,
+            new[] { "current-signed-session", "other-signed-session" });
 
         Assert.Equal(3, world.Gateway.SessionsRequested);
         Assert.Equal(["Please build the thing.", "Next in order."], world.Gateway.Messages.Select(message => message.Text));
