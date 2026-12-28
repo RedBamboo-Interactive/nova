@@ -1574,7 +1574,8 @@ export function useDiscussions(eventResolver?: EventResolver) {
     // The shared queue has already rendered the outgoing bubble. For an idle
     // send, show the running state in the same render cycle instead of waiting
     // for HTTP admission and a later provider lifecycle event.
-    const locallyStartedTurn = !!options?.idempotencyKey && !streamingRef.current[discussionId]
+    // One the page found in its own store may have been answered long ago, so it waits for the answer.
+    const locallyStartedTurn = !!options?.idempotencyKey && !options.recovered && !streamingRef.current[discussionId]
     if (locallyStartedTurn) {
       runtimeReadGenerationRef.current[discussionId] = (runtimeReadGenerationRef.current[discussionId] ?? 0) + 1
       lastSendAtRef.current[discussionId] = Date.now()
@@ -1587,8 +1588,10 @@ export function useDiscussions(eventResolver?: EventResolver) {
     const admissionRead = captureRuntimeRead(discussionId)
 
     // A stopped session resumes on the user's own send, never on an automated
-    // injection. Failure throws so the shared queue keeps the message as failed.
-    if (disc.status === "stopped" && disc.sessionId) {
+    // injection or on a message the page found in its store: the server refuses
+    // that one unless it already has it. Failure throws so the shared queue
+    // keeps the message as failed.
+    if (disc.status === "stopped" && disc.sessionId && !options?.recovered) {
       try {
         await resumeForSend(disc)
       } catch (error) {
@@ -1623,6 +1626,8 @@ export function useDiscussions(eventResolver?: EventResolver) {
     type Admission = {
       success: boolean
       accepted: boolean
+      /** The discussion already had this message: nothing was sent or started. */
+      existing?: boolean
       sessionId?: string
       disposition: "queued" | "delivered"
       queueItemId?: string | null
@@ -1660,7 +1665,7 @@ export function useDiscussions(eventResolver?: EventResolver) {
       )
     }
 
-    if (res.disposition === "delivered") {
+    if (res.disposition === "delivered" && !res.existing) {
       // Actual delivery also supersedes an older admission's lifecycle read,
       // including when the optimistic latch was already set by that send.
       runtimeReadGenerationRef.current[discussionId] = (runtimeReadGenerationRef.current[discussionId] ?? 0) + 1
@@ -1697,12 +1702,13 @@ export function useDiscussions(eventResolver?: EventResolver) {
       clearStreamingLatch(discussionId)
       setDiscussions(prev => applySavedWithoutSession(prev, discussionId))
     }
-    // Waiting confirms that admission did not start this optimistic turn, but
-    // maintenance can also pause input to an already Active provider. Resolve
+    // Waiting confirms that admission did not start this optimistic turn, and so
+    // does a message the discussion already had. But maintenance can also pause
+    // input to an already Active provider. Resolve
     // that distinction from one authorized exact-session snapshot. Do not delay
     // the shared queue acknowledgement or repeatedly poll a blocked input.
-    if (locallyStartedTurn && res.disposition === "queued"
-      && (res.queue?.state === "waiting_for_session" || !!res.queue?.blockedReason)
+    if (locallyStartedTurn && (res.existing || res.disposition === "queued"
+      && (res.queue?.state === "waiting_for_session" || !!res.queue?.blockedReason))
       && admissionRead.sessionId && (!res.sessionId || res.sessionId === admissionRead.sessionId)
       && runtimeReadIsCurrent(discussionId, admissionRead)) {
       void api.get<{ session?: { id: string; status?: string; stopReason?: string | null } }>(

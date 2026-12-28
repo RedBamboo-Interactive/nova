@@ -596,6 +596,10 @@ public static partial class DiscussionEndpoints
         var userId = UserId(ctx);
         if (!DiscussionAccessPolicy.CanRead(discussion, ctx)) return AccessDenied(discussion);
         if (DiscussionApplicationOwner.IsForeign(discussion)) return DiscussionApplicationOwner.Refusal(discussion);
+        var idempotencyKey = ctx.Request.Headers["X-Idempotency-Key"].FirstOrDefault();
+        // Before the closed check: a message taken before the archive was not refused.
+        if (await pipeline.FindSentAsync(discussion, idempotencyKey, request.DisplayContent ?? request.Content, ctx.RequestAborted) is { } sent)
+            return Accepted(sent);
         if (DiscussionMutationPolicy.RejectSend(discussion)) return Closed();
         if (RefuseAgentMessage(ctx, id) is { } refusal) return refusal;
 
@@ -611,8 +615,6 @@ public static partial class DiscussionEndpoints
         var resolved = await devices.ResolveAsync(ua, browserId);
 
         live.NoteDevice(resolved);
-
-        var idempotencyKey = ctx.Request.Headers["X-Idempotency-Key"].FirstOrDefault();
 
         var humanInitiated = DiscussionAccessPolicy.IsHumanInitiated(ctx.User);
         var attendSession = DiscussionAccessPolicy.CanAttendSession(ctx.User);
@@ -685,10 +687,13 @@ public static partial class DiscussionEndpoints
             catch { /* best-effort convergence; reconnect/reselection revalidates */ }
         }
 
-        return Results.Json(new
+        return Accepted(outcome);
+
+        static IResult Accepted(SendMessageOutcome outcome) => Results.Json(new
         {
             success = true,
             accepted = true,
+            existing = outcome.Announced,
             sessionId = outcome.SessionId,
             disposition = outcome.Disposition,
             queueItemId = outcome.QueueItemId,
@@ -2284,7 +2289,7 @@ public static partial class DiscussionEndpoints
             .WithSummary("Posts a message as Nova into a discussion without starting a turn: it is stored, shown and injected into the session as an assistant message. Body: content (required), optional title, audioUrl, senderAgentId, idempotencyKey. The id may be live.");
 
         group.MapPost("/discussions/{id}/message", SendMessageAsync)
-            .WithSummary("Sends a person's message into a discussion. It returns 200 when the provider accepted the turn, or 202 when it was queued: behind a running turn, or, for a person's first message sent while RedCompute drains for an update, until the update is over (queue.blockedReason maintenance_drain), when it starts the session by itself. Body: content, or images or input (at least one); optional delivery, inputMethod, displayContent, messageUid. A signed Agent gets 409 agent_must_post_event: it posts to the event route instead. A discussion whose session is stopped for a reason RedCompute does not resume from on its own (a memory stop, a stop by the person) answers 409 session_stopped and delivers nothing: POST the discussion's resume route first, as the web client does. Use ask instead to wait for the reply.");
+            .WithSummary("Sends a person's message into a discussion. It returns 200 when the provider accepted the turn, or 202 when it was queued: behind a running turn, or, for a person's first message sent while RedCompute drains for an update, until the update is over (queue.blockedReason maintenance_drain), when it starts the session by itself. A message the discussion already took under the same X-Idempotency-Key answers existing true, in any state of the discussion, and starts or announces nothing. Body: content, or images or input (at least one); optional delivery, inputMethod, displayContent, messageUid. A signed Agent gets 409 agent_must_post_event: it posts to the event route instead. A discussion whose session is stopped for a reason RedCompute does not resume from on its own (a memory stop, a stop by the person) answers 409 session_stopped and delivers nothing: POST the discussion's resume route first, as the web client does. Use ask instead to wait for the reply.");
 
         // Discussion-scoped facade over RedCompute's canonical durable queue. The
         // browser never needs to discover or retain the backing session id, while

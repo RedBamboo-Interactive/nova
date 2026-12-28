@@ -183,6 +183,30 @@ async function main() {
       results.push({ scenario: 'ready-idle-admission-grace', legacy, passed: true })
       await page.evaluate(() => { runtimeTest.event('Active'); runtimeTest.event('Idle') })
       await page.waitForFunction(() => !runtimeTest.runtime.isStreaming)
+      // 582f3a8e: the discussion already had the message, so nothing runs and the page must not say so.
+      for (const recovered of [false, true]) {
+        await page.evaluate(recovered => {
+          runtimeTest.status = 'Idle'
+          runtimeTest.admission = { accepted: true, disposition: 'delivered', existing: true, sessionId: 'session-live' }
+          return runtimeTest.runtime.sendMessage('live', 'already there', undefined, { idempotencyKey: 'known', messageUid: 'known-uid', recovered })
+        }, recovered)
+        await page.waitForFunction(() => !runtimeTest.runtime.isStreaming, null, { timeout: 5000 })
+        assert.equal(await page.evaluate(() => runtimeTest.runtime.activeDiscussion.status), 'idle')
+        results.push({ scenario: `existing-message-${recovered ? 'recovered' : 'retried'}`, legacy, passed: true })
+      }
+      // A re-send from the page's own store never lifts a stop. The person's own send does.
+      for (const recovered of [true, false]) {
+        await page.evaluate(() => { runtimeTest.status = 'Stopped'; runtimeTest.posts.length = 0; runtimeTest.replace('session-live', 'stopped') })
+        await page.waitForFunction(() => runtimeTest.runtime.activeDiscussion.status === 'stopped')
+        await page.evaluate(recovered => runtimeTest.runtime.sendMessage('live', 'stopped', undefined,
+          { idempotencyKey: 'stopped', messageUid: 'stopped-uid', recovered }), recovered)
+        const posts = await page.evaluate(() => runtimeTest.posts)
+        assert.equal(posts.some(path => path.endsWith('/resume')), !recovered)
+        assert.equal(posts.filter(path => path.endsWith('/message')).length, 1)
+        results.push({ scenario: `stopped-${recovered ? 'recovered-does-not-resume' : 'own-send-resumes'}`, legacy, passed: true })
+      }
+      await page.evaluate(() => { runtimeTest.status = 'Idle'; runtimeTest.replace('session-live'); runtimeTest.event('Active'); runtimeTest.event('Idle') })
+      await page.waitForFunction(() => !runtimeTest.runtime.isStreaming && runtimeTest.runtime.activeDiscussion.status === 'idle')
       for (const reason of ['maintenance_drain', 'active_turn']) {
         await page.evaluate(reason => {
           runtimeTest.status = 'Active'

@@ -11,6 +11,7 @@ import "../approval-surface/fixture.css"
 const discussion = { id: "live", entityId: "entity", title: "LIVE fixture", titleSource: "system", sessionId: "session-live", status: "idle", type: "live", createdAt: "2026-10-02T12:00:00Z", lastActivity: "2026-10-02T12:00:00Z", messageCount: 0, lastReadAt: null, conversationRevision: 0, readConversationRevision: 0, agentId: "agent" } as const
 const test = { status: "Active", hold: false, pending: [] as (() => void)[], runtime: null as ReturnType<typeof useDiscussions> | null,
   listStatus: "idle" as "idle" | "archived",
+  posts: [] as string[],
   admission: { accepted: true, disposition: "queued" } as Record<string, unknown>,
   holdAdmission: false, pendingAdmission: [] as (() => void)[],
   holdAuthority: false, pendingAuthority: [] as (() => void)[], authorityReads: 0, unavailableAuthority: false,
@@ -19,7 +20,7 @@ const test = { status: "Active", hold: false, pending: [] as (() => void)[], run
     if (test.holdAdmission) await new Promise<void>(resolve => test.pendingAdmission.push(resolve))
     return admission
   },
-  replace: (sessionId: string, status: "idle" | "archived" = "idle") => setDiscussionList([{ ...discussion, sessionId, status }]),
+  replace: (sessionId: string, status: "idle" | "stopped" | "archived" = "idle") => setDiscussionList([{ ...discussion, sessionId, status }]),
   legacy: new URLSearchParams(location.search).has("legacy"),
   compact: new URLSearchParams(location.search).has("compact"),
   projection: "compact-v1", epoch: "fixture/epoch+1", historyPaths: [] as string[],
@@ -84,8 +85,8 @@ Object.assign(api, {
     }
     return { discussion, messages: [] }
   },
-  post: () => test.admit(),
-  postWithHeaders: () => test.admit(),
+  post: (path: string) => { test.posts.push(path); return test.admit() },
+  postWithHeaders: (path: string) => { test.posts.push(path); return test.admit() },
   put: async () => ({ ...discussion }),
 })
 setDiscussionList([{ ...discussion }])

@@ -16,7 +16,7 @@ public sealed record SendMessageOutcome(
     /// <summary>RedCompute's HTTP status when it was RedCompute that refused the message; null for Nova's own refusals.</summary>
     internal int? Status { get; init; }
 
-    /// <summary>True when this message went out earlier, from the discussion's queue, and was announced then.</summary>
+    /// <summary>True when an earlier or concurrent send of this message took it, and announces it.</summary>
     internal bool Announced { get; init; }
 }
 
@@ -776,6 +776,7 @@ public sealed partial class MessagePipeline(
         var hasImages = images is { Length: > 0 };
         var hasAttachments = claimedAttachments.Length > 0;
         var acceptedMessageUid = messageUid ?? Guid.NewGuid().ToString("N");
+        bool recorded;
         var visibleContent = displayContent ?? content;
         // Exactly what the agent read ahead of this message, so Message Info can show it later.
         // last_context_json is overwritten every turn; this copy stays with its own message.
@@ -809,7 +810,7 @@ public sealed partial class MessagePipeline(
                 downloadUrl = attachment.GetProperty("downloadUrl").GetString(),
             }).ToArray();
 
-            await PersistUserMessageAsync(discussion.EntityId, visibleContent, new JsonObject
+            recorded = await PersistUserMessageAsync(discussion.EntityId, visibleContent, new JsonObject
             {
                 ["parts_json"] = JsonSerializer.Serialize(parts, JsonOptions),
                 ["source"] = disposition == "delivered" ? "user-message" : "queued-user-message",
@@ -831,7 +832,7 @@ public sealed partial class MessagePipeline(
                 parts.Add(new { type = "image", assetId = asset.AssetId, url = asset.Url, mediaType = img.MediaType });
             }
 
-            await PersistUserMessageAsync(discussion.EntityId, visibleContent, new JsonObject
+            recorded = await PersistUserMessageAsync(discussion.EntityId, visibleContent, new JsonObject
             {
                 ["parts_json"] = JsonSerializer.Serialize(parts, JsonOptions),
                 ["source"] = disposition == "delivered" ? "user-message" : "queued-user-message",
@@ -844,7 +845,7 @@ public sealed partial class MessagePipeline(
             // Persist every durably accepted user message. Queued records stay hidden
             // until their stable uid appears in RedCompute's transcript; they retain
             // Nova's clean display text and attachment metadata for that later merge.
-            await PersistUserMessageAsync(discussion.EntityId, visibleContent, new JsonObject
+            recorded = await PersistUserMessageAsync(discussion.EntityId, visibleContent, new JsonObject
             {
                 ["source"] = disposition == "delivered" ? "user-message" : "queued-user-message",
                 ["uid"] = acceptedMessageUid,
@@ -855,7 +856,8 @@ public sealed partial class MessagePipeline(
         // Events their senders held for this session's next turn join the one this message starts.
         if (eventInjector is not null) await eventInjector.ReleaseHeldQuietlyAsync(discussion.EntityId, ct);
         return new(true, sessionId, null, null, metadata, acceptedMessageUid,
-            disposition, queueItemId, queue, item);
+            disposition, queueItemId, queue, item)
+        { Announced = !recorded };
     }
 
     /// <summary>
@@ -943,13 +945,31 @@ public sealed partial class MessagePipeline(
         }
     }
 
-    private Task PersistUserMessageAsync(Guid discussionEntityId, string content,
+    /// <summary>
+    /// The answer for a message this discussion already took under the same key, or null. A client that never
+    /// saw the first answer sends it again, however much later. RedCompute forgets a delivered key after a day
+    /// and with the session, so Nova's own record decides, before anything is resumed, sent or announced.
+    /// </summary>
+    internal async Task<SendMessageOutcome?> FindSentAsync(DiscussionRead discussion, string? idempotencyKey,
+        string visibleContent, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(idempotencyKey)
+            || await store.FindMessageByKeyAsync(discussion.EntityId, UserMessageKey(idempotencyKey), ct) is not { } sent
+            || !string.Equals(sent.Content, visibleContent, StringComparison.Ordinal))
+            return null;
+        return new(true, discussion.SessionId, null, null, MessageUid: sent.Metadata["uid"]?.GetValue<string>(),
+            Disposition: sent.Metadata["source"]?.GetValue<string>() == "user-message" ? "delivered" : "queued")
+        { Announced = true };
+    }
+
+    private static string UserMessageKey(string keyOrUid) => $"message:{keyOrUid}";
+
+    /// <summary>False when the discussion already holds this message.</summary>
+    private Task<bool> PersistUserMessageAsync(Guid discussionEntityId, string content,
         JsonObject metadata, string messageUid, string? userId, string? idempotencyKey,
         CancellationToken ct)
     {
-        var key = string.IsNullOrWhiteSpace(idempotencyKey)
-            ? $"message:{messageUid}"
-            : $"message:{idempotencyKey}";
+        var key = UserMessageKey(string.IsNullOrWhiteSpace(idempotencyKey) ? messageUid : idempotencyKey);
         return store.PostMessageIdempotentAsync(
             discussionEntityId, "user", content, metadata, key, userId, ct);
     }

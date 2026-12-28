@@ -732,6 +732,8 @@ public sealed partial class EventDeliveryQueueTests
     private sealed class Gateway : IComputeGateway
     {
         private readonly Dictionary<string, string> admittedKeys = [];
+        /// <summary>RedCompute deletes a delivered message's receipt after 24 hours.</summary>
+        public void ForgetReceipts() { lock (Messages) admittedKeys.Clear(); }
         public TaskCompletionSource? CreationGate { get; set; }
         public TaskCompletionSource? MessageGate { get; set; }
         public bool MaintenanceDraining { get; set; }

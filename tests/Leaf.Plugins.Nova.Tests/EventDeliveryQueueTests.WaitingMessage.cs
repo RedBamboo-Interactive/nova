@@ -191,7 +191,7 @@ public sealed partial class EventDeliveryQueueTests
         request.Request.Headers["X-Idempotency-Key"] = $"q-{uid}";
         return Answer(await DiscussionEndpoints.SendMessageAsync(discussion.Id,
             new DiscussionMessageRequest { Content = FirstText, DisplayContent = FirstText, MessageUid = uid },
-            request, world.Discussions, world.Pipeline, new DeviceResolver(), world.Live, activity: null!, world.Events));
+            request, world.Discussions, world.Pipeline, new DeviceResolver(), world.Live, new DiscussionActivity(world.Live), world.Events));
     }
 
     [Theory]

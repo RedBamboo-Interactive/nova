@@ -1055,15 +1055,29 @@ public sealed class DiscussionStore(
         => DiscussionEntityGate.RunAsync(entityId, async () =>
         {
             await RequireNovaOwnedAsync(entityId, ct);
-            var existing = await discussions.GetMessagesAsync(entityId, ct: ct);
-            if (existing.Any(message => message.Metadata["idempotency_key"] is JsonValue value
-                && value.TryGetValue<string>(out var key)
-                && string.Equals(key, idempotencyKey, StringComparison.Ordinal)))
-                return false;
+            if (await FindMessageByKeyAsync(entityId, idempotencyKey, ct) is not null) return false;
             metadata["idempotency_key"] = idempotencyKey;
             await discussions.PostAsync(entityId, role, content, metadata, userId, ct);
             return true;
         }, ct);
+
+    /// <summary>The discussion's record written under this idempotency key, however old, or null.</summary>
+    public async Task<DiscussionMessage?> FindMessageByKeyAsync(Guid entityId, string idempotencyKey, CancellationToken ct = default)
+    {
+        const int pageSize = 1000;
+        long afterId = 0;
+        while (true)
+        {
+            var page = await discussions.GetMessagesAsync(entityId, limit: pageSize, afterId: afterId, ct: ct);
+            var found = page.FirstOrDefault(message => message.Metadata["idempotency_key"] is JsonValue value
+                && value.TryGetValue<string>(out var key)
+                && string.Equals(key, idempotencyKey, StringComparison.Ordinal));
+            if (found is not null || page.Count < pageSize) return found;
+            var nextId = page[^1].Id;
+            if (nextId <= afterId) throw new InvalidOperationException("Discussion message lookup did not advance");
+            afterId = nextId;
+        }
+    }
 
     /// <summary>
     /// Persists one proactive assistant message and advances the conversation
