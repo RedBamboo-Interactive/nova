@@ -1049,33 +1049,53 @@ public sealed class DiscussionStore(
             await discussions.PostAsync(entityId, role, content, metadata, userId, ct);
         }, ct);
 
+    /// <param name="notBefore">No earlier record can carry this key; see <see cref="FindMessageByKeyAsync"/>.</param>
     public Task<bool> PostMessageIdempotentAsync(Guid entityId, string role, string content,
         JsonObject metadata, string idempotencyKey, string? userId = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default, DateTimeOffset? notBefore = null)
         => DiscussionEntityGate.RunAsync(entityId, async () =>
         {
             await RequireNovaOwnedAsync(entityId, ct);
-            if (await FindMessageByKeyAsync(entityId, idempotencyKey, ct) is not null) return false;
+            if (await FindMessageByKeyAsync(entityId, idempotencyKey, notBefore, ct) is not null) return false;
             metadata["idempotency_key"] = idempotencyKey;
             await discussions.PostAsync(entityId, role, content, metadata, userId, ct);
             return true;
         }, ct);
 
-    /// <summary>The discussion's record written under this idempotency key, however old, or null.</summary>
-    public async Task<DiscussionMessage?> FindMessageByKeyAsync(Guid entityId, string idempotencyKey, CancellationToken ct = default)
+    /// <summary>
+    /// The discussion's record written under this idempotency key, however old, or null. The key has no index,
+    /// so without <paramref name="notBefore"/> this reads the whole discussion, over 100 ms for a long one.
+    /// With it, only what was recorded since: next to nothing for a message sent just now.
+    /// </summary>
+    public async Task<DiscussionMessage?> FindMessageByKeyAsync(Guid entityId, string idempotencyKey,
+        DateTimeOffset? notBefore = null, CancellationToken ct = default)
     {
         const int pageSize = 1000;
+        var from = notBefore is { } time ? new DiscussionMessagePageBoundary(time, 0) : null;
         long afterId = 0;
+        long? beforeId = null;
         while (true)
         {
-            var page = await discussions.GetMessagesAsync(entityId, limit: pageSize, afterId: afterId, ct: ct);
-            var found = page.FirstOrDefault(message => message.Metadata["idempotency_key"] is JsonValue value
+            IReadOnlyList<DiscussionMessage> messages;
+            bool more;
+            if (from is null)
+            {
+                messages = await discussions.GetMessagesAsync(entityId, limit: pageSize, afterId: afterId, ct: ct);
+                more = messages.Count == pageSize;
+                if (more) afterId = messages[^1].Id;
+            }
+            else
+            {
+                var page = await discussions.GetMessagePageAsync(entityId,
+                    new DiscussionMessagePageRequest(pageSize, BeforeId: beforeId, FromInclusive: from), ct);
+                messages = page.Messages;
+                more = page.HasEarlier && messages.Count > 0;
+                if (more) beforeId = messages[0].Id;
+            }
+            var found = messages.FirstOrDefault(message => message.Metadata["idempotency_key"] is JsonValue value
                 && value.TryGetValue<string>(out var key)
                 && string.Equals(key, idempotencyKey, StringComparison.Ordinal));
-            if (found is not null || page.Count < pageSize) return found;
-            var nextId = page[^1].Id;
-            if (nextId <= afterId) throw new InvalidOperationException("Discussion message lookup did not advance");
-            afterId = nextId;
+            if (found is not null || !more) return found;
         }
     }
 

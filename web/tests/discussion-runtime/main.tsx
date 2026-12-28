@@ -12,6 +12,7 @@ const discussion = { id: "live", entityId: "entity", title: "LIVE fixture", titl
 const test = { status: "Active", hold: false, pending: [] as (() => void)[], runtime: null as ReturnType<typeof useDiscussions> | null,
   listStatus: "idle" as "idle" | "archived",
   posts: [] as string[],
+  sent: undefined as { ageMs?: number } | undefined,
   admission: { accepted: true, disposition: "queued" } as Record<string, unknown>,
   holdAdmission: false, pendingAdmission: [] as (() => void)[],
   holdAuthority: false, pendingAuthority: [] as (() => void)[], authorityReads: 0, unavailableAuthority: false,
@@ -86,7 +87,7 @@ Object.assign(api, {
     return { discussion, messages: [] }
   },
   post: (path: string) => { test.posts.push(path); return test.admit() },
-  postWithHeaders: (path: string) => { test.posts.push(path); return test.admit() },
+  postWithHeaders: (path: string, body: { ageMs?: number }) => { test.posts.push(path); test.sent = body; return test.admit() },
   put: async () => ({ ...discussion }),
 })
 setDiscussionList([{ ...discussion }])

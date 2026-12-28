@@ -134,6 +134,9 @@ public class DiscussionMessageRequest
     public string? Delivery { get; set; }
     public string? DisplayContent { get; set; }
     public string? MessageUid { get; set; }
+    /// <summary>How long ago the person first sent this message, by the client's own clock. Bounds the search
+    /// for a copy Nova already has; without it the whole discussion is read.</summary>
+    public long? AgeMs { get; set; }
     /// <summary>What the client knows of the attachments in <see cref="Input"/>, only shown if the message has to wait.</summary>
     public SentAttachmentDto[]? Attachments { get; set; }
 }
@@ -586,6 +589,15 @@ public static partial class DiscussionEndpoints
         return Results.Json(info, statusCode: status);
     }
 
+    /// <summary>
+    /// The earliest time Nova can have recorded a message of this age. The margin covers a client clock that was
+    /// corrected in between. Null, so everything is searched, for an age that is missing or makes no sense.
+    /// </summary>
+    internal static DateTimeOffset? EarliestRecord(long? ageMs, DateTimeOffset now)
+        => ageMs is >= 0 and <= 10L * 365 * 24 * 60 * 60 * 1000
+            ? now - TimeSpan.FromMilliseconds(ageMs.Value) - TimeSpan.FromMinutes(5)
+            : null;
+
     /// <summary>A person's message from a page. Who counts as one is decided here, from the request's identity.</summary>
     internal static async Task<IResult> SendMessageAsync(string id, DiscussionMessageRequest request, HttpContext ctx,
         DiscussionStore store, MessagePipeline pipeline, DeviceResolver devices, LiveEvents live, DiscussionActivity activity,
@@ -597,8 +609,9 @@ public static partial class DiscussionEndpoints
         if (!DiscussionAccessPolicy.CanRead(discussion, ctx)) return AccessDenied(discussion);
         if (DiscussionApplicationOwner.IsForeign(discussion)) return DiscussionApplicationOwner.Refusal(discussion);
         var idempotencyKey = ctx.Request.Headers["X-Idempotency-Key"].FirstOrDefault();
+        var notBefore = EarliestRecord(request.AgeMs, DateTimeOffset.UtcNow);
         // Before the closed check: a message taken before the archive was not refused.
-        if (await pipeline.FindSentAsync(discussion, idempotencyKey, request.DisplayContent ?? request.Content, ctx.RequestAborted) is { } sent)
+        if (await pipeline.FindSentAsync(discussion, idempotencyKey, request.DisplayContent ?? request.Content, notBefore, ctx.RequestAborted) is { } sent)
             return Accepted(sent);
         if (DiscussionMutationPolicy.RejectSend(discussion)) return Closed();
         if (RefuseAgentMessage(ctx, id) is { } refusal) return refusal;
@@ -627,14 +640,14 @@ public static partial class DiscussionEndpoints
                 idempotencyKey, request.DisplayContent, request.MessageUid,
                 humanInitiated: humanInitiated, cause: cause,
                 callerSessionId: DelegateEndpoints.CallerSessionId(ctx.User), attendSession: attendSession,
-                senderName: ctx.User.FindFirstValue("name"), attachments: request.Attachments, mayWait: mayWait)
+                senderName: ctx.User.FindFirstValue("name"), attachments: request.Attachments, mayWait: mayWait, notBefore: notBefore)
             : await pipeline.SendAsync(
                 discussion, userId, request.Content, request.Images, resolved,
                 request.InputMethod ?? "typed", request.Delivery,
                 idempotencyKey, request.DisplayContent, request.MessageUid,
                 humanInitiated: humanInitiated, cause: cause,
                 callerSessionId: DelegateEndpoints.CallerSessionId(ctx.User), attendSession: attendSession,
-                mayWait: mayWait, senderName: ctx.User.FindFirstValue("name"));
+                mayWait: mayWait, senderName: ctx.User.FindFirstValue("name"), notBefore: notBefore);
 
         if (!outcome.Success)
         {

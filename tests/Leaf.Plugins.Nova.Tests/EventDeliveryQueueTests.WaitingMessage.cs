@@ -184,13 +184,13 @@ public sealed partial class EventDeliveryQueueTests
 
     /// <summary>Through the message route, as the caller's identity makes it.</summary>
     private static async Task<(int Status, JsonElement Body)> SayAsync(World world, DiscussionRead discussion, ClaimsPrincipal caller,
-        string uid = FirstUid, string? userAgent = null)
+        string uid = FirstUid, string? userAgent = null, TimeSpan? age = null)
     {
         var request = ContextOf(caller);
         if (userAgent is not null) request.Request.Headers.UserAgent = userAgent;
         request.Request.Headers["X-Idempotency-Key"] = $"q-{uid}";
         return Answer(await DiscussionEndpoints.SendMessageAsync(discussion.Id,
-            new DiscussionMessageRequest { Content = FirstText, DisplayContent = FirstText, MessageUid = uid },
+            new DiscussionMessageRequest { Content = FirstText, DisplayContent = FirstText, MessageUid = uid, AgeMs = (long?)age?.TotalMilliseconds },
             request, world.Discussions, world.Pipeline, new DeviceResolver(), world.Live, new DiscussionActivity(world.Live), world.Events));
     }
 

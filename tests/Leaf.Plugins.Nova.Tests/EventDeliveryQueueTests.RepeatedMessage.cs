@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Leaf.Plugins.Nova.Endpoints;
 using Leaf.Sdk.Services;
 using Xunit;
 
@@ -105,6 +106,64 @@ public sealed partial class EventDeliveryQueueTests
         Assert.Equal(1001, world.Stream.Snapshot().Length);
         Assert.True(IsRepeat(again.Body));
     }
+
+    /// <summary>A long discussion: written over the last days, nothing in the last hour.</summary>
+    private static async Task<World> LongAsync(int records)
+    {
+        var world = new World("session-1");
+        await world.Discussions.PatchAsync(world.Entity.Id, new JsonObject { ["owner_id"] = RecoveryOwner });
+        for (var i = 0; i < records; i++)
+        {
+            world.Stream.WriteTime = DateTimeOffset.UtcNow.AddHours(-1).AddMinutes(i - records);
+            await world.Stream.PostAsync(world.Entity.Id, "system", "note", new JsonObject { ["source"] = "event:insights" });
+        }
+        world.Stream.WriteTime = null;
+        return world;
+    }
+
+    [Fact]
+    public async Task A_message_sent_now_does_not_read_a_long_discussion()
+    {
+        using var world = await LongAsync(2500);
+        world.Stream.RecordsRead = 0;
+
+        var sent = await SayAsync(world, world.Discussion(), NovaPageOf(RecoveryOwner, world.Discussion().Id), age: TimeSpan.FromSeconds(1));
+
+        Assert.Equal(200, sent.Status);
+        Assert.False(IsRepeat(sent.Body));
+        Assert.Single(world.Gateway.Messages);
+        Assert.Equal(0, world.Stream.RecordsRead); // neither before the send nor when it is stored
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2500)] // more than one read returns, all since the message
+    public async Task A_repeat_from_yesterday_is_found_by_its_age(int since)
+    {
+        using var world = await LongAsync(1200);
+        world.Gateway.JudgesKeysByIntent = true;
+        var page = NovaPageOf(RecoveryOwner, world.Discussion().Id);
+        world.Stream.WriteTime = DateTimeOffset.UtcNow.AddDays(-1);
+        await SayAsync(world, world.Discussion(), page, age: TimeSpan.Zero);
+        world.Stream.WriteTime = null;
+        for (var i = 0; i < since; i++)
+            await world.Stream.PostAsync(world.Entity.Id, "system", "note", new JsonObject { ["source"] = "event:insights" });
+        world.Gateway.ForgetReceipts();
+
+        // The phone's clock was put back by two minutes in between, so the age it reports is short.
+        var again = await SayAsync(world, world.Discussion(), page, age: TimeSpan.FromDays(1) - TimeSpan.FromMinutes(2));
+
+        Assert.True(IsRepeat(again.Body));
+        Assert.Single(world.Gateway.Messages);
+        Assert.Single(world.Stream.Snapshot(), r => r.Role == "user");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(-1L)]
+    [InlineData(long.MaxValue)]
+    public void An_age_that_makes_no_sense_bounds_nothing(long? ageMs)
+        => Assert.Null(DiscussionEndpoints.EarliestRecord(ageMs, DateTimeOffset.UtcNow));
 
     [Fact]
     public async Task Two_sends_of_one_message_in_flight_together_are_announced_once()

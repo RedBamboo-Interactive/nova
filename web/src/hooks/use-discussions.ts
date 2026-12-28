@@ -1636,11 +1636,15 @@ export function useDiscussions(eventResolver?: EventResolver) {
       messageUid?: string | null
     }
 
+    // The server looks for an earlier copy of this message only in what it recorded since. An age, not a
+    // time: the two clocks need not agree.
+    const sentAt = Date.parse(options?.createdAt ?? "")
+    const ageMs = Number.isNaN(sentAt) ? undefined : Math.max(0, Date.now() - sentAt)
     // The attachments' names and types are only shown if this message has to wait for a session.
     const body = input
-      ? { input, inputMethod: options?.inputMethod, delivery: options?.delivery, displayContent, messageUid: options?.messageUid,
+      ? { input, inputMethod: options?.inputMethod, delivery: options?.delivery, displayContent, messageUid: options?.messageUid, ageMs,
           attachments: attachments?.map(({ id, kind, name, mediaType, size }) => ({ id, kind, name, mediaType, size })) }
-      : { content, images, inputMethod: options?.inputMethod, delivery: options?.delivery, displayContent, messageUid: options?.messageUid }
+      : { content, images, inputMethod: options?.inputMethod, delivery: options?.delivery, displayContent, messageUid: options?.messageUid, ageMs }
     let res: Admission
     try {
       res = options?.idempotencyKey

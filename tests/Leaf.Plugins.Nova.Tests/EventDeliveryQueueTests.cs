@@ -661,6 +661,10 @@ public sealed partial class EventDeliveryQueueTests
         private long lastId;
         /// <summary>The kernel refuses every write until cleared.</summary>
         public bool FailPosts { get; set; }
+        /// <summary>When the next records are written, if not now.</summary>
+        public DateTimeOffset? WriteTime { get; set; }
+        /// <summary>How many records readers were handed.</summary>
+        public int RecordsRead;
 
         /// <summary>What readers see: records marked as rolled back are gone.</summary>
         public DiscussionMessage[] Snapshot() { lock (records) return records.ToArray(); }
@@ -668,7 +672,7 @@ public sealed partial class EventDeliveryQueueTests
         public Task PostAsync(Guid discussionId, string role, string content, JsonObject? metadata = null, string? userId = null, CancellationToken ct = default)
         {
             if (FailPosts) throw new IOException("Simulated full disk");
-            lock (records) records.Add(new(++lastId, discussionId, role, content, metadata ?? new JsonObject(), DateTimeOffset.UtcNow));
+            lock (records) records.Add(new(++lastId, discussionId, role, content, metadata ?? new JsonObject(), WriteTime ?? DateTimeOffset.UtcNow));
             return Task.CompletedTask;
         }
 
@@ -681,7 +685,31 @@ public sealed partial class EventDeliveryQueueTests
         {
             await Task.Yield();
             lock (records)
-                return records.Where(r => r.DiscussionId == discussionId && r.Id > afterId).OrderBy(r => r.Id).Take(limit).ToArray();
+                return Read(records.Where(r => r.DiscussionId == discussionId && r.Id > afterId).OrderBy(r => r.Id).Take(limit));
+        }
+
+        /// <summary>As the kernel: the newest records in the bounds, handed over oldest first.</summary>
+        public async Task<DiscussionMessagePage> GetMessagePageAsync(Guid discussionId, DiscussionMessagePageRequest request, CancellationToken ct = default)
+        {
+            Assert.Null(request.AfterId);
+            Assert.Null(request.ToExclusive);
+            await Task.Yield();
+            lock (records)
+            {
+                var rows = records.Where(r => r.DiscussionId == discussionId
+                    && (request.BeforeId is not { } before || r.Id < before)
+                    && (request.FromInclusive is not { } from || r.CreatedAt > from.CreatedAt
+                        || r.CreatedAt == from.CreatedAt && r.Id >= from.Id)).OrderBy(r => r.Id).ToArray();
+                var page = Read(rows.TakeLast(request.Limit));
+                return new(page, rows.Length > page.Length, false, page.FirstOrDefault()?.Id, page.LastOrDefault()?.Id);
+            }
+        }
+
+        private DiscussionMessage[] Read(IEnumerable<DiscussionMessage> rows)
+        {
+            var read = rows.ToArray();
+            Interlocked.Add(ref RecordsRead, read.Length);
+            return read;
         }
 
         public Task<IReadOnlyList<LeafRecord>> GetReactionsAsync(Guid discussionId, DateTimeOffset? since = null, int limit = 1000, CancellationToken ct = default)

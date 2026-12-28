@@ -339,11 +339,12 @@ public sealed partial class MessagePipeline(
         string? requestedMessageUid = null,
         CancellationToken ct = default, bool humanInitiated = true, string? cause = null,
         string? callerSessionId = null, bool attendSession = false, bool dedicatedTurn = false,
-        string? requiredSessionId = null, bool? mayWait = null, string? senderName = null)
+        string? requiredSessionId = null, bool? mayWait = null, string? senderName = null,
+        DateTimeOffset? notBefore = null)
         => SendCoreAsync(discussion, userId, content, images, null, device, input,
             delivery, idempotencyKey, displayContent, persistUserMessage: true,
             requestedMessageUid, ct, humanInitiated, cause, callerSessionId, attendSession, dedicatedTurn,
-            requiredSessionId, mayWait ?? humanInitiated, senderName);
+            requiredSessionId, mayWait ?? humanInitiated, senderName, notBefore: notBefore);
 
     /// <summary>
     /// Starts a real discussion turn while keeping its bootstrap instruction out of
@@ -396,7 +397,7 @@ public sealed partial class MessagePipeline(
         string? requestedMessageUid = null,
         CancellationToken ct = default, bool humanInitiated = true, string? cause = null,
         string? callerSessionId = null, bool attendSession = false, string? senderName = null,
-        SentAttachmentDto[]? attachments = null, bool? mayWait = null)
+        SentAttachmentDto[]? attachments = null, bool? mayWait = null, DateTimeOffset? notBefore = null)
     {
         var content = string.Join("\n", parts
             .Where(part => string.Equals(part.Type, "text", StringComparison.OrdinalIgnoreCase))
@@ -404,7 +405,7 @@ public sealed partial class MessagePipeline(
         return SendCoreAsync(discussion, userId, content, null, parts, device, input,
             delivery, idempotencyKey, displayContent, persistUserMessage: true,
             requestedMessageUid, ct, humanInitiated, cause, callerSessionId, attendSession,
-            mayWait: mayWait ?? humanInitiated, senderName: senderName, attachments: attachments);
+            mayWait: mayWait ?? humanInitiated, senderName: senderName, attachments: attachments, notBefore: notBefore);
     }
 
     private async Task<SendMessageOutcome> SendCoreAsync(
@@ -415,7 +416,7 @@ public sealed partial class MessagePipeline(
         CancellationToken ct = default, bool humanInitiated = true, string? cause = null,
         string? callerSessionId = null, bool attendSession = false, bool dedicatedTurn = false,
         string? requiredSessionId = null, bool mayWait = false, string? senderName = null,
-        SentAttachmentDto[]? attachments = null, WaitingSend? waiting = null)
+        SentAttachmentDto[]? attachments = null, WaitingSend? waiting = null, DateTimeOffset? notBefore = null)
     {
         // Endpoint checks provide the immediate 409, while this authoritative
         // re-read protects every internal caller that sends by explicit record.
@@ -816,7 +817,7 @@ public sealed partial class MessagePipeline(
                 ["source"] = disposition == "delivered" ? "user-message" : "queued-user-message",
                 ["uid"] = acceptedMessageUid,
                 [NovaMessageContext.RecordKey] = injectedContext.DeepClone(),
-            }, acceptedMessageUid, userId, idempotencyKey, ct);
+            }, acceptedMessageUid, userId, idempotencyKey, notBefore, ct);
         }
         else if (hasImages)
         {
@@ -838,7 +839,7 @@ public sealed partial class MessagePipeline(
                 ["source"] = disposition == "delivered" ? "user-message" : "queued-user-message",
                 ["uid"] = acceptedMessageUid,
                 [NovaMessageContext.RecordKey] = injectedContext.DeepClone(),
-            }, acceptedMessageUid, userId, idempotencyKey, ct);
+            }, acceptedMessageUid, userId, idempotencyKey, notBefore, ct);
         }
         else
         {
@@ -850,7 +851,7 @@ public sealed partial class MessagePipeline(
                 ["source"] = disposition == "delivered" ? "user-message" : "queued-user-message",
                 ["uid"] = acceptedMessageUid,
                 [NovaMessageContext.RecordKey] = injectedContext.DeepClone(),
-            }, acceptedMessageUid, userId, idempotencyKey, ct);
+            }, acceptedMessageUid, userId, idempotencyKey, notBefore, ct);
         }
 
         // Events their senders held for this session's next turn join the one this message starts.
@@ -951,10 +952,10 @@ public sealed partial class MessagePipeline(
     /// and with the session, so Nova's own record decides, before anything is resumed, sent or announced.
     /// </summary>
     internal async Task<SendMessageOutcome?> FindSentAsync(DiscussionRead discussion, string? idempotencyKey,
-        string visibleContent, CancellationToken ct)
+        string visibleContent, DateTimeOffset? notBefore, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(idempotencyKey)
-            || await store.FindMessageByKeyAsync(discussion.EntityId, UserMessageKey(idempotencyKey), ct) is not { } sent
+            || await store.FindMessageByKeyAsync(discussion.EntityId, UserMessageKey(idempotencyKey), notBefore, ct) is not { } sent
             || !string.Equals(sent.Content, visibleContent, StringComparison.Ordinal))
             return null;
         return new(true, discussion.SessionId, null, null, MessageUid: sent.Metadata["uid"]?.GetValue<string>(),
@@ -967,11 +968,11 @@ public sealed partial class MessagePipeline(
     /// <summary>False when the discussion already holds this message.</summary>
     private Task<bool> PersistUserMessageAsync(Guid discussionEntityId, string content,
         JsonObject metadata, string messageUid, string? userId, string? idempotencyKey,
-        CancellationToken ct)
+        DateTimeOffset? notBefore, CancellationToken ct)
     {
         var key = UserMessageKey(string.IsNullOrWhiteSpace(idempotencyKey) ? messageUid : idempotencyKey);
         return store.PostMessageIdempotentAsync(
-            discussionEntityId, "user", content, metadata, key, userId, ct);
+            discussionEntityId, "user", content, metadata, key, userId, ct, notBefore);
     }
 
     public async Task<(string? Outfit, string? Asset)> ResolveOutfitContextAsync(string? agentId, CancellationToken ct = default)

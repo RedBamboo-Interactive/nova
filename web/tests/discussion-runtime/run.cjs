@@ -188,8 +188,12 @@ async function main() {
         await page.evaluate(recovered => {
           runtimeTest.status = 'Idle'
           runtimeTest.admission = { accepted: true, disposition: 'delivered', existing: true, sessionId: 'session-live' }
-          return runtimeTest.runtime.sendMessage('live', 'already there', undefined, { idempotencyKey: 'known', messageUid: 'known-uid', recovered })
+          return runtimeTest.runtime.sendMessage('live', 'already there', undefined, { idempotencyKey: 'known', messageUid: 'known-uid', recovered,
+            createdAt: new Date(Date.now() - 86_400_000).toISOString() })
         }, recovered)
+        // The server is told how old the message is, so it need not read the whole discussion.
+        const ageMs = await page.evaluate(() => runtimeTest.sent.ageMs)
+        assert.ok(ageMs >= 86_400_000 && ageMs < 86_460_000, `a day old, was ${ageMs}`)
         await page.waitForFunction(() => !runtimeTest.runtime.isStreaming, null, { timeout: 5000 })
         assert.equal(await page.evaluate(() => runtimeTest.runtime.activeDiscussion.status), 'idle')
         results.push({ scenario: `existing-message-${recovered ? 'recovered' : 'retried'}`, legacy, passed: true })
