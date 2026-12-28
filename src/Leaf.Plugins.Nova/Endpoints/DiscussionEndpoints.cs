@@ -616,6 +616,7 @@ public static partial class DiscussionEndpoints
 
         var humanInitiated = DiscussionAccessPolicy.IsHumanInitiated(ctx.User);
         var attendSession = DiscussionAccessPolicy.CanAttendSession(ctx.User);
+        var mayWait = DiscussionAccessPolicy.MayKeepMessage(ctx.User, discussion.Id);
         var cause = NovaComputeProvenance.RequestCause(ctx, discussion.OwnerId);
         var outcome = request.Input is { Length: > 0 }
             ? await pipeline.SendInputAsync(
@@ -624,14 +625,14 @@ public static partial class DiscussionEndpoints
                 idempotencyKey, request.DisplayContent, request.MessageUid,
                 humanInitiated: humanInitiated, cause: cause,
                 callerSessionId: DelegateEndpoints.CallerSessionId(ctx.User), attendSession: attendSession,
-                senderName: ctx.User.FindFirstValue("name"), attachments: request.Attachments)
+                senderName: ctx.User.FindFirstValue("name"), attachments: request.Attachments, mayWait: mayWait)
             : await pipeline.SendAsync(
                 discussion, userId, request.Content, request.Images, resolved,
                 request.InputMethod ?? "typed", request.Delivery,
                 idempotencyKey, request.DisplayContent, request.MessageUid,
                 humanInitiated: humanInitiated, cause: cause,
                 callerSessionId: DelegateEndpoints.CallerSessionId(ctx.User), attendSession: attendSession,
-                senderName: ctx.User.FindFirstValue("name"));
+                mayWait: mayWait, senderName: ctx.User.FindFirstValue("name"));
 
         if (!outcome.Success)
         {

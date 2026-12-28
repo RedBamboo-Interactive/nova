@@ -155,6 +155,22 @@ public static class DiscussionAccessPolicy
     }
 
     /// <summary>
+    /// Whether a message this request sends may be kept in Nova when an update refuses it: a signed-in
+    /// person's, or one typed in Nova's own page with nobody signed in. Only that. The unsigned page stays
+    /// outside <see cref="IsHumanInitiated"/> and gets nothing else from it, while a script or a service,
+    /// which that rule lets through, sends again by itself and is refused.
+    /// </summary>
+    internal static bool MayKeepMessage(ClaimsPrincipal principal, string discussionId)
+        => IsExecution(principal)
+            ? IsHumanInitiated(principal) || IsPersonAtNovaBrowser(principal, discussionId)
+            : IsExplicitHuman(principal) && !IsServiceSubject(principal.FindFirstValue("sub"));
+
+    private static bool IsServiceSubject(string? subject)
+        => string.IsNullOrWhiteSpace(subject)
+            || subject.Equals("system", StringComparison.OrdinalIgnoreCase)
+            || subject.StartsWith("service:", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
     /// Whether a person, at a browser, is doing this themselves. For an action only a person may take,
     /// and that Nova then has to carry to RedCompute. <see cref="IsHumanInitiated"/> is about who a
     /// conversation is with, and is too wide here: it passes every service token and tokenless local

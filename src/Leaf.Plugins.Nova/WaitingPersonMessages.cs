@@ -33,12 +33,14 @@ internal sealed record WaitingImage(string AssetId, string Url, string MediaType
 /// Everything a person's send carried, so it can go through the normal message path later exactly as
 /// it would have gone then. <see cref="Key"/> and <see cref="Uid"/> are the client's own, and the cause
 /// is part of RedCompute's admission identity, so a resend is recognised whoever makes it.
-/// Images are asset references, never bytes.
+/// Images are asset references, never bytes. <see cref="HumanInitiated"/> is false for a message typed in
+/// Nova's page with nobody signed in: it goes out as that, never as a signed-in person's. Records without
+/// it were saved for signed-in people.
 /// </summary>
 internal sealed record WaitingSend(
     string Content, string? DisplayContent, WaitingImage[] Images, InputPartDto[]? Input, SentAttachmentDto[] Attachments,
     ResolvedDevice Device, string InputMethod, string? Delivery, string Key, string Uid,
-    string? UserId, string? SenderName, string? Cause)
+    string? UserId, string? SenderName, string? Cause, bool HumanInitiated = true)
 {
     public string VisibleText => DisplayContent ?? Content;
 }

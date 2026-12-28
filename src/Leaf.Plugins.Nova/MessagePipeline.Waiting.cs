@@ -18,6 +18,9 @@ public sealed partial class MessagePipeline
 {
     internal const string MessageNotSavedCode = "message_not_saved";
     internal const string MessageCancelledCode = "message_cancelled";
+    internal const string SenderNotSignedInCode = "sender_not_signed_in";
+    private const string SenderNotSignedIn =
+        "Not sent: this message was written without signing in, and the discussion now belongs to someone who is signed in. Cancel it and send it again.";
 
     /// <summary>The cap RedCompute gives a session started from this machine without a signed-in person.</summary>
     private const string UnsignedAccessCap = "ask";
@@ -278,6 +281,8 @@ public sealed partial class MessagePipeline
                 SessionCreation result;
                 if (current.AgentId is null || await agents.GetAgentAsync(current.AgentId, ct) is null)
                     result = new(null, "missing_agent", "This discussion has no Agent, so its session cannot start.", 422);
+                else if (OutranksSender(owner, send))
+                    result = new(null, SenderNotSignedInCode, SenderNotSignedIn, 409);
                 else
                 {
                     ct.ThrowIfCancellationRequested();
@@ -297,7 +302,7 @@ public sealed partial class MessagePipeline
                 else if (!MayWorkLater(result.Status))
                 {
                     await PatchPersonAsync(current.EntityId, next.Uid, _ => new PersonDeliveryState(PersonDeliveryState.Failed,
-                        result.ErrorCode, result.ErrorMessage));
+                        result.ErrorCode, result.ErrorMessage, Retryable: result.ErrorCode != SenderNotSignedInCode));
                     failedUid = next.Uid;
                 }
                 return result;
@@ -350,15 +355,23 @@ public sealed partial class MessagePipeline
         }
 
         PersonDelivery? refused = null;
+        var outranked = false;
         await DiscussionEntityGate.RunAsync(current.EntityId, async () =>
         {
             var latest = await store.GetAsync(current.EntityId);
             if (latest is null || DiscussionStatus.IsClosed(latest.Status) || DiscussionApplicationOwner.IsForeign(latest))
                 refused = PersonDelivery.Blocked;
+            else if (OutranksSender(latest.OwnerId, send))
+            {
+                refused = PersonDelivery.Settled;
+                outranked = await PatchPersonAsync(current.EntityId, entry.Uid, person => person.IsFailed ? null
+                    : new PersonDeliveryState(PersonDeliveryState.Failed, SenderNotSignedInCode, SenderNotSignedIn, Retryable: false));
+            }
             else if (!await PatchPersonAsync(current.EntityId, entry.Uid,
                 person => person.IsFailed ? null : person with { State = PersonDeliveryState.Delivering }))
                 refused = PersonDelivery.Settled;
         });
+        if (outranked) await eventInjector!.PublishWaitingMessageAsync(current, entry.Uid, "failed");
         if (refused is { } answer) return answer;
 
         SendMessageOutcome outcome;
@@ -371,7 +384,7 @@ public sealed partial class MessagePipeline
                     "An image in this message is no longer stored, so the message was not sent. Cancel it and send it again.");
                 return await SendCoreAsync(current, send.UserId, send.Content, images, send.Input, send.Device,
                     send.InputMethod, send.Delivery, send.Key, send.DisplayContent, persistUserMessage: true, send.Uid,
-                    CancellationToken.None, humanInitiated: true, send.Cause, waiting: send);
+                    CancellationToken.None, send.HumanInitiated, send.Cause, waiting: send);
             });
         }
         catch (AssetUnavailableException)
@@ -452,6 +465,9 @@ public sealed partial class MessagePipeline
     /// </summary>
     private static bool IsPresent(string? ownerId, string? presentUserId)
         => IsPerson(ownerId) && string.Equals(ownerId, presentUserId, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The work is signed for the discussion's owner, so an unsigned page's message must not reach a person's.</summary>
+    private static bool OutranksSender(string? ownerId, WaitingSend send) => !send.HumanInitiated && IsPerson(ownerId);
 
     private static bool IsPerson(string? ownerId)
         => !string.IsNullOrWhiteSpace(ownerId) && !OwnerScope.IsLocalUser(ownerId) && ownerId != "system";

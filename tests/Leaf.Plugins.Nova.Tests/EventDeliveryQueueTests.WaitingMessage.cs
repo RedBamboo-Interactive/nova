@@ -153,24 +153,46 @@ public sealed partial class EventDeliveryQueueTests
     /// The identity a signed-in person's Nova page sends with: the claims RedLeaf signs for it
     /// (<c>/api/auth/execution-token</c>). Not a bare user: an app execution whose beneficiary is the person.
     /// </summary>
-    private static ClaimsPrincipal NovaPageOf(string userId, string discussionId) => new(new ClaimsIdentity(
+    private static ClaimsPrincipal NovaPageOf(string userId, string discussionId)
+        => PageOf(userId, new JsonObject { ["kind"] = "user", ["id"] = userId, ["name"] = "A person" }, discussionId);
+
+    /// <summary>The same page on the server's own computer with nobody signed in: RedLeaf signs it for the system.</summary>
+    private static ClaimsPrincipal UnsignedPage(string discussionId, string app = "nova")
+        => PageOf("local-user", new JsonObject
+        {
+            ["kind"] = "system", ["reason"] = "Browser work requested through the loopback LocalDefault identity",
+        }, discussionId, app);
+
+    private static ClaimsPrincipal PageOf(string subject, JsonObject beneficiary, string discussionId, string app = "nova") => new(new ClaimsIdentity(
     [
-        new Claim("sub", userId),
+        new Claim("sub", subject),
         new Claim("email", "person@example.com"),
         new Claim("roles", "[\"admin\"]"),
         new Claim("token_use", "execution"),
-        new Claim("client_id", "nova"),
+        new Claim("client_id", app),
         new Claim("name", "A person"),
         new Claim("execution_identity", new JsonObject
         {
             ["schemaVersion"] = 1,
             ["executionId"] = "5b0f6d1e-0c53-4c0e-9a53-6f3f0f0f7a11",
-            ["app"] = new JsonObject { ["id"] = "nova", ["name"] = "Nova" },
-            ["actor"] = new JsonObject { ["kind"] = "app", ["id"] = "nova", ["name"] = "Nova" },
-            ["beneficiary"] = new JsonObject { ["kind"] = "user", ["id"] = userId, ["name"] = "A person" },
-            ["context"] = new JsonArray(new JsonObject { ["kind"] = "browser", ["route"] = $"/apps/nova/chat/{discussionId}" }),
+            ["app"] = new JsonObject { ["id"] = app, ["name"] = app },
+            ["actor"] = new JsonObject { ["kind"] = "app", ["id"] = app, ["name"] = app },
+            ["beneficiary"] = beneficiary,
+            ["context"] = new JsonArray(new JsonObject { ["kind"] = "browser", ["route"] = $"/apps/{app}/chat/{discussionId}" }),
         }.ToJsonString()),
     ], "Bearer"));
+
+    /// <summary>Through the message route, as the caller's identity makes it.</summary>
+    private static async Task<(int Status, JsonElement Body)> SayAsync(World world, DiscussionRead discussion, ClaimsPrincipal caller,
+        string uid = FirstUid, string? userAgent = null)
+    {
+        var request = ContextOf(caller);
+        if (userAgent is not null) request.Request.Headers.UserAgent = userAgent;
+        request.Request.Headers["X-Idempotency-Key"] = $"q-{uid}";
+        return Answer(await DiscussionEndpoints.SendMessageAsync(discussion.Id,
+            new DiscussionMessageRequest { Content = FirstText, DisplayContent = FirstText, MessageUid = uid },
+            request, world.Discussions, world.Pipeline, new DeviceResolver(), world.Live, activity: null!, world.Events));
+    }
 
     [Theory]
     [InlineData("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/143.0.0.0 Safari/537.36", "Windows computer")]
@@ -186,12 +208,7 @@ public sealed partial class EventDeliveryQueueTests
         await world.WaitUntilAsync(() => world.Pipeline.PendingSessionCreation(discussion.Id) is null);
         Assert.Equal(RecoveryOwner, discussion.OwnerId);
 
-        var page = ContextOf(NovaPageOf(RecoveryOwner, discussion.Id));
-        page.Request.Headers.UserAgent = userAgent;
-        page.Request.Headers["X-Idempotency-Key"] = $"q-{FirstUid}";
-        var sent = Answer(await DiscussionEndpoints.SendMessageAsync(discussion.Id,
-            new DiscussionMessageRequest { Content = FirstText, DisplayContent = FirstText, MessageUid = FirstUid },
-            page, world.Discussions, world.Pipeline, new DeviceResolver(), world.Live, activity: null!, world.Events));
+        var sent = await SayAsync(world, discussion, NovaPageOf(RecoveryOwner, discussion.Id), userAgent: userAgent);
 
         Assert.Equal(202, sent.Status);
         Assert.Equal("queued", sent.Body.GetProperty("disposition").GetString());
@@ -211,6 +228,127 @@ public sealed partial class EventDeliveryQueueTests
         Assert.EndsWith(FirstText, message.Content);
         Assert.Contains(device, message.Content);
         Assert.Empty(QueueOf(world, discussion));
+    }
+
+    [Fact]
+    public async Task An_unsigned_page_has_its_first_message_saved_and_sent_once_as_nobody_signed_in()
+    {
+        using var world = new World(null);
+        world.Gateway.MaintenanceDraining = true;
+        var opened = await OpenAsync(world, UnsignedPage("new"), new CreateDiscussionRequest());
+        Assert.Equal(200, opened.Status);
+        var discussion = Opened(world, opened.Body)!;
+        await world.WaitUntilAsync(() => world.Pipeline.PendingSessionCreation(discussion.Id) is null);
+        Assert.Equal("local-user", discussion.OwnerId);
+
+        var page = UnsignedPage(discussion.Id);
+        Assert.False(DiscussionAccessPolicy.IsHumanInitiated(page));
+        var sent = await SayAsync(world, discussion, page);
+        Assert.Equal(202, sent.Status);
+        Assert.Equal("maintenance_drain", sent.Body.GetProperty("queue").GetProperty("blockedReason").GetString());
+        Assert.False(WaitingPersonMessages.Read(Assert.Single(world.Stream.Snapshot()))!.HumanInitiated);
+
+        world.Gateway.MaintenanceDraining = false;
+        var starts = Capture(world, "/ai-session/sessions");
+        using var restarted = world.Restart();
+        await PassAsync(restarted);
+        await PassAsync(restarted);
+
+        // The start a page without a sign-in gets: for the system, never for a person, and capped.
+        using var start = JsonDocument.Parse(Assert.Single(starts));
+        Assert.Equal("ask", start.RootElement.GetProperty("maxAccessLevel").GetString());
+        var beneficiary = Assert.Single(world.Gateway.SessionStarts).OnBehalfOf;
+        Assert.Equal("system", beneficiary.Kind);
+        Assert.Null(beneficiary.Id);
+        var message = Assert.Single(world.Gateway.Messages);
+        Assert.Equal(FirstUid, message.MessageUid);
+        Assert.Equal($"q-{FirstUid}", message.Key);
+        Assert.Equal("local-user", (await restarted.Discussions.GetAsync(discussion.EntityId))!.OwnerId);
+        Assert.Empty(QueueOf(world, discussion));
+    }
+
+    /// <summary>In a local discussion all of these may write to, so only who they are decides it.</summary>
+    [Theory]
+    [InlineData("script")]
+    [InlineData("service")]
+    [InlineData("system")]
+    [InlineData("other-app")]
+    [InlineData("nobody")]
+    public async Task A_script_a_service_and_another_apps_unsigned_page_are_refused(string sender)
+    {
+        using var world = new World(null);
+        world.Gateway.MaintenanceDraining = true;
+        var discussion = world.Discussion();
+        var caller = sender switch
+        {
+            "script" => new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "local-user"), new Claim("roles", "[\"admin\"]")], "LocalDefault")),
+            "service" => Person("service:redcompute"),
+            "system" => Person("system"),
+            "other-app" => UnsignedPage(discussion.Id, "codered"),
+            _ => new ClaimsPrincipal(new ClaimsIdentity()),
+        };
+
+        Assert.False(DiscussionAccessPolicy.MayKeepMessage(caller, discussion.Id));
+        var refused = await SayAsync(world, discussion, caller);
+        Assert.Equal(503, refused.Status);
+        Assert.Equal("maintenance_draining", refused.Body.GetProperty("error").GetString());
+        Assert.Empty(world.Queue());
+        Assert.Empty(world.Stream.Snapshot());
+
+        world.Gateway.MaintenanceDraining = false;
+        await PassAsync(world);
+        Assert.Equal(0, world.Gateway.SessionsCreated);
+        Assert.Empty(world.Gateway.Messages);
+    }
+
+    [Fact]
+    public async Task An_unsigned_message_is_not_kept_in_a_signed_in_persons_discussion()
+    {
+        using var world = new World(null);
+        var discussion = await OpenedDuringDrainAsync(world);
+
+        await AssertRefusedAsBeforeAsync(world, await world.Pipeline.SendAsync(discussion, "local-user", FirstText, null, Phone, "text",
+            humanInitiated: false, mayWait: true));
+        Assert.Empty(QueueOf(world, discussion));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_unsigned_message_never_goes_out_as_the_person_who_took_the_discussion_over(bool hasSession)
+    {
+        using var world = new World(null);
+        world.Gateway.MaintenanceDraining = true;
+        var discussion = world.Discussion();
+        Assert.Equal(202, (await SayAsync(world, discussion, UnsignedPage(discussion.Id))).Status);
+        world.Gateway.MaintenanceDraining = false;
+        await world.Store.PatchAsync(discussion.EntityId, new JsonObject
+        {
+            ["owner_id"] = RecoveryOwner, ["session_id"] = hasSession ? "their-session" : null,
+        });
+
+        await PassAsync(world);
+        await PassAsync(world);
+
+        Assert.Equal(0, world.Gateway.SessionsCreated);
+        Assert.Empty(world.Gateway.Messages);
+        var state = Assert.Single(QueueOf(world, discussion)).Person!;
+        Assert.True(state.IsFailed);
+        Assert.False(state.Retryable);
+        Assert.Equal(MessagePipeline.SenderNotSignedInCode, state.ErrorCode);
+        Assert.Equal(FirstText, (await OnlyItemAsync(world, discussion)).GetProperty("displayContent").GetString());
+        Assert.Equal(200, (await ItemAsync(world, discussion, DiscussionEndpoints.WaitingAction.Cancel)).Status);
+        Assert.Empty(QueueOf(world, discussion));
+    }
+
+    [Fact]
+    public async Task A_message_saved_before_the_sender_was_recorded_is_a_signed_in_persons()
+    {
+        using var world = new World(null);
+        await WaitingAsync(world);
+        var record = Assert.Single(world.Stream.Snapshot());
+        Assert.True(record.Metadata[WaitingPersonMessages.RecordKey]!.AsObject().Remove("humanInitiated"));
+        Assert.True(WaitingPersonMessages.Read(record)!.HumanInitiated);
     }
 
     private static List<JsonObject> QueueEvents(World world)
@@ -645,7 +783,7 @@ public sealed partial class EventDeliveryQueueTests
         world.Gateway.MaintenanceDraining = true;
         await AssertRefusedAsBeforeAsync(world, await world.Pipeline.SendAsync(world.Discussion(), null, "x", null, Phone, "text",
             humanInitiated: sender != "automation", callerSessionId: sender == "agent" ? "agent-session" : null,
-            dedicatedTurn: sender == "dedicated", mayWait: sender != "waits"));
+            dedicatedTurn: sender == "dedicated", mayWait: sender == "waits" ? false : null));
     }
 
     [Theory]

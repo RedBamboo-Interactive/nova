@@ -329,6 +329,8 @@ public sealed partial class MessagePipeline(
     /// <param name="mayWait">
     /// Whether a person's first message may be saved and sent after an update RedCompute is draining for. A
     /// caller that waits for the turn itself, or speaks to a live call, passes false and gets the refusal.
+    /// The message route decides it from the request's identity; without a decision it follows
+    /// <paramref name="humanInitiated"/>.
     /// </param>
     public Task<SendMessageOutcome> SendAsync(
         DiscussionRead discussion, string? userId,
@@ -337,11 +339,11 @@ public sealed partial class MessagePipeline(
         string? requestedMessageUid = null,
         CancellationToken ct = default, bool humanInitiated = true, string? cause = null,
         string? callerSessionId = null, bool attendSession = false, bool dedicatedTurn = false,
-        string? requiredSessionId = null, bool mayWait = true, string? senderName = null)
+        string? requiredSessionId = null, bool? mayWait = null, string? senderName = null)
         => SendCoreAsync(discussion, userId, content, images, null, device, input,
             delivery, idempotencyKey, displayContent, persistUserMessage: true,
             requestedMessageUid, ct, humanInitiated, cause, callerSessionId, attendSession, dedicatedTurn,
-            requiredSessionId, mayWait, senderName);
+            requiredSessionId, mayWait ?? humanInitiated, senderName);
 
     /// <summary>
     /// Starts a real discussion turn while keeping its bootstrap instruction out of
@@ -394,7 +396,7 @@ public sealed partial class MessagePipeline(
         string? requestedMessageUid = null,
         CancellationToken ct = default, bool humanInitiated = true, string? cause = null,
         string? callerSessionId = null, bool attendSession = false, string? senderName = null,
-        SentAttachmentDto[]? attachments = null)
+        SentAttachmentDto[]? attachments = null, bool? mayWait = null)
     {
         var content = string.Join("\n", parts
             .Where(part => string.Equals(part.Type, "text", StringComparison.OrdinalIgnoreCase))
@@ -402,7 +404,7 @@ public sealed partial class MessagePipeline(
         return SendCoreAsync(discussion, userId, content, null, parts, device, input,
             delivery, idempotencyKey, displayContent, persistUserMessage: true,
             requestedMessageUid, ct, humanInitiated, cause, callerSessionId, attendSession,
-            mayWait: true, senderName: senderName, attachments: attachments);
+            mayWait: mayWait ?? humanInitiated, senderName: senderName, attachments: attachments);
     }
 
     private async Task<SendMessageOutcome> SendCoreAsync(
@@ -432,15 +434,18 @@ public sealed partial class MessagePipeline(
 
         // A person's own message can wait for an update instead of being refused: never an Agent's, an
         // automation's or a call's, and not in LIVE or Heartbeat, whose sessions have their own recovery.
+        // One typed with nobody signed in never waits in a signed-in person's discussion: sent later, with
+        // no request around it, it would be signed for them.
         WaitingSend? person = null;
-        if (mayWait && waiting is null && eventInjector is not null && persistUserMessage && humanInitiated
+        if (mayWait && waiting is null && eventInjector is not null && persistUserMessage
+            && (humanInitiated || !IsPerson(discussion.OwnerId))
             && callerSessionId is null && requiredSessionId is null && !dedicatedTurn
             && current.Type != "live" && current.Type != HeartbeatService.DiscussionType)
         {
             requestedMessageUid = string.IsNullOrWhiteSpace(requestedMessageUid) ? Guid.NewGuid().ToString("N") : requestedMessageUid;
             person = new WaitingSend(content, displayContent, [], inputParts, attachments ?? [], device, input, delivery,
                 string.IsNullOrWhiteSpace(idempotencyKey) ? $"q-{requestedMessageUid}" : idempotencyKey,
-                requestedMessageUid, userId, senderName, cause);
+                requestedMessageUid, userId, senderName, cause, humanInitiated);
             if (await HoldBehindWaitingAsync(discussion, person, images, ct) is { } held) return held;
         }
 
