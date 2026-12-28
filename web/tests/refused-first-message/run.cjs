@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict')
+const http = require('node:http')
 const path = require('node:path')
 
 // Live acceptance for 1df298f5: the first message of a new discussion that the server refuses
@@ -18,14 +19,19 @@ const shots = process.env.NOVA_E2E_SHOTS
 const REFUSAL = 'Not sent: an update is waiting to restart Leaf. Your draft is kept on this device. Retry after the update finishes.'
 const PROMPT = 'Live delivery check, please ignore. Reply with the single word ok. Use no tools.'
 
-async function api(method, route, body) {
-  const response = await fetch(base + route, {
-    method,
-    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
+// Not fetch: Node's sends Sec-Fetch-Mode without an Origin, and RedLeaf refuses such a write as a
+// browser request of unknown origin, which left the test discussions behind.
+async function api(method, route) {
+  const { status, text } = await new Promise((resolve, reject) => {
+    http.request(base + route, { method, headers: { Authorization: `Bearer ${token}` } }, response => {
+      let text = ''
+      response.setEncoding('utf8')
+      response.on('data', chunk => { text += chunk })
+      response.on('end', () => resolve({ status: response.statusCode, text }))
+      response.on('error', reject)
+    }).on('error', reject).end()
   })
-  const text = await response.text()
-  if (!response.ok) throw new Error(`${method} ${route}: ${response.status} ${text.slice(0, 300)}`)
+  if (status < 200 || status > 299) throw new Error(`${method} ${route}: ${status} ${text.slice(0, 300)}`)
   return text ? JSON.parse(text) : null
 }
 
@@ -128,13 +134,19 @@ async function waitingFirstMessage() {
     await second.goto(`${base}/apps/nova/chat/${id}`, { waitUntil: 'domcontentloaded' })
     await showsItWaiting(second)
     if (shots) {
+      for (const target of [page, second])
+        await target.getByText('Opening Nova', { exact: true }).waitFor({ state: 'hidden', timeout: 30_000 })
       await page.screenshot({ path: path.join(shots, 'waiting-first-message-1280.png') })
       await second.screenshot({ path: path.join(shots, 'waiting-first-message-412.png') })
     }
 
-    // Cancelled in the second window; the first one follows the queue event the server publishes.
+    // Cancelled in the second window; the first one follows the queue event the server publishes. The
+    // bubble goes before the answer comes, and the server publishes only what it has stored: wait for it.
     await ghosts(second).hover()
+    const cancelled = second.waitForResponse(response => response.request().method() === 'DELETE'
+      && new URL(response.url()).pathname.startsWith(`/api/apps/nova/discussions/${id}/input-queue/wait-`))
     await ghosts(second).getByRole('button', { name: 'Cancel queued message', exact: true }).click()
+    await cancelled
     await ghosts(second).waitFor({ state: 'detached', timeout: 30_000 })
     await page.evaluate(discussionId => window.dispatchEvent(
       new CustomEvent('nova:input-queue-updated', { detail: { discussionId } })), id)
