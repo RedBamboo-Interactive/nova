@@ -896,11 +896,8 @@ public sealed partial class VoiceSessionService(
                 && outcome.SessionId == binding.AiSessionId)
                 await InterruptVoiceInputAsync(binding, discussion, itemId,
                     binding.UsesExactTurnResults ? outcome.MessageUid ?? utterance.MessageUid : utterance.MessageUid);
-            if (binding.UsesExactTurnResults)
-            {
-                await backendForwarder.ReplayDeferredAsync(binding.VoiceSessionId);
-                StartFollowing(binding);
-            }
+            await backendForwarder.ReplayDeferredAsync(binding.VoiceSessionId);
+            if (binding.UsesExactTurnResults) StartFollowing(binding);
         }
     }
 

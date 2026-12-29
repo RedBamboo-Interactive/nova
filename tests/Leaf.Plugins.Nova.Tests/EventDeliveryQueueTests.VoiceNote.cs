@@ -25,31 +25,69 @@ public sealed partial class EventDeliveryQueueTests
         return fixture;
     }
 
+    // The incident's shape (session 80453662b4b9, sequences 2689-2844): rows carry no turn id, and a user
+    // row ends the current assistant uid on Claude, so the final after the note has its own uid.
+    private static SessionMessage[] NoteTurn(string id) =>
+    [
+        Row(1, "user", "Wake me in an hour", Prompt(id)),
+        Tool(2, "uid-before-note"), Tool(3, "uid-before-note"),
+        Row(4, "user", "Heartbeat note", "note-1"),
+        Tool(5, "uid-after-note"), Tool(6, "uid-after-note"),
+        Row(7, "assistant", "Done. I will wake you at 20:50.", "uid-after-note", phase: "final_answer"),
+    ];
+
+    private static int Spoken(VoiceFixture fixture)
+        => fixture.Updates.Count(update => update.Kind == "commentary") + fixture.HistoryUpdates.Count(update =>
+            update.GetProperty("mode").GetString() == "speak");
+
     [Fact]
     public async Task A_note_that_joined_the_voice_turn_does_not_hide_its_final()
     {
         using var fixture = await StartLegacyAsync("note");
         fixture.QueueTurns["note-1"] = VoiceFixture.LegacyTurn("note"); // steer-current: same turn
-        fixture.Transcript =
-        [
-            Row(1, "user", "Wake me in an hour", Prompt("note")),
-            Tool(2, "turn-a"), Tool(3, "turn-a"),
-            Row(4, "user", "Heartbeat note", "note-1"),
-            Tool(5, "turn-a"), Tool(6, "turn-a"),
-            Row(7, "assistant", "Done. I will wake you at 20:50.", "turn-a", phase: "final_answer"),
-        ];
-        // The turn is still running: nothing is said, and the forwarder leaves the turn to the delegation.
-        await fixture.ReconcileAsync();
-        Assert.Empty(fixture.HistoryUpdates);
-
+        fixture.Transcript = NoteTurn("note");
         fixture.SnapshotStatus = "Idle";
         await fixture.World.WaitUntilAsync(() => fixture.Updates.Any(update => update.Kind == "commentary"));
-        await fixture.ReconcileAsync();
         await Task.Delay(700);
         Assert.Equal(("note", "commentary", "Done. I will wake you at 20:50."),
             Assert.Single(fixture.Updates, update => update.Kind == "commentary"));
         Assert.Single(fixture.UpdateAttempts, id => id.StartsWith("result:"));
-        Assert.Empty(fixture.HistoryUpdates); // the forwarder does not speak the answer a second time
+    }
+
+    [Fact]
+    public async Task The_forwarder_settling_first_does_not_speak_the_answer_the_delegation_will_give()
+    {
+        using var fixture = await StartLegacyAsync("first");
+        fixture.QueueTurns["note-1"] = VoiceFixture.LegacyTurn("first");
+        fixture.Transcript = NoteTurn("first");
+        // Compute's session is Idle for the page the forwarder reads, but the delegation's receipt
+        // does not show the turn over yet: the forwarder settles first.
+        fixture.LegacyTurnEnded = false;
+        await fixture.ReconcileAsync();
+        await fixture.ReconcileAsync();
+        Assert.Equal(0, Spoken(fixture));
+
+        fixture.LegacyTurnEnded = true;
+        fixture.SnapshotStatus = "Idle";
+        await fixture.World.WaitUntilAsync(() => fixture.Updates.Any(update => update.Kind == "commentary"));
+        await Task.Delay(700);
+        await fixture.ReconcileAsync();
+        Assert.Equal(1, Spoken(fixture));
+        Assert.Equal("Done. I will wake you at 20:50.", Assert.Single(fixture.Updates, update => update.Kind == "commentary").Content);
+    }
+
+    [Fact]
+    public async Task The_delegation_answering_first_leaves_nothing_for_the_forwarder_to_speak()
+    {
+        using var fixture = await StartLegacyAsync("second");
+        fixture.QueueTurns["note-1"] = VoiceFixture.LegacyTurn("second");
+        fixture.Transcript = NoteTurn("second");
+        fixture.SnapshotStatus = "Idle";
+        await fixture.World.WaitUntilAsync(() => fixture.Updates.Any(update => update.Kind == "commentary"));
+        await Task.Delay(700);
+        await fixture.ReconcileAsync();
+        await fixture.ReconcileAsync();
+        Assert.Equal(1, Spoken(fixture));
     }
 
     [Fact]

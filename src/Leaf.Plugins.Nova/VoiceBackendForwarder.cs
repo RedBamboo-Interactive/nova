@@ -209,7 +209,7 @@ public sealed class VoiceBackendForwarder(ILogger<VoiceBackendForwarder>? logger
         lock (tracked.Lock)
         {
             if (tracked.Closed) return;
-            var ownershipPending = tracked.ExactVoiceTurns && tracked.PendingDelegationPrompts.Count > 0;
+            var ownershipPending = tracked.PendingDelegationPrompts.Count > 0;
             if (snapshot is null)
             {
                 if (ownershipPending || tracked.DeferredSnapshot is not { } deferred) return;
@@ -283,13 +283,15 @@ public sealed class VoiceBackendForwarder(ILogger<VoiceBackendForwarder>? logger
         HashSet<string>? cancelledDelegationPrompts = null, bool exactVoiceTurns = false,
         bool unresolvedOwnership = false, bool skipFollowTurns = false)
     {
-        var groups = new List<(string Key, string? Prompt, long First, List<SessionMessage> Records)>();
+        var groups = new List<(string Key, string? Prompt, long First, List<SessionMessage> Records, bool AfterPending)>();
         var index = new Dictionary<string, int>(StringComparer.Ordinal);
         string? prompt = null;
+        var afterPending = false;
         foreach (var message in snapshot.Messages.OrderBy(Position))
         {
             if (message.Role == "user" && message.EventType == "text")
             {
+                if (message.MessageUid is { } userUid && pendingDelegationPrompts.Contains(userUid)) afterPending = true;
                 prompt = message.MessageUid ?? $"record:{message.Id}";
                 continue;
             }
@@ -298,7 +300,7 @@ public sealed class VoiceBackendForwarder(ILogger<VoiceBackendForwarder>? logger
             if (!index.TryGetValue(key, out var position))
             {
                 index[key] = position = groups.Count;
-                groups.Add((key, prompt, Position(message), []));
+                groups.Add((key, prompt, Position(message), [], afterPending));
             }
             groups[position].Records.Add(message);
         }
@@ -309,6 +311,12 @@ public sealed class VoiceBackendForwarder(ILogger<VoiceBackendForwarder>? logger
             if (group.First <= watermark || delivered.Contains(group.Key)
                 || group.Key.StartsWith("voice:", StringComparison.Ordinal))
                 continue;
+
+            // Without exact turn ids (Claude), a user row ends the assistant uid, so a note that joined a voice
+            // turn gives the rest of that turn a uid and prompt of its own. Whatever follows a pending voice
+            // prompt may be the tail of the delegation's turn: leave it to the delegation, and revisit this
+            // snapshot once the delegation has claimed its answer (ReplayDeferredAsync).
+            if (!exactVoiceTurns && group.AfterPending) continue;
 
             var turnId = exactVoiceTurns ? group.Records.Select(message => message.TurnId)
                 .FirstOrDefault(id => id is not null) : null;
