@@ -54,6 +54,7 @@ import type { DiscussionInfo } from "../lib/types"
 import { useLeafBootHold } from "../lib/leaf-boot-hold"
 import { isNovaChatBootPending } from "../lib/nova-boot"
 import { OWN_MESSAGE_JUMP } from "../lib/discussion-outline"
+import { GoToMessageStatus } from "../components/discussion/go-to-message-status"
 
 const COMPOSER_INPUT = '[data-slot="composer"] textarea'
 const NO_ANCHORED: ReadonlySet<string> = new Set()
@@ -1318,16 +1319,7 @@ export function ChatView() {
       onJumpToMessage={jumpToMessage}
     />
     <PageAnchorPanes />
-    {seekingEarlier && (
-      <div
-        role="status"
-        data-slot="go-to-message-status"
-        className="pointer-events-none absolute left-1/2 top-16 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full border border-overlay-10 bg-popover px-3 py-1.5 text-xs text-text-muted shadow-md"
-      >
-        <i aria-hidden="true" className="ph-bold ph-spinner animate-spin" />
-        {uiText("loadingEarlierMessages")}
-      </div>
-    )}
+    {seekingEarlier && <GoToMessageStatus className="top-16" />}
     <ShareDialog
       open={shareDialogOpen}
       onOpenChange={setShareDialogOpen}

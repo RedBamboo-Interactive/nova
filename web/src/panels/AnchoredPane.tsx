@@ -7,6 +7,7 @@ import { useSessionStats, type SessionStatsState } from "../hooks/use-session-st
 import { useDiscussionSessionInfo } from "../hooks/use-discussion-session-info"
 import { useDiscussionSurfaces } from "../hooks/use-discussion-surfaces"
 import { OWN_MESSAGE_JUMP } from "../lib/discussion-outline"
+import { GoToMessageStatus } from "../components/discussion/go-to-message-status"
 import { anchorStoreFor } from "../lib/anchor-slot-store"
 import { ANCHOR_ICON, anchorPanelId, paneInputProps } from "../lib/anchor-slots"
 import { discussionSurfaces, messageJumps, type AttachKind, type SessionInfoTab } from "../lib/discussion-surfaces"
@@ -404,6 +405,7 @@ const AnchoredPaneBody = memo(function AnchoredPaneBody({
             stateActionBusy={stateActionBusy}
             onStateAction={onStateAction}
           />
+          {goToMessage.seeking && <GoToMessageStatus className="top-3" />}
         </div>
         <PaneVoicePanel discussionId={discussionId} sessionId={discussion?.sessionId ?? null} toolDetailView={view.toolDetailView} returnFocusRef={menuTriggerRef} />
       </div>
