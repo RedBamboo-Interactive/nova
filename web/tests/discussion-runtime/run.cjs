@@ -246,6 +246,7 @@ async function main() {
       }
       for (const newer of ['Active', 'delivery', 'Starting', 'question', 'replacement']) {
         const reads = await page.evaluate(() => runtimeTest.authorityReads)
+        const controlReads = await page.evaluate(() => runtimeTest.controlReads)
         await page.evaluate(() => {
           runtimeTest.status = 'Idle'; runtimeTest.holdAuthority = true
           return runtimeTest.runtime.sendMessage('live', 'held authority fixture', undefined, { idempotencyKey: 'held', messageUid: 'held-uid' })
@@ -266,6 +267,8 @@ async function main() {
         else if (newer === 'replacement') assert.equal(await page.evaluate(() => runtimeTest.runtime.activeDiscussion.sessionId), 'replacement')
         else assert.equal(await page.evaluate(() => runtimeTest.runtime.isStreaming), true, 'stale Idle admission read cannot reverse newer work/delivery')
         assert.equal(await page.evaluate(() => runtimeTest.authorityReads), reads + 1, 'one bounded lifecycle read, no polling')
+        // An Active frame outdates any session read in flight, so the page asks once more for a waiting question or approval (f199269).
+        assert.equal(await page.evaluate(() => runtimeTest.controlReads), controlReads + (newer === 'Active' ? 1 : 0), 'one controls read per Active frame, no polling')
         results.push({ scenario: `waiting-authority-read-after-new-${newer}`, legacy, passed: true })
         await page.evaluate(() => runtimeTest.replace('session-live'))
         await page.waitForFunction(() => runtimeTest.runtime.activeDiscussion.sessionId === 'session-live')

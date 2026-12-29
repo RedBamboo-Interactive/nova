@@ -15,7 +15,7 @@ const test = { status: "Active", hold: false, pending: [] as (() => void)[], run
   sent: undefined as { ageMs?: number } | undefined,
   admission: { accepted: true, disposition: "queued" } as Record<string, unknown>,
   holdAdmission: false, pendingAdmission: [] as (() => void)[],
-  holdAuthority: false, pendingAuthority: [] as (() => void)[], authorityReads: 0, unavailableAuthority: false,
+  holdAuthority: false, pendingAuthority: [] as (() => void)[], authorityReads: 0, controlReads: 0, unavailableAuthority: false,
   admit: async () => {
     const admission = test.admission
     if (test.holdAdmission) await new Promise<void>(resolve => test.pendingAdmission.push(resolve))
@@ -75,6 +75,11 @@ Object.assign(api, {
       if (test.hold) await new Promise<void>(resolve => test.pending.push(resolve))
       if (test.legacy) return { discussion, messages: [] }
       return { discussion, session: { id: "session-live", status }, messages: [], overlays: [], page: { direction: "newest", epoch: null, oldestCursor: null, newestCursor: null, hasEarlier: false, hasLater: false, fromSequence: null, throughSequence: null, boundaryComplete: true } }
+    }
+    // Pending questions and approvals, read beside the lifecycle: counted apart, and never held with it.
+    if (path.startsWith("/ai-session/sessions/") && path.endsWith("?tail=0")) {
+      test.controlReads++
+      return { session: { id: "session-live", status: test.status }, messages: [] }
     }
     if (path.startsWith("/ai-session/sessions/")) {
       const status = test.status
