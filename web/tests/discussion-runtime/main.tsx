@@ -10,6 +10,7 @@ import "../approval-surface/fixture.css"
 
 const discussion = { id: "live", entityId: "entity", title: "LIVE fixture", titleSource: "system", sessionId: "session-live", status: "idle", type: "live", createdAt: "2026-10-02T12:00:00Z", lastActivity: "2026-10-02T12:00:00Z", messageCount: 0, lastReadAt: null, conversationRevision: 0, readConversationRevision: 0, agentId: "agent" } as const
 const test = { status: "Active", hold: false, pending: [] as (() => void)[], runtime: null as ReturnType<typeof useDiscussions> | null,
+  activeView: null as ReturnType<ReturnType<typeof useDiscussions>["viewOf"]> | null,
   listStatus: "idle" as "idle" | "archived",
   posts: [] as string[],
   sent: undefined as { ageMs?: number } | undefined,
@@ -24,6 +25,9 @@ const test = { status: "Active", hold: false, pending: [] as (() => void)[], run
   replace: (sessionId: string, status: "idle" | "stopped" | "archived" = "idle") => setDiscussionList([{ ...discussion, sessionId, status }]),
   legacy: new URLSearchParams(location.search).has("legacy"),
   compact: new URLSearchParams(location.search).has("compact"),
+  far: new URLSearchParams(location.search).has("far"),
+  // Records of the far-back fixture: a question and its answer per turn, the last ones added by the test.
+  turns: 40, holdReads: null as null | "around" | "before" | "after", heldReads: [] as (() => void)[], refuseAround: false,
   projection: "compact-v1", epoch: "fixture/epoch+1", historyPaths: [] as string[],
   initialFailure: true,
   event: (status: string) => test.runtime!.handleWsEvent({ type: "session.updated", data: { id: "session-live", status } }),
@@ -57,15 +61,47 @@ function compactPage() {
   }
 }
 
+const FAR_PAGE = 6
+/** A page of the far-back fixture; cursors are the record ids themselves. */
+async function farPage(path: string) {
+  const query = new URL(path, "http://fixture.invalid").searchParams
+  const direction = (["around", "before", "after"] as const).find(name => query.has(name)) ?? "newest"
+  if (direction !== "newest" && test.holdReads === direction) await new Promise<void>(resolve => test.heldReads.push(resolve))
+  const all = Array.from({ length: test.turns * 2 }, (_, index) => {
+    const id = index + 1, turn = Math.ceil(id / 2), mine = id % 2 === 1
+    return { id, sequence: id, epoch: test.epoch, role: mine ? "user" : "assistant", eventType: "text",
+      messageUid: `${mine ? "q" : "a"}${turn}`, content: `${mine ? "Question" : "Answer"} ${turn}`,
+      timestamp: new Date(Date.UTC(2026, 9, 2, 12, 0, id)).toISOString() }
+  })
+  let from: number, to: number
+  if (direction === "around") {
+    from = all.findIndex(record => record.messageUid === query.get("around"))
+    if (from < 0 || test.refuseAround) throw new ApiError(404, "message_not_found", "Not here")
+    to = from + FAR_PAGE
+  } else if (direction === "after") { from = Number(query.get("after")); to = from + FAR_PAGE }
+  else { to = direction === "before" ? Number(query.get("before")) - 1 : all.length; from = Math.max(0, to - FAR_PAGE) }
+  const messages = all.slice(from, to)
+  const at = messages[0]
+  return {
+    discussion, session: { id: "session-live", status: test.status }, messages,
+    overlays: at ? [{ id: `note-${at.id}`, messageUid: `note-${at.id}`, role: "system", source: "event:test", timestamp: at.timestamp, parts: [{ type: "text", content: `Note ${at.id}` }] }] : [],
+    messageContexts: [],
+    page: { direction, projection: "compact-v1", epoch: test.epoch, oldestCursor: at ? String(at.id) : query.get("before") ?? query.get("after"),
+      newestCursor: at ? String(messages.at(-1)!.id) : query.get("after") ?? query.get("before"),
+      hasEarlier: from > 0, hasLater: to < all.length, fromSequence: at?.id ?? null, throughSequence: messages.at(-1)?.id ?? null, boundaryComplete: true },
+  }
+}
+
 Object.assign(api, {
   get: async (path: string) => {
-    if (path === "/openapi.json") return test.compact ? catalog("/api/apps/nova/discussions/{id}", "/history-page/compact") : { paths: {} }
+    if (path === "/openapi.json") return test.compact || test.far ? catalog("/api/apps/nova/discussions/{id}", "/history-page/compact") : { paths: {} }
     if (path === "/compute/openapi.json") return catalog("/ai-session/sessions/{id}", "/transcript-page/compact")
     if (path.includes("delegations")) return {}
     if (path === "/api/apps/nova/discussions") return [{ ...discussion, status: test.listStatus }]
     if (path.includes("/ai-session/sessions?")) return [{ id: "session-live", status: test.status }]
     if (path.includes("history-page")) {
       test.historyPaths.push(path)
+      if (test.far) return farPage(path)
       if (test.compact) {
         if (!path.includes("/history-page/compact?")) throw new Error("Compact fixture requested raw history")
         if (test.initialFailure) throw new ApiError(413, "transcript_message_too_large", "Fixture page too large")
@@ -99,6 +135,7 @@ setDiscussionList([{ ...discussion }])
 function App() {
   const runtime = useDiscussions()
   test.runtime = runtime
+  test.activeView = runtime.viewOf("live")
   const detail = runtime.activeToolDetailView
   const toolFields = useDiscussionToolFields(runtime.activeDiscussionId, detail?.sessionId ?? null, detail?.epoch)
   if (test.compact && runtime.activeDiscussion) return (

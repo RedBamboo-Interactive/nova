@@ -3,7 +3,8 @@ import type { DiscussionHistoryPageResponse } from "./types"
 
 export const COMPACT_HISTORY = "compact-v1"
 type HistoryProfile = typeof COMPACT_HISTORY | "standard"
-type Direction = "newest" | "before" | "after"
+/** `around` takes a message's uid instead of a cursor. */
+type Direction = "newest" | "before" | "after" | "around"
 type Get = (path: string) => Promise<unknown>
 
 const novaDiscussion = "/api/apps/nova/discussions/{id}"

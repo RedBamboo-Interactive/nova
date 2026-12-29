@@ -1184,16 +1184,19 @@ public sealed class RedComputeClient(IComputeGateway gateway)
         int limit,
         string? before = null,
         string? after = null,
-        CancellationToken ct = default, ComputeProvenance? provenance = null, bool compact = false)
+        CancellationToken ct = default, ComputeProvenance? provenance = null, bool compact = false,
+        string? around = null)
     {
-        if (!string.IsNullOrWhiteSpace(before) && !string.IsNullOrWhiteSpace(after))
-            throw new ArgumentException("before and after are mutually exclusive");
+        if (new[] { before, after, around }.Count(value => !string.IsNullOrWhiteSpace(value)) > 1)
+            throw new ArgumentException("before, after and around are mutually exclusive");
 
         var query = new List<string> { $"limit={Math.Clamp(limit, 1, 500)}" };
         if (!string.IsNullOrWhiteSpace(before))
             query.Add($"before={Uri.EscapeDataString(before)}");
         if (!string.IsNullOrWhiteSpace(after))
             query.Add($"after={Uri.EscapeDataString(after)}");
+        if (!string.IsNullOrWhiteSpace(around))
+            query.Add($"around={Uri.EscapeDataString(around)}");
 
         var route = compact ? "transcript-page/compact" : "transcript-page";
         var url = $"/ai-session/sessions/{Uri.EscapeDataString(sessionId)}/{route}?{string.Join("&", query)}";

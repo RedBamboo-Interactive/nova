@@ -32,12 +32,12 @@ const ANCHOR_OVERLAY_SIZE = { width: 420, height: 700 }
  * What an anchored pane shares with the centre: the list, its live state, the actions and the app-level links.
  * The providers are the full records, as Session Info lists them.
  */
-export type AnchoredPaneShared = { providers: readonly ProviderInfo[] } & Pick<DiscussionPaneProps,
+export type AnchoredPaneShared = { providers: readonly ProviderInfo[]; openMessage: (id: string, uid: string) => Promise<boolean> } & Pick<DiscussionPaneProps,
   | "discussions" | "archivedDiscussions" | "titleOf" | "groupingView" | "projectGrouping" | "delegationActivity"
   | "backgroundTasksByDiscussion" | "awaitingAnswerByDiscussion" | "summaryViews" | "heartbeatAgents" | "offlineSessionNodes"
   | "thumbnails" | "agents" | "getAgent" | "avatarRevision" | "upstreamConnected" | "maintenance" | "pendingContext"
   | "sendMessage" | "sendInput" | "interruptDiscussion" | "answerQuestion" | "decidePermission" | "stopBackgroundTask"
-  | "loadEarlierMessages" | "retryHistoryLoad" | "rollbackDiscussion" | "reopenDiscussion"
+  | "loadEarlierMessages" | "readOnFromMessage" | "closeReadingWindow" | "retryHistoryLoad" | "rollbackDiscussion" | "reopenDiscussion"
   | "onOpenDiscussion" | "resolveEventLink" | "speechBackend">
 
 /**
@@ -323,7 +323,7 @@ const AnchoredPaneBody = memo(function AnchoredPaneBody({
   useEffect(() => () => discussionSurfaces.release(discussionId), [discussionId])
 
   const discussion = view.discussion
-  const { titleOf, getAgent, loadEarlierMessages } = shared
+  const { titleOf, getAgent, loadEarlierMessages, openMessage } = shared
   const statsDiscussion = useMemo(() => discussion && { ...discussion, title: titleOf(discussion) }, [discussion, titleOf])
   const session = useSessionStats(discussion?.sessionId, view.isStreaming, statsDiscussion)
 
@@ -340,11 +340,13 @@ const AnchoredPaneBody = memo(function AnchoredPaneBody({
 
   // Go to message, for this pane's chat: Artifacts for this discussion (in the dock beside the pane) sends it here.
   const loadEarlier = useCallback(() => loadEarlierMessages(discussionId), [discussionId, loadEarlierMessages])
+  const openAt = useCallback((uid: string) => openMessage(discussionId, uid), [discussionId, openMessage])
   const goToMessage = useGoToMessage({
     conversationId: discussionId,
     hasEarlier: view.hasEarlierMessages && !view.earlierHistoryLoadFailure,
     isLoadingEarlier: view.isLoadingEarlier,
     loadEarlier,
+    openAt,
     onMissing: () => toast({ variant: "error", title: uiText("thatMessageIsNoLongerInThis") }),
   })
   const jump = goToMessage.go

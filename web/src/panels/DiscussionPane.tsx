@@ -2,7 +2,7 @@ import { translateUi, useUiText } from "../localization"
 import { memo, useCallback, useMemo, useRef, useState, type ReactNode } from "react"
 import { useNavigate } from "react-router-dom"
 import { normalizeIcon, useToast, useUiEnvironment } from "@redbamboo/ui"
-import { ChatPanel, ChatBlockRenderersProvider, CardHostProvider, PendingContextAttachment, eventInputMessageUid, fetchTranscriptPayload, parseEventPart, useChatJobs, useComposerFocusSettings, useOfflineSessionNodes, useMaintenanceStatus, type AttachmentTransport, type ChatJob, type ComposerAutoFocusMode, type ChatInputPart, type ChatQueueSnapshot, type ChatQueueTransport, type ChatQueuedItem, type EventQueueStatus, type ImageAttachment, type MessageBlock, type OutgoingMessageDraft, type ParsedEvent, type PermissionDecisionPayload, type QuestionAnswerPayload, type RenderEventDetails, type ResolveEventQueueStatus, type SendOptions, type TranscriptPayloadLoader, type TranscriptPayloadRef, type UploadedAttachment } from "@redbamboo/chat"
+import { ChatPanel, ChatBlockRenderersProvider, CardHostProvider, PendingContextAttachment, eventInputMessageUid, fetchTranscriptPayload, parseEventPart, useChatJobs, useComposerFocusSettings, useOfflineSessionNodes, useMaintenanceStatus, type AttachmentTransport, type ChatJob, type ComposerAutoFocusMode, type ChatInputPart, type ChatQueueSnapshot, type ChatQueueTransport, type ChatQueuedItem, type EventQueueStatus, type ImageAttachment, type MessageBlock, type OutgoingMessageDraft, type ParsedEvent, type PermissionDecisionPayload, type QuestionAnswerPayload, type ReadingWindow, type RenderEventDetails, type ResolveEventQueueStatus, type SendOptions, type TranscriptPayloadLoader, type TranscriptPayloadRef, type UploadedAttachment } from "@redbamboo/chat"
 import { PluginExtensionSlot, formatContextMessage } from "@redbamboo/utility"
 import type { DiscussionView, useDiscussions } from "../hooks/use-discussions"
 import type { useNovaAgents, useSidebarGrouping } from "../App"
@@ -172,6 +172,8 @@ export interface DiscussionPaneProps {
   decidePermission: Discussions["decidePermission"]
   stopBackgroundTask: Discussions["stopBackgroundTask"]
   loadEarlierMessages: Discussions["loadEarlierMessages"]
+  readOnFromMessage: Discussions["readOnFromMessage"]
+  closeReadingWindow: Discussions["closeReadingWindow"]
   retryHistoryLoad: Discussions["retryHistoryLoad"]
   rollbackDiscussion: Discussions["rollbackDiscussion"]
   reopenDiscussion: Discussions["reopenDiscussion"]
@@ -237,6 +239,8 @@ export const DiscussionPane = memo(function DiscussionPane({
   decidePermission,
   stopBackgroundTask,
   loadEarlierMessages,
+  readOnFromMessage,
+  closeReadingWindow,
   retryHistoryLoad,
   rollbackDiscussion,
   reopenDiscussion,
@@ -273,7 +277,7 @@ export const DiscussionPane = memo(function DiscussionPane({
   const {
     isStreaming, supportsSteering, supportsRollback, backgroundTasks, providerRetry, isInterrupting, isResumePending,
     pendingQuestion, questionOutcome, permissionApprovals, permissionNotices, isLoadingMessages, hasEarlierMessages,
-    heldEventUids, isLoadingEarlier, historyLoadFailure, earlierHistoryLoadFailure,
+    heldEventUids, isLoadingEarlier, historyLoadFailure, earlierHistoryLoadFailure, readingWindow: reading,
   } = view
   const handleSelectDiscussion = onOpenDiscussion
   const handleStateAction = onStateAction
@@ -372,6 +376,14 @@ export const DiscussionPane = memo(function DiscussionPane({
     if (!activeDiscussionId) return
     return loadEarlierMessages(activeDiscussionId)
   }, [activeDiscussionId, loadEarlierMessages])
+
+  // Far back, the chat shows the stretch around that message; the live messages keep arriving behind it.
+  const readingWindow = useMemo<ReadingWindow | null>(() => reading && activeDiscussionId ? {
+    ...reading,
+    onLoadEarlier: () => readOnFromMessage(activeDiscussionId, "before"),
+    onLoadLater: () => readOnFromMessage(activeDiscussionId, "after"),
+    onReturnToLatest: () => closeReadingWindow(activeDiscussionId),
+  } : null, [activeDiscussionId, closeReadingWindow, reading, readOnFromMessage])
 
   const handleRetryHistory = useCallback(() => {
     if (!activeDiscussionId) return
@@ -771,6 +783,7 @@ export const DiscussionPane = memo(function DiscussionPane({
             hasEarlierMessages={hasEarlierMessages && !earlierHistoryLoadFailure}
             onLoadEarlier={handleLoadEarlier}
             isLoadingEarlier={isLoadingEarlier}
+            readingWindow={historyRenderPending ? null : readingWindow}
             focusMessageRequest={focusMessageRequest}
             onFocusMessageResult={onFocusMessageResult}
             timeline={timeline}

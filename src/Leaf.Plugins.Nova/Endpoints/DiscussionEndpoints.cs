@@ -1311,14 +1311,14 @@ public static partial class DiscussionEndpoints
             string id, HttpContext ctx, DiscussionStore store, IDiscussions discussions,
             RedComputeClient redCompute, ConversationUnread conversationUnread) =>
             GetHistoryPageAsync(id, ctx, store, discussions, redCompute, conversationUnread))
-            .WithSummary("Returns one legacy page of a discussion transcript. Query: before or after, limit (1 to 500).");
+            .WithSummary("Returns one legacy page of a discussion transcript. Query: before or after (page cursors) or around (a messageUid the page starts at), limit (1 to 500).");
 
         group.MapGet("/discussions/{id}/history-page/compact", (
             string id, HttpContext ctx, DiscussionStore store, IDiscussions discussions,
             RedComputeClient redCompute, ConversationUnread conversationUnread) =>
             GetHistoryPageAsync(id, ctx, store, discussions, redCompute, conversationUnread, compact: true))
             .WithSummary("Returns one compact-v1 page of a discussion transcript and its overlays")
-            .WithDescription("Uses the authorized discussion's linked session. Query: before or after, limit (1 to 500). Tool arguments and results are fetched separately.");
+            .WithDescription("Uses the authorized discussion's linked session. Query: before or after (page cursors) or around (a messageUid the page starts at), limit (1 to 500). Tool arguments and results are fetched separately.");
 
         group.MapGet("/discussions/{id}", async (string id, HttpContext ctx, DiscussionStore store, IDiscussions discussions, RedComputeClient redCompute, ConversationUnread conversationUnread) =>
         {
@@ -2812,6 +2812,10 @@ public static partial class DiscussionEndpoints
         CancellationToken ct)
     {
         var canonical = transcript?.Messages ?? [];
+        var reading = direction == "around" || (direction == "after" && cursor is { Reading: true });
+        if (reading && canonical.Count > 0)
+            return await ReadReadingOverlaysAsync(discussions, discussion.EntityId, transcript!, cursor, direction, ct);
+
         if (discussion.SessionId is null || canonical.Count == 0 || direction == "after")
         {
             var direct = await discussions.GetMessagePageAsync(
@@ -2864,6 +2868,29 @@ public static partial class DiscussionEndpoints
             messages.Count > 0 ? messages[0].Id : null,
             messages.Count > 0 ? messages[^1].Id : null);
     }
+
+    /// <summary>
+    /// The overlays of a page opened at a message, or read on from one: exactly those from where the previous
+    /// page stopped up to this page's last record. At the live end nothing bounds them.
+    /// </summary>
+    private static async Task<OverlayPageRead> ReadReadingOverlaysAsync(
+        IDiscussions discussions, Guid discussionId, SessionTranscriptPage transcript, HistoryPageCursor? cursor,
+        string direction, CancellationToken ct)
+    {
+        var (lower, upper) = ReadingOverlayInterval(transcript, direction == "after" ? cursor?.Boundary : null);
+        var messages = await ReadCompleteOverlayIntervalAsync(discussions, discussionId, lower, upper, ct);
+        var hasEarlier = direction == "after" || transcript.Page.HasEarlier
+            || await HasVisibleOverlayBeforeAsync(discussions, discussionId, lower, sessionBacked: true, ct);
+        return new(messages, hasEarlier, transcript.Page.HasLater,
+            messages.Count > 0 ? messages[0].Id : null,
+            // Mid-conversation the boundary alone says where to read on.
+            messages.Count > 0 && !transcript.Page.HasLater ? messages[^1].Id : null);
+    }
+
+    internal static (DiscussionMessagePageBoundary Lower, DiscussionMessagePageBoundary? Upper) ReadingOverlayInterval(
+        SessionTranscriptPage transcript, HistoryPageBoundary? readFrom)
+        => (readFrom is { } from ? new(from.Timestamp, from.Id) : ToSdkBoundary(transcript.Messages[0]),
+            transcript.Page.HasLater ? ToSdkBoundary(transcript.Messages[^1]) : null);
 
     internal static async Task<IReadOnlyList<DiscussionMessage>> ReadCompleteOverlayIntervalAsync(
         IDiscussions discussions,

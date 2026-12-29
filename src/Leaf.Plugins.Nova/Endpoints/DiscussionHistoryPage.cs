@@ -18,8 +18,12 @@ public static partial class DiscussionEndpoints
 
         var before = ctx.Request.Query["before"].FirstOrDefault();
         var after = ctx.Request.Query["after"].FirstOrDefault();
-        if (!string.IsNullOrWhiteSpace(before) && !string.IsNullOrWhiteSpace(after))
-            return HistoryError(400, "invalid_pagination", "before and after are mutually exclusive");
+        var around = ctx.Request.Query["around"].FirstOrDefault();
+        if (new[] { before, after, around }.Count(value => !string.IsNullOrWhiteSpace(value)) > 1)
+            return HistoryError(400, "invalid_pagination", "before, after and around are mutually exclusive");
+        // Only a transcript can place a message; what Nova stores beside it pages from the newest.
+        if (!string.IsNullOrWhiteSpace(around) && discussion.SessionId is null)
+            return HistoryError(404, "message_not_found", "The discussion has no transcript to open at a message");
 
         var limit = 500;
         var requestedLimit = ctx.Request.Query["limit"].FirstOrDefault();
@@ -33,7 +37,8 @@ public static partial class DiscussionEndpoints
         var projection = compact ? RedComputeClient.CompactProjection : null;
         var direction = !string.IsNullOrWhiteSpace(before)
             ? "before"
-            : !string.IsNullOrWhiteSpace(after) ? "after" : "newest";
+            : !string.IsNullOrWhiteSpace(after) ? "after"
+            : !string.IsNullOrWhiteSpace(around) ? "around" : "newest";
         var edge = direction == "before"
             ? HistoryPageCursorEdge.Oldest
             : HistoryPageCursorEdge.Newest;
@@ -72,7 +77,7 @@ public static partial class DiscussionEndpoints
             try
             {
                 return await ReadHistoryPageAsync(ctx, store, discussions, redCompute, conversationUnread,
-                    discussion, cursor, direction, sessionlessEpoch, projection, limit, ct);
+                    discussion, cursor, direction, around, sessionlessEpoch, projection, limit, ct);
             }
             catch (HistoryOverlayPageTooLargeException ex)
             {
@@ -93,7 +98,7 @@ public static partial class DiscussionEndpoints
     private static async Task<IResult> ReadHistoryPageAsync(
         HttpContext ctx, DiscussionStore store, IDiscussions discussions, RedComputeClient redCompute,
         ConversationUnread conversationUnread, DiscussionRead discussion, HistoryPageCursor? cursor,
-        string direction, string? sessionlessEpoch, string? projection, int limit, CancellationToken ct)
+        string direction, string? around, string? sessionlessEpoch, string? projection, int limit, CancellationToken ct)
     {
         SessionTranscriptPage? transcript = null;
         if (discussion.SessionId is not null)
@@ -113,7 +118,8 @@ public static partial class DiscussionEndpoints
                         before: direction == "before" ? cursor?.ComputeCursor : null,
                         after: direction == "after" ? cursor?.ComputeCursor : null,
                         ct,
-                        compact: projection is not null);
+                        compact: projection is not null,
+                        around: direction == "around" ? around : null);
                 }
                 catch (Exception ex) when (!ctx.RequestAborted.IsCancellationRequested)
                 {
@@ -137,6 +143,9 @@ public static partial class DiscussionEndpoints
                 transcript = result.Value!;
                 if (projection is not null && transcript.Page.Projection != projection)
                     return CompactHistoryUnavailable();
+                // A RedCompute that doesn't know `around` ignores it and answers with the newest page.
+                if (direction == "around" && transcript.Page.Direction != direction)
+                    return HistoryError(503, "history_paging_unavailable", "RedCompute can't open a page at a message");
                 if (projection is not null && !transcript.Page.BoundaryComplete)
                     return HistoryError(502, "invalid_transcript_page", "RedCompute returned an incomplete compact history page");
             }
@@ -194,6 +203,7 @@ public static partial class DiscussionEndpoints
         }
 
         var epoch = transcript?.Page.Epoch ?? cursor?.Epoch ?? sessionlessEpoch!;
+        var reading = direction == "around" || cursor is { Reading: true };
         var overlayPage = await ReadOverlayPageAsync(discussions, discussion, transcript, cursor, direction,
             limit, ct);
 
@@ -210,7 +220,8 @@ public static partial class DiscussionEndpoints
             canonicalUserUids,
             canonicalAssistantUids,
             sessionBacked: discussion.SessionId is not null,
-            allowUserBridges: direction != "before",
+            // Away from the live end every message he sent has its canonical row, on this page or a later one.
+            allowUserBridges: direction != "before" && !(reading && transcript is { Page.HasLater: true }),
             heldUids: discussion.HeldEventUids);
 
         var canonicalMessages = ProjectCanonicalHistoryMessages(transcript?.Messages ?? []);
@@ -251,7 +262,8 @@ public static partial class DiscussionEndpoints
             oldestComputeCursor,
             oldestBoundary,
             oldestOverlayAnchor,
-            projection));
+            projection,
+            reading));
         var newestCursor = newestBoundary is null
             || !ShouldEmitHistoryCursor(direction, HistoryPageCursorEdge.Newest, pageHasRecords, hasEarlier, hasLater)
             ? null : HistoryPageCursorCodec.Encode(new(
@@ -262,7 +274,8 @@ public static partial class DiscussionEndpoints
             newestComputeCursor,
             newestBoundary,
             newestOverlayAnchor,
-            projection));
+            projection,
+            reading));
 
         object ResponseBody() => new
         {

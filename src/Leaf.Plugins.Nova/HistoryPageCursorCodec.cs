@@ -19,7 +19,10 @@ internal sealed record HistoryPageCursor(
     string? ComputeCursor,
     HistoryPageBoundary? Boundary,
     long? OverlayAnchorId,
-    string? Projection = null);
+    string? Projection = null,
+    // Born from a page opened at a message, away from the live end: overlays are read by the interval of
+    // the records, so nothing later in the conversation shows before its place is reached.
+    bool Reading = false);
 
 internal sealed class HistoryPageCursorException(string code, string message) : Exception(message)
 {
@@ -54,6 +57,7 @@ internal static class HistoryPageCursorCodec
             BoundaryTimestamp = cursor.Boundary?.Timestamp.ToString("O"),
             BoundaryId = cursor.Boundary?.Id,
             OverlayAnchorId = cursor.OverlayAnchorId,
+            Reading = cursor.Reading,
         };
         var bytes = JsonSerializer.SerializeToUtf8Bytes(payload, JsonOptions);
         return Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
@@ -125,7 +129,8 @@ internal static class HistoryPageCursorCodec
             payload.ComputeCursor,
             boundary,
             payload.OverlayAnchorId,
-            payload.Projection);
+            payload.Projection,
+            payload.Reading);
     }
 
     private static HistoryPageCursorException Invalid() => new(
@@ -145,5 +150,7 @@ internal static class HistoryPageCursorCodec
         public string? BoundaryTimestamp { get; set; }
         public long? BoundaryId { get; set; }
         public long? OverlayAnchorId { get; set; }
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+        public bool Reading { get; set; }
     }
 }

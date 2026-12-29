@@ -256,6 +256,9 @@ export function ChatView() {
     updateDiscussionTitle,
     reopenDiscussion,
     loadEarlierMessages,
+    openMessage,
+    readOnFromMessage,
+    closeReadingWindow,
     retryHistoryLoad,
     isLoadingMessages,
     activeHistorySettled,
@@ -548,6 +551,9 @@ export function ChatView() {
     return loadEarlierMessages(activeDiscussionId)
   }, [activeDiscussionId, loadEarlierMessages])
 
+  const handleOpenMessage = useCallback(
+    async (uid: string) => !!activeDiscussionId && openMessage(activeDiscussionId, uid), [activeDiscussionId, openMessage])
+
   // Artifacts: one panel per window, open for one discussion; open for the centre's, it follows the open
   // discussion. "Go to message" asks the chat to centre a message and, while it is not loaded, reads
   // earlier history through the same pager that scrolling up uses.
@@ -557,6 +563,7 @@ export function ChatView() {
     hasEarlier: hasEarlierMessages && !earlierHistoryLoadFailure,
     isLoadingEarlier,
     loadEarlier: handleLoadEarlier,
+    openAt: handleOpenMessage,
     onMissing: () => toast({ variant: "error", title: uiText("thatMessageIsNoLongerInThis") }),
   })
   const focusRequest = goToMessage.focusRequest
@@ -1150,6 +1157,8 @@ export function ChatView() {
       decidePermission={decidePermission}
       stopBackgroundTask={stopBackgroundTask}
       loadEarlierMessages={loadEarlierMessages}
+      readOnFromMessage={readOnFromMessage}
+      closeReadingWindow={closeReadingWindow}
       retryHistoryLoad={retryHistoryLoad}
       rollbackDiscussion={rollbackDiscussion}
       reopenDiscussion={reopenDiscussion}

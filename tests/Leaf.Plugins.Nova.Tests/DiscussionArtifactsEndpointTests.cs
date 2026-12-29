@@ -156,6 +156,61 @@ public sealed class DiscussionArtifactsEndpointTests
     }
 
     [Fact]
+    public async Task APageOpenedAtAMessageShowsNothingFromFurtherOnUntilItsPlaceIsReached()
+    {
+        var fixture = new Fixture();
+        fixture.Add(owner: Owner);
+        static string Page(string direction, int firstId, bool hasLater) => $$"""
+            {"session":{"id":"session-1"},"messages":[
+              {"id":{{firstId}},"sessionId":"session-1","role":"user","eventType":"text","content":"asked","messageUid":"mine-{{firstId}}","recordCreatedAt":"2026-12-01T10:00:{{firstId:00}}Z"},
+              {"id":{{firstId + 1}},"sessionId":"session-1","role":"assistant","eventType":"text","content":"answered","messageUid":"yours-{{firstId}}","recordCreatedAt":"2026-12-01T10:00:{{firstId + 1:00}}Z"}
+            ],"page":{"epoch":"opaque:epoch","projection":"compact-v1","direction":"{{direction}}","oldestCursor":"compute-old","newestCursor":"compute-new","hasEarlier":true,"hasLater":{{(hasLater ? "true" : "false")}},"boundaryComplete":true} }
+            """;
+        var requests = new List<DiscussionMessagePageRequest>();
+        fixture.OverlayPage = request => { requests.Add(request); return new([], false, false, null, null); };
+
+        fixture.Gateway.Respond(200, Page("around", 10, hasLater: true));
+        var opened = await fixture.GetCompactHistoryAsync(Human(Owner), "?limit=2&around=mine-10");
+        Assert.True(opened.Status == 200, opened.Body);
+        Assert.Equal("/ai-session/sessions/session-1/transcript-page/compact?limit=2&around=mine-10", fixture.Gateway.Paths[^1]);
+        var page = JsonNode.Parse(opened.Body)!["page"]!;
+        Assert.Equal("around", page["direction"]!.GetValue<string>());
+        Assert.Equal((10L, 11L), (requests[^1].FromInclusive!.Id, requests[^1].ToExclusive!.Id));
+
+        fixture.Gateway.Respond(200, Page("after", 20, hasLater: true));
+        var later = await fixture.GetCompactHistoryAsync(Human(Owner), $"?limit=2&after={page["newestCursor"]!.GetValue<string>()}");
+        Assert.Equal(200, later.Status);
+        Assert.Equal((11L, 21L), (requests[^1].FromInclusive!.Id, requests[^1].ToExclusive!.Id));
+
+        fixture.Gateway.Respond(200, Page("after", 30, hasLater: false));
+        var end = await fixture.GetCompactHistoryAsync(Human(Owner),
+            $"?limit=2&after={JsonNode.Parse(later.Body)!["page"]!["newestCursor"]!.GetValue<string>()}");
+        Assert.Equal(200, end.Status);
+        Assert.Equal(21L, requests[^1].FromInclusive!.Id);
+        Assert.Null(requests[^1].ToExclusive);
+    }
+
+    [Fact]
+    public async Task AroundNeedsATranscriptAndARedComputeThatKnowsIt()
+    {
+        var fixture = new Fixture();
+        fixture.Add(owner: Owner);
+        fixture.Gateway.Respond(200, """
+            {"session":{"id":"session-1"},"messages":[],
+             "page":{"epoch":"opaque:epoch","projection":"compact-v1","direction":"newest","boundaryComplete":true}}
+            """);
+        var old = await fixture.GetCompactHistoryAsync(Human(Owner), "?around=mine");
+        Assert.Equal((503, "history_paging_unavailable"), (old.Status, JsonNode.Parse(old.Body)!["error"]!.GetValue<string>()));
+        Assert.Equal(400, (await fixture.GetCompactHistoryAsync(Human(Owner), "?around=mine&after=x")).Status);
+
+        var sessionless = new Fixture();
+        sessionless.Add(owner: Owner, sessionId: null);
+        var none = await sessionless.GetCompactHistoryAsync(Human(Owner), "?around=mine");
+        Assert.Equal((404, "message_not_found"), (none.Status, JsonNode.Parse(none.Body)!["error"]!.GetValue<string>()));
+        Assert.Empty(sessionless.Gateway.Paths);
+    }
+
+    [Fact]
     public async Task SessionlessCompactPageRetriesCompositionBeforeEmittingACursor()
     {
         var fixture = new Fixture();

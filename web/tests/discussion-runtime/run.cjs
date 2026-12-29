@@ -117,6 +117,101 @@ async function verifyCompact(browser, base, fields, results) {
   } finally { await context.close() }
 }
 
+/** Opening a message far back: its own window beside the live one, and one window again where they meet. */
+async function verifyFar(browser, base, results) {
+  const page = await browser.newPage()
+  const errors = []
+  page.on('pageerror', error => errors.push(error.message))
+  const range = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => from + i).flatMap(n => [`q${n}`, `a${n}`])
+  const turns = blocks => blocks.filter(id => /^[qa]\d+$/.test(id))
+  const state = () => page.evaluate(() => {
+    const { activeView } = runtimeTest
+    const ids = blocks => blocks.map(block => block.id)
+    const reading = activeView.readingWindow
+    return { live: ids(activeView.messages), reading: reading && ids(reading.messages), key: reading?.key,
+      loading: reading && [reading.isLoadingEarlier, reading.isLoadingLater], hasEarlier: reading?.hasEarlier }
+  })
+  const run = (name, ...args) => page.evaluate(([name, args]) => runtimeTest.runtime[name]('live', ...args), [name, args])
+  const settled = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  try {
+    await page.goto(base + '?far')
+    await page.getByRole('button', { name: 'Open LIVE' }).click()
+    await page.waitForFunction(() => runtimeTest.activeView.messages.length > 0 && !runtimeTest.activeView.isLoadingMessages)
+    assert.deepEqual(turns((await state()).live), range(38, 40))
+
+    const before = await page.evaluate(() => runtimeTest.historyPaths.length)
+    assert.equal(await run('openMessage', 'q10'), true)
+    await settled()
+    let now = await state()
+    assert.equal(await page.evaluate(() => runtimeTest.historyPaths.length) - before, 1, 'one read, however far')
+    assert.deepEqual(turns(now.reading), range(10, 12))
+    assert.deepEqual(turns(now.live), range(38, 40), 'the live window is untouched')
+    await run('readOnFromMessage', 'before'); await run('readOnFromMessage', 'after'); await settled()
+    now = await state()
+    assert.deepEqual(turns(now.reading), range(7, 15))
+    results.push({ scenario: 'far-open-and-read-both-ways', passed: true })
+
+    // A turn arrives at the live end meanwhile: reconnect reads it into the live window only.
+    await page.evaluate(() => { runtimeTest.turns = 41; runtimeTest.runtime.handleUpstreamDisconnect(); runtimeTest.runtime.handleUpstreamReconnect() })
+    await page.waitForFunction(() => runtimeTest.activeView.messages.some(block => block.id === 'a41'))
+    now = await state()
+    assert.deepEqual(turns(now.live), range(38, 41))
+    assert.deepEqual(turns(now.reading), range(7, 15))
+    results.push({ scenario: 'far-reconnect-feeds-the-live-window', passed: true })
+
+    // A page asked for before the reader left is dropped.
+    await page.evaluate(() => { runtimeTest.holdReads = 'after'; void runtimeTest.runtime.readOnFromMessage('live', 'after') })
+    await page.waitForFunction(() => runtimeTest.heldReads.length === 1)
+    await settled()
+    assert.deepEqual((await state()).loading, [false, true])
+    await run('closeReadingWindow')
+    await page.evaluate(() => { runtimeTest.holdReads = null; runtimeTest.heldReads.shift()() }); await settled()
+    assert.equal((await state()).reading, null)
+
+    // Of two openings the later one wins, whichever answers last.
+    await page.evaluate(() => { runtimeTest.holdReads = 'around'; runtimeTest.first = runtimeTest.runtime.openMessage('live', 'q5') })
+    await page.waitForFunction(() => runtimeTest.heldReads.length === 1)
+    await page.evaluate(() => { runtimeTest.holdReads = null })
+    assert.equal(await run('openMessage', 'q20'), true)
+    assert.equal(await page.evaluate(() => { runtimeTest.heldReads.shift()(); return runtimeTest.first }), false)
+    await settled()
+    assert.deepEqual(turns((await state()).reading), range(20, 22))
+    results.push({ scenario: 'far-late-answers-are-dropped', passed: true })
+
+    // Read on until the live window: one list, nothing missing or twice, and older pages go on from its start.
+    for (let guard = 0; guard < 10 && (await state()).reading; guard++) { await run('readOnFromMessage', 'after'); await settled() }
+    now = await state()
+    assert.equal(now.reading, null)
+    assert.deepEqual(turns(now.live), range(20, 41))
+    assert.ok(now.live.includes('note-39') || (await page.evaluate(() => JSON.stringify(runtimeTest.activeView.messages))).includes('Note 39'))
+    await run('loadEarlierMessages'); await settled()
+    assert.deepEqual(turns((await state()).live), range(17, 41))
+    results.push({ scenario: 'far-joins-the-live-window', passed: true })
+
+    // Already loaded: no read. Close enough that its page meets the live window: no second window at all.
+    const reads = await page.evaluate(() => runtimeTest.historyPaths.length)
+    assert.equal(await run('openMessage', 'q30'), true)
+    assert.equal(await page.evaluate(() => runtimeTest.historyPaths.length), reads)
+    assert.equal(await run('openMessage', 'q15'), true); await settled()
+    now = await state()
+    assert.equal(now.reading, null)
+    assert.deepEqual(turns(now.live), range(15, 41))
+
+    // Can't be opened: false, with the live window in front. A rewound transcript drops the window too.
+    await run('openMessage', 'q3'); await settled()
+    assert.ok((await state()).reading)
+    await page.evaluate(() => { runtimeTest.refuseAround = true })
+    assert.equal(await run('openMessage', 'q8'), false); await settled()
+    assert.equal((await state()).reading, null)
+    await page.evaluate(() => { runtimeTest.refuseAround = false })
+    await run('openMessage', 'q3'); await settled()
+    await page.evaluate(() => { runtimeTest.epoch = 'fixture/epoch+2'; runtimeTest.turns = 39; runtimeTest.runtime.handleWsEvent({ type: 'discussion.rolled_back', data: { discussionId: 'live' } }) })
+    await page.waitForFunction(() => !runtimeTest.activeView.readingWindow && runtimeTest.activeView.messages.at(-1)?.id === 'a39')
+    results.push({ scenario: 'far-refused-or-rewound', passed: true })
+    assert.deepEqual(errors, [])
+  } finally { await page.close() }
+}
+
 async function main() {
   const scratch = process.env.REDLEAF_SCRATCH_DIR
   if (!scratch) throw new Error('REDLEAF_SCRATCH_DIR required')
@@ -131,6 +226,7 @@ async function main() {
   try {
     await server.listen(); browser = await chromium.launch({ headless: true })
     await verifyCompact(browser, server.resolvedUrls.local[0], fields.state, results)
+    await verifyFar(browser, server.resolvedUrls.local[0], results)
     for (const legacy of process.argv.includes('--compact') ? [] : [false, true]) {
       const page = await browser.newPage(); const errors = [], consoleErrors = []
       page.on('pageerror', e => errors.push(e.message))

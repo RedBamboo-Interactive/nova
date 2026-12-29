@@ -74,7 +74,7 @@ function AnchoredPanes({ anchoredIds }: { anchoredIds: string[] }) {
     discussions, archivedDiscussions, discussionListLoadState, delegationActivity, backgroundTasksByDiscussion,
     awaitingAnswerByDiscussion, summaryViews, upstreamConnected, viewOf, openDiscussion, setViewedDiscussionIds,
     sendMessage, sendInput, interruptDiscussion, answerQuestion, decidePermission, stopBackgroundTask,
-    loadEarlierMessages, retryHistoryLoad, rollbackDiscussion, reopenDiscussion, archiveDiscussion,
+    loadEarlierMessages, openMessage, readOnFromMessage, closeReadingWindow, retryHistoryLoad, rollbackDiscussion, reopenDiscussion, archiveDiscussion,
     renameDiscussion, updateDiscussionTitle, stopDiscussion, rotateDiscussion,
   } = disc
   const { agents, getAgent, avatarRevision } = useNovaAgents()
@@ -171,6 +171,9 @@ function AnchoredPanes({ anchoredIds }: { anchoredIds: string[] }) {
     decidePermission,
     stopBackgroundTask,
     loadEarlierMessages,
+    openMessage,
+    readOnFromMessage,
+    closeReadingWindow,
     retryHistoryLoad,
     rollbackDiscussion,
     reopenDiscussion,

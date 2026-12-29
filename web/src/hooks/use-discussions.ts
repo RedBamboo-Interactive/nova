@@ -6,7 +6,7 @@ import { useDiscussionSummaries } from "./use-discussion-summaries"
 import { newDiscussionBody } from "../lib/new-discussion-request"
 import type { DelegationActivitySnapshot, DiscussionHistoryOverlay, DiscussionHistoryPageResponse, DiscussionInfo, DiscussionMessage, ClaudeStreamEvent, WsEvent, EventType } from "../lib/types"
 import type { BackgroundTaskInfo, ChatInputPart, ChatQueueSummary, MessageBlock, MessagePart, PendingQuestion, PermissionApprovals, PermissionDecisionPayload, QuestionAnswerPayload, QuestionOutcome, QuestionState, ChatEvent, ImageAttachment, SendOptions, TranscriptCursor, UploadedAttachment } from "@redbamboo/chat"
-import { abandonPermissions, canonicalUserMessageUids, isTranscriptPageMetadata, toPersistedTranscriptPage, closePermission, DeferredInvalidationCoordinator, DurableTranscriptPager, isPermissionQuestion, permissionPendingQuestion, processStreamEvent, readPermissionRequest, rebuildBlocks, TranscriptAccumulator, visibleApprovals } from "@redbamboo/chat"
+import { abandonPermissions, canonicalUserMessageUids, isTranscriptPageMetadata, toPersistedTranscriptPage, closePermission, DeferredInvalidationCoordinator, DurableTranscriptPager, findFocusBlockIndex, isPermissionQuestion, permissionPendingQuestion, processStreamEvent, readPermissionRequest, rebuildBlocks, TranscriptAccumulator, visibleApprovals } from "@redbamboo/chat"
 import { addPermissionNotice, readPermissionNotice, type PermissionNotice } from "../lib/permission-notices"
 import { answeredQuestionState, clearedQuestionState, liveQuestionFields, mayHoldPendingControls, permissionDecisionRequest, restorePendingQuestions, settleAcceptedDecision, type ApprovalLifecycle } from "../lib/permission-approvals"
 import { projectProviderRecovery, type RecoveryReceipt, type RecoverySession } from "../lib/provider-authentication-recovery"
@@ -69,6 +69,7 @@ import {
 import { unwrapApplicationEnvelope } from "../lib/application-envelope"
 import { hideSilentSettle, markInternalInputs } from "../lib/silent-settle"
 import { invalidationAction, isViewedDiscussion, nextViewedIds, NO_VIEWED_IDS, readAcknowledgementBlocked, rereadsControlsOnReconcile, rereadsControlsOnSessionUpdate, reuseIfUnchanged, viewedDiscussionIds, type ViewedSet } from "../lib/discussion-viewed-set"
+import { useReadingWindows, type HistoryStretch, type ReadingWindowState } from "./use-reading-windows"
 import { accumulateMessageContexts, withMessageContexts, type MessageContexts } from "../lib/message-context"
 
 function isClosed(status: string | undefined): boolean {
@@ -269,6 +270,8 @@ export interface DiscussionView {
   isLoadingEarlier: boolean
   historyLoadFailure: HistoryLoadFailure | null
   earlierHistoryLoadFailure: HistoryLoadFailure | null
+  /** Shown instead of `messages` while the reader is at a message far back; `messages` stays the live tail. */
+  readingWindow: ReadingWindowState | null
 }
 
 export function useDiscussions(eventResolver?: EventResolver) {
@@ -839,7 +842,17 @@ export function useDiscussions(eventResolver?: EventResolver) {
     syncAndRefresh().then(() => reconcileStreaming(), () => {})
   }, [syncAndRefresh, reconcileStreaming])
 
+  // Reads and joins are defined further down; a stretch only opens once a person asks for one.
+  const readingHostRef = useRef<Parameters<typeof useReadingWindows>[0] | null>(null)
+  const { windows: readingWindows, openAt: openMessage, readOn: readOnFromMessage, close: closeReadingWindow } = useReadingWindows({
+    live: id => readingHostRef.current?.live(id) ?? null,
+    read: async (id, direction, at) => readingHostRef.current!.read(id, direction, at),
+    project: (discussion, stretch) => readingHostRef.current!.project(discussion, stretch),
+    join: (id, stretch) => readingHostRef.current!.join(id, stretch),
+  })
+
   const resetHistoryPaging = useCallback((id: string, forgetCapability = false) => {
+    closeReadingWindow(id)
     // Invalidate any response already in flight before clearing its anchors.
     invalidateHistoryGeneration(loadGenerationRef.current, id)
     durableTranscriptPagersRef.current.get(id)?.reset()
@@ -853,9 +866,10 @@ export function useDiscussions(eventResolver?: EventResolver) {
     setHasEarlierMessages((prev) => ({ ...prev, [id]: false }))
     setHistoryLoadFailures((prev) => clearHistoryLoadFailure(prev, id))
     setToolDetailViews(prev => omitToolDetailView(prev, id))
-  }, [])
+  }, [closeReadingWindow])
 
   const retireHistoryPaging = useCallback((id: string) => {
+    closeReadingWindow(id)
     historyLifecycleRef.current.retire(id)
     recordRecovery(id, ++runtimeReadOrderRef.current)
     invalidateHistoryGeneration(loadGenerationRef.current, id)
@@ -872,7 +886,47 @@ export function useDiscussions(eventResolver?: EventResolver) {
     loadedRef.current.delete(id)
     setHistoryLoadFailures((prev) => clearHistoryLoadFailure(prev, id))
     setToolDetailViews(prev => omitToolDetailView(prev, id))
-  }, [recordRecovery])
+  }, [closeReadingWindow, recordRecovery])
+
+  /** What a contiguous stretch of history shows, before any live event is applied to it. */
+  const projectStretch = useCallback((discussion: DiscussionInfo, { pager, overlays, contexts }: HistoryStretch) => {
+    const { records } = pager.current()
+    return withMessageContexts(cleanMessages(
+      mergePagedDiscussionRecordsAndOverlays(
+        toChatMessages([...overlays.values()]),
+        discussion.setupBootstrapMessageUid
+          ? records.filter(record => record.messageUid !== discussion.setupBootstrapMessageUid)
+          : records,
+        rebuildNovaBlocks,
+      ),
+      eventResolver,
+    ), contexts)
+  }, [eventResolver])
+
+  /** Draws the live window from its records and what arrived live since, keeping blocks only this client has. */
+  const commitLiveWindow = useCallback((id: string, generation: number, discussion: DiscussionInfo, dropLocal = false) => {
+    const pager = durableTranscriptPager(id)
+    const accumulator = transcriptAccumulator(id)
+    const { epoch, throughSequence } = pager.current()
+    const authoritative = projectStretch(discussion, {
+      pager, overlays: historyOverlaysRef.current.get(id) ?? new Map(), contexts: historyMessageContextsRef.current.get(id) ?? new Map(),
+    })
+    const cursor: TranscriptCursor | null = epoch && throughSequence !== null ? { epoch, throughSequence } : null
+    setMessages((prev) => {
+      if (!historyLifecycleRef.current.canRun(id)
+        || loadGenerationRef.current[id] !== generation) return prev
+      const reconciled = accumulator.commitSnapshot(generation, authoritative, cursor).messages
+      const durableIds = new Set([...reconciled.map(message => message.id), ...canonicalUserMessageUids(reconciled)])
+      // Keep only locally-created blocks with a stable id while their durable
+      // bridge is in flight. No V2 path compares message content or timestamps.
+      const transient = dropLocal
+        ? []
+        : (prev[id] ?? []).filter(message =>
+            !durableIds.has(message.id)
+            && (message.role === "user" || message.id.startsWith("error-")))
+      return { ...prev, [id]: [...reconciled, ...transient].sort(byTimestamp) }
+    })
+  }, [durableTranscriptPager, projectStretch, transcriptAccumulator])
 
   const commitHistoryPage = useCallback((
     id: string,
@@ -940,9 +994,11 @@ export function useDiscussions(eventResolver?: EventResolver) {
     ))
 
     const epochChanged = previousEpoch !== null && previousEpoch !== result.epoch
-    if (epochChanged)
+    if (epochChanged) {
       historyOverlaysRef.current.delete(id)
       historyMessageContextsRef.current.delete(id)
+    }
+    if (sessionChanged || epochChanged) closeReadingWindow(id)
     const overlays = accumulateHistoryOverlays(
       historyOverlaysRef.current.get(id) ?? new Map(),
       data.overlays,
@@ -984,35 +1040,40 @@ export function useDiscussions(eventResolver?: EventResolver) {
       hydrateRuntime(id, data.session, { ...runtimeRead, sessionId: responseSessionId })
     }
 
-    const sessionRecords = data.discussion.setupBootstrapMessageUid
-      ? result.records.filter(record =>
-          record.messageUid !== data.discussion.setupBootstrapMessageUid)
-      : result.records
-    const overlayBlocks = toChatMessages([...overlays.values()])
-    const authoritative = withMessageContexts(cleanMessages(
-      mergePagedDiscussionRecordsAndOverlays(overlayBlocks, sessionRecords, rebuildNovaBlocks),
-      eventResolver,
-    ), messageContexts)
-    const cursor: TranscriptCursor | null = result.epoch && result.throughSequence !== null
-      ? { epoch: result.epoch, throughSequence: result.throughSequence }
-      : null
-
-    setMessages((prev) => {
-      if (!historyLifecycleRef.current.canRun(id)
-        || loadGenerationRef.current[id] !== generation) return prev
-      const reconciled = accumulator.commitSnapshot(generation, authoritative, cursor).messages
-      const durableIds = new Set([...reconciled.map(message => message.id), ...canonicalUserMessageUids(reconciled)])
-      // Keep only locally-created blocks with a stable id while their durable
-      // bridge is in flight. No V2 path compares message content or timestamps.
-      const transient = hardResetPending || sessionChanged || epochChanged
-        ? []
-        : (prev[id] ?? []).filter(message =>
-            !durableIds.has(message.id)
-            && (message.role === "user" || message.id.startsWith("error-")))
-      return { ...prev, [id]: [...reconciled, ...transient].sort(byTimestamp) }
-    })
+    commitLiveWindow(id, generation, data.discussion, hardResetPending || sessionChanged || epochChanged)
     return "committed"
-  }, [durableTranscriptPager, eventResolver, transcriptAccumulator, hydrateRuntime, runtimeReadIsCurrent, clearStreamingLatch, clearQuestion])
+  }, [closeReadingWindow, commitLiveWindow, durableTranscriptPager, transcriptAccumulator, hydrateRuntime, runtimeReadIsCurrent, clearStreamingLatch, clearQuestion])
+
+  readingHostRef.current = {
+    live: id => {
+      const pager = durableTranscriptPagersRef.current.get(id)
+      if (!pager || !historyLifecycleRef.current.canRun(id) || historyModesRef.current.get(id) !== "v2") return null
+      const { epoch, records } = pager.current()
+      return {
+        epoch, sessionId: historySessionIdsRef.current.get(id) ?? null,
+        holds: uid => records.some(record => record.messageUid === uid) || findFocusBlockIndex(messagesRef.current[id] ?? [], uid) >= 0,
+      }
+    },
+    read: async (id, direction, at) => {
+      const data = await historyReader.read(await historyReader.profile(), id, HISTORY_PAGE_LIMIT, direction, at)
+      return isHistoryPageResponse(data) ? data : null
+    },
+    project: projectStretch,
+    join: (id, stretch) => {
+      const pager = durableTranscriptPagersRef.current.get(id)
+      const discussion = resolveKnownDiscussion(discussionsRef.current, archivedDiscussionsRef.current, id)
+      if (!pager || !discussion || !pager.joinOlderWindow(stretch.pager.current())) return false
+      // Where both hold a row the live window's copy is the newer one.
+      historyOverlaysRef.current.set(id, new Map([...stretch.overlays, ...historyOverlaysRef.current.get(id) ?? []]))
+      historyMessageContextsRef.current.set(id, new Map([...stretch.contexts, ...historyMessageContextsRef.current.get(id) ?? []]))
+      const { hasEarlier } = pager.current()
+      setHasEarlierMessages(prev => ({ ...prev, [id]: hasEarlier }))
+      setHistoryLoadFailures(prev => clearHistoryLoadFailure(prev, id, "earlier"))
+      // The current read, finished or in flight, keeps its number: its answer still belongs to this window.
+      commitLiveWindow(id, loadGenerationRef.current[id] ?? 0, discussion)
+      return true
+    },
+  }
 
   const loadMessagesUncoalesced = useCallback(async (
     id: string,
@@ -1446,6 +1507,8 @@ export function useDiscussions(eventResolver?: EventResolver) {
       id,
     )
     if (known && isClosed(known.status)) historyLifecycleRef.current.revive(id)
+    // A discussion opens at its live end.
+    closeReadingWindow(id)
     startTransition(() => {
       // Render an already loaded discussion immediately, then revalidate its
       // current tail. WebSocket delivery is best-effort across mobile suspend
@@ -1465,7 +1528,7 @@ export function useDiscussions(eventResolver?: EventResolver) {
       void refresh
         .then(() => acknowledgeRead(id, revision))
     })
-  }, [acknowledgeRead, catchUpMessages, loadMessages])
+  }, [acknowledgeRead, catchUpMessages, closeReadingWindow, loadMessages])
 
   const selectDiscussion = useCallback((id: string) => {
     const previousId = activeIdRef.current
@@ -2596,6 +2659,20 @@ export function useDiscussions(eventResolver?: EventResolver) {
   }, [])
 
   const viewsRef = useRef(new Map<string, DiscussionView>())
+  const readingViewsRef = useRef(new Map<string, ReadingWindowState>())
+  const projectReading = (id: string): ReadingWindowState | null => {
+    const stored = readingWindows[id]
+    const key = `${id}:reading`
+    if (!stored) {
+      projectionsRef.current.delete(key)
+      readingViewsRef.current.delete(id)
+      return null
+    }
+    const next = { ...stored, messages: projectMessages(key, stored.messages) }
+    const view = reuseIfUnchanged(readingViewsRef.current.get(id), next)
+    readingViewsRef.current.set(id, view)
+    return view
+  }
   const viewOf = (id: string | null): DiscussionView => {
     const discussion = id ? resolveKnownDiscussion(discussions, archiveState.knownItems, id) ?? null : null
     const recovery = discussion ? recoveryReceipts[discussion.id]?.recovery : null
@@ -2625,6 +2702,7 @@ export function useDiscussions(eventResolver?: EventResolver) {
       isLoadingEarlier: id ? loadingEarlierDiscussionIds[id] ?? false : false,
       historyLoadFailure: id ? historyLoadFailures[id]?.initial ?? null : null,
       earlierHistoryLoadFailure: id ? historyLoadFailures[id]?.earlier ?? null : null,
+      readingWindow: id ? projectReading(id) : null,
     }
     const view = reuseIfUnchanged(viewsRef.current.get(key), next)
     viewsRef.current.set(key, view)
@@ -2692,6 +2770,9 @@ export function useDiscussions(eventResolver?: EventResolver) {
     setRunOnNode,
     reopenDiscussion,
     loadEarlierMessages,
+    openMessage,
+    readOnFromMessage,
+    closeReadingWindow,
     refreshDiscussions,
     delegationActivity,
     refreshDelegationActivity,
