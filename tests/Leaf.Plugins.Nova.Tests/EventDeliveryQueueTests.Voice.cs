@@ -397,6 +397,13 @@ public sealed partial class EventDeliveryQueueTests
         public readonly ConcurrentQueue<string> TranscriptReads = new();
         public readonly ConcurrentQueue<(string Status, int Messages)> LegacyReads = new();
         public volatile string SnapshotStatus = "Active";
+        public readonly ConcurrentQueue<string> LegacyReceiptReads = new();
+        // Queue receipts of the legacy (Claude) path: message uid -> turn id of every delivered input.
+        public readonly ConcurrentDictionary<string, string> QueueTurns = new();
+        public bool? LegacyTurnEnded;
+        public string LegacyOutcome = "completed";
+        public string LegacyQueueState = "delivered";
+        public static string LegacyTurn(string id) => $"legacy-turn-{id}";
         private sealed record Settlement(string[] AssistantUids, string QueueState, string? State, string? Content,
             string? ReceiptPrompt, string? ResultTurnId);
         private readonly ConcurrentDictionary<string, Settlement> settled = new();
@@ -573,6 +580,26 @@ public sealed partial class EventDeliveryQueueTests
                     turnResult = new { turnId = followUidText, state = done ? "completed" : "pending",
                         content = done ? reply : null,
                         messageUids = done ? new[] { $"reply-{number}" } : Array.Empty<string>() } });
+            }
+            // Legacy (no exact turn results) waits read the plain receipt and the queue list, never includeTurnResult.
+            if (path == "/ai-session/sessions/voice-ai/input-queue?includeTerminal=true")
+            {
+                Assert.NotNull(provenance);
+                var items = QueueTurns.Select(turn => new { messageUid = turn.Key, state = "delivered", turnId = turn.Value });
+                return Json(new { items });
+            }
+            if (path.StartsWith("/ai-session/sessions/voice-ai/input-queue/q_") && !path.Contains('?'))
+            {
+                Assert.NotNull(provenance);
+                var id = path.Split("q_")[1];
+                LegacyReceiptReads.Enqueue(id);
+                var ended = LegacyTurnEnded ?? SnapshotStatus == "Idle";
+                var turnId = LegacyTurn(id);
+                return Json(new { id = $"q_{id}", sessionId = "voice-ai", messageUid = Prompt(id),
+                    state = LegacyQueueState, turnId,
+                    turn = LegacyQueueState == "delivered"
+                        ? new { turnId, outcome = ended ? LegacyOutcome : null, endedAt = ended ? "2026-12-29T19:50:08Z" : null }
+                        : null });
             }
             if (path.StartsWith("/ai-session/sessions/voice-ai/input-queue/q_"))
             {

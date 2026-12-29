@@ -853,8 +853,15 @@ public sealed partial class VoiceSessionService(
                 if (exact?.Content is { } written) activity?.Complete("completed", written);
             }
             else
+            {
+                var legacyProvenance = outcome.QueueItemId is { Length: > 0 }
+                    ? await CreateProvenanceAsync(discussion,
+                        $"/api/apps/nova/discussions/{discussion.Id}/input-queue", ct, method: "GET") : null;
                 result = await WaitForAssistantResultAsync(binding.AiSessionId,
-                    outcome.MessageUid ?? utterance.MessageUid, TimeSpan.FromMinutes(10), ct);
+                    outcome.MessageUid ?? utterance.MessageUid, outcome.QueueItemId, legacyProvenance,
+                    TimeSpan.FromMinutes(10), ct);
+                if (result is { Content.Length: 0 }) return; // cancelled work stays silent
+            }
             if (result is null)
             {
                 await SendDelegationUpdateAsync(binding, discussion, delegationId, "failed",
@@ -1585,37 +1592,6 @@ public sealed partial class VoiceSessionService(
         """;
 
     private sealed record DelegationResult(string Content, IReadOnlyList<string> MessageUids);
-
-    private async Task<DelegationResult?> WaitForAssistantResultAsync(string aiSessionId, string userMessageUid,
-        TimeSpan timeout, CancellationToken ct)
-    {
-        var deadline = DateTimeOffset.UtcNow + timeout;
-        while (DateTimeOffset.UtcNow < deadline && !ct.IsCancellationRequested)
-        {
-            var snapshot = await redCompute.GetSessionAsync(aiSessionId, ct, tail: 500);
-            if (snapshot is not null)
-            {
-                var userIndex = snapshot.Messages.FindLastIndex(message => message.Role == "user"
-                    && string.Equals(message.MessageUid, userMessageUid, StringComparison.Ordinal));
-                if (userIndex >= 0)
-                {
-                    var response = snapshot.Messages.Skip(userIndex + 1)
-                        .TakeWhile(message => message.Role != "user")
-                        .Where(message => message.Role == "assistant" && message.EventType == "text"
-                            && !string.IsNullOrWhiteSpace(message.Content))
-                        .ToList();
-                    var finals = response.Where(message => IsFinalPhase(message.Phase)).ToList();
-                    var chosen = finals.Count > 0 ? finals : response;
-                    if (chosen.Count > 0 && snapshot.Status is "Idle" or "Stopped" or "Error")
-                        return new(string.Concat(chosen.Select(message => message.Content)),
-                            response.Select(message => message.MessageUid).OfType<string>()
-                                .Distinct(StringComparer.Ordinal).ToList());
-                }
-            }
-            await Task.Delay(500, ct);
-        }
-        return null;
-    }
 
     private async Task SendDelegationUpdateAsync(Binding binding, DiscussionRead discussion,
         string delegationId, string kind, string content, string eventId, CancellationToken ct)
