@@ -90,13 +90,6 @@ function DiscussionRowVisual({ state, icon, mode, agent, preview, dimmed }: {
   )
 }
 
-/** With no icon, the slot narrows to the state square, which then stands on the row itself instead of an icon tile. */
-function rowIconSlotClass(mode: DiscussionIconMode) {
-  return mode === "no-icon"
-    ? "[&_[data-slot=item-list-icon]]:size-4 [&_[data-slot=item-list-icon]]:bg-transparent"
-    : "[&_[data-slot=item-list-icon]]:relative [&_[data-slot=item-list-icon]]:overflow-visible"
-}
-
 /** A collapsed group: the strongest state among its open discussions, and the unread dot when any is unread. */
 function CollapsedGroupStatus({ discussions, stateOf }: {
   discussions: readonly DiscussionInfo[]
@@ -312,7 +305,7 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
             preview={{ discussion, target: label?.thumbnailTarget }} />
         }
         className={[
-          rowIconSlotClass(iconMode),
+          "[&_[data-slot=item-list-icon]]:relative [&_[data-slot=item-list-icon]]:overflow-visible",
           archived ? "[&_[data-slot=item-list-title]]:opacity-50"
           : state.kind === "done" ? "[&_[data-slot=item-list-title]]:text-text-muted"
           : unread ? "[&_[data-slot=item-list-title]]:text-contrast [&_[data-slot=item-list-title]]:font-semibold"
@@ -354,7 +347,6 @@ export const DiscussionSidebar = memo(function DiscussionSidebar({ discussions, 
         <ItemListRow
           selected={discussion.id === activeDiscussionId}
           onClick={() => onSelect(discussion.id)}
-          className={iconMode === "no-icon" ? rowIconSlotClass(iconMode) : undefined}
           icon={<DiscussionRowVisual state={state} mode={discussion.type === "live" && iconMode !== "no-icon" ? "agent-avatar" : iconMode}
             icon={discussion.type === "live" ? "broadcast" : "archive"} agent={agent} dimmed />}
           title={
