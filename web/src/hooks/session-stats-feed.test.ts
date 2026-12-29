@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { test } from "node:test"
+import { deriveSessionHealth } from "@redbamboo/chat/session-health"
 import { SessionStatsFeed, type LoadedSession } from "./session-stats-feed.ts"
 import { mapSessionStats, type RedComputeSession } from "./session-stats-mapping.ts"
 
@@ -57,6 +58,25 @@ test("an unchanged promptCache, or a frame without one, re-renders nothing", asy
   updated("s1", {})
   updated("s1", { promptCache: null })
   assert.equal(changes.length, before)
+})
+
+test("the context size changes with the prompt cache, and a cleared one is not kept", async () => {
+  const { changes, updated } = await opened({ promptCache: cold, contextTokens: 411_624 })
+  const compacted = { ...cold, invalidatedBy: "compacted" }
+  updated("s1", { promptCache: compacted, contextTokens: null })
+  assert.deepEqual(changes.at(-1)!.session, { promptCache: compacted, contextTokens: null })
+  updated("s1", { promptCache: cold, contextTokens: 79_100 })
+  assert.deepEqual(changes.at(-1)!.session, { promptCache: cold, contextTokens: 79_100 })
+})
+
+test("a compacted session shows no rewrite size until its next request", async () => {
+  const { changes, updated } = await opened({ promptCache: cold, contextTokens: 411_624 })
+  const at = Date.parse(cold.lastRequestAt) + 60_000
+  const shown = () => deriveSessionHealth({ stats: mapSessionStats(changes.at(-1)!.session, "s1") }, at).signals
+  updated("s1", { promptCache: { ...cold, invalidatedBy: "compacted" }, contextTokens: null })
+  assert.deepEqual(shown(), [])
+  updated("s1", { promptCache: cold, contextTokens: 79_100 })
+  assert.deepEqual(shown(), [])
 })
 
 test("an event for another session is ignored", async () => {

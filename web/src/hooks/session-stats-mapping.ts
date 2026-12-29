@@ -16,7 +16,8 @@ export interface RedComputeSession {
   cachedInputTokens?: number
   /** Passed on whole, members this client does not know included; null when unknown. */
   promptCache?: SessionStats["promptCache"]
-  contextTokens?: number
+  /** Null after a compaction or a model change, until the next request. */
+  contextTokens?: number | null
   contextWindow?: number
   /** Successful compactions; null when the provider cannot observe them. */
   compactionCount?: number | null

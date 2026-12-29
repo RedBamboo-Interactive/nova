@@ -4,7 +4,7 @@ import type { RedComputeSession } from "./session-stats-mapping.ts"
 export interface LoadedSession { sessionId: string; session: RedComputeSession }
 
 /**
- * One session's stats: read when it is selected and when asked, and its prompt cache kept current by
+ * One session's stats: read when it is selected and when asked, and its prompt cache and context size kept current by
  * RedCompute's `session.updated`. RedCompute refreshes an idle session's cache with no turn to re-read after.
  *
  * Reads can overlap each other and live changes. A read never replaces a later one, and what changed while it
@@ -73,9 +73,14 @@ export class SessionStatsFeed {
       this.defer(() => void this.read())
       return
     }
-    const data = event.data as { id?: string; sessionId?: string; promptCache?: RedComputeSession["promptCache"] } | null | undefined
+    const data = event.data as { id?: string; sessionId?: string } & Pick<RedComputeSession, "promptCache" | "contextTokens"> | null | undefined
     if (event.type === "session.updated") {
-      if (data?.id && data.promptCache) this.patch(data.id, { promptCache: data.promptCache })
+      // The health badge reads both as one fact: how much a cold cache costs. Never one without the other.
+      if (data?.id && data.promptCache) this.patch(data.id, {
+        promptCache: data.promptCache,
+        // Null after a compaction or a model change. An older RedCompute leaves an unknown size out.
+        ...(data.contextTokens !== undefined ? { contextTokens: data.contextTokens } : {}),
+      })
     } else if (event.type === "ai-session.changed") {
       // A confidential session's only event says nothing but its id. While a turn streams, its end re-reads.
       if (data?.sessionId && data.sessionId === this.sessionId && !isStreaming) this.defer(() => void this.read())
