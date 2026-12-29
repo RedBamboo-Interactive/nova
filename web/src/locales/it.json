@@ -62,6 +62,7 @@
   "option.agent-avatar": "Avatar dell\u2019agente",
   "option.thumbnail": "Miniatura",
   "option.icon": "Icona",
+  "option.no-icon": "Nessuna",
   "actionsFor": "Azioni per {v0}",
   "agent": "Agente",
   "allAgents": "Tutti gli agenti",

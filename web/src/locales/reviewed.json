@@ -784,6 +784,10 @@
       "sourceHash": "01d46232ccf426fe8f8f37a0cc14cf704f6f71703c88f90b672f05b32766eb34",
       "status": "machine-drafted"
     },
+    "option.no-icon": {
+      "sourceHash": "71669050ad12de1e72b35f0f39f30edffa682fc1df68cf082088582035819a81",
+      "status": "machine-drafted"
+    },
     "option.node": {
       "sourceHash": "74bf18b208df3b5f81f32ccade5e300020288271d7d5224a2645f0a37eb3f4f1",
       "status": "machine-drafted"
@@ -1495,6 +1499,10 @@
     "option.icon": "b3d645e4c1210e058462030ffc0110b8bf03a64561a5702a4aafa9d8b9c706d8",
     "option.manual": "123efc8313b13b13e985f47de6315e666969883b11bf3542296432f42aac4a46",
     "option.newest": "01d46232ccf426fe8f8f37a0cc14cf704f6f71703c88f90b672f05b32766eb34",
+    "option.no-icon": {
+      "sourceHash": "71669050ad12de1e72b35f0f39f30edffa682fc1df68cf082088582035819a81",
+      "status": "machine-drafted"
+    },
     "option.node": "74bf18b208df3b5f81f32ccade5e300020288271d7d5224a2645f0a37eb3f4f1",
     "option.none": "099e1ddaef681d6931e3f3c16c068f1e3dcaa9dcb36f38e468d8bc4d2acff0af",
     "option.oldest": "6340014078b1324c55a0be40ccde4e30898b780d28d878d589aad8c6863f9479",
@@ -2369,6 +2377,10 @@
     },
     "option.newest": {
       "sourceHash": "01d46232ccf426fe8f8f37a0cc14cf704f6f71703c88f90b672f05b32766eb34",
+      "status": "machine-drafted"
+    },
+    "option.no-icon": {
+      "sourceHash": "71669050ad12de1e72b35f0f39f30edffa682fc1df68cf082088582035819a81",
       "status": "machine-drafted"
     },
     "option.node": {

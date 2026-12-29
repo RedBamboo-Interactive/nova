@@ -8,6 +8,7 @@ export const discussionIconOptions = [
   { value: "agent-avatar", label: "Agent Avatar" },
   { value: "thumbnail", label: "Thumbnail" },
   { value: "icon", label: "Icon" },
+  { value: "no-icon", label: "None" },
 ] as const
 
 export type DiscussionIconMode = typeof discussionIconOptions[number]["value"]
@@ -76,7 +77,7 @@ export function discussionIconMode(settings: LocalSettings): DiscussionIconMode 
 export function setDiscussionIconMode(discussionIcon: DiscussionIconMode) {
   settingsStore.set({
     discussionIcon,
-    showDiscussionAvatars: discussionIcon !== "icon",
+    showDiscussionAvatars: discussionIcon !== "icon" && discussionIcon !== "no-icon",
     useDiscussionThumbnails: discussionIcon === "thumbnail",
   })
 }

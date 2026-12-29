@@ -1,9 +1,9 @@
 import { useUiText } from "../../localization"
 import type { MessageKey } from "../../locales/catalogue"
-import { useId, useState } from "react"
+import { useId, useState, type ReactNode } from "react"
 import {
   Button, Popover, PopoverContent, PopoverHeader, PopoverTitle, PopoverTrigger, Select,
-  SelectContent, SelectItem, SelectTrigger, SelectValue, Separator, SettingRow,
+  SelectContent, SelectItem, SelectTrigger, SelectValue, Separator,
 } from "@redbamboo/ui"
 import { useLocalSettings } from "../../hooks/use-local-settings"
 import { discussionGroupingMode, discussionGroupingOptions, discussionGroupSortOptions, groupedDiscussionSortOptions } from "../../lib/discussion-grouping"
@@ -39,6 +39,21 @@ export function DiscussionSettingSelect<Value extends OptionValue>({ label, opti
   )
 }
 
+/**
+ * Label and control in two columns. Every row has the same control width and the menu is as wide as its longest
+ * label, so the controls line up in every language.
+ */
+const MENU_ROW = "grid min-h-10 grid-cols-[minmax(0,1fr)_12.5rem] items-center gap-x-3 py-1 text-sm leading-snug text-text-muted"
+
+function MenuSettingRow({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div data-slot="menu-setting-row" className={`${MENU_ROW} [&>[data-slot=select-trigger]]:w-full`}>
+      <span className="wrap-break-word">{label}</span>
+      {children}
+    </div>
+  )
+}
+
 export function DiscussionListMenu({ archiveMode, onToggleArchive }: {
   archiveMode: boolean
   onToggleArchive: () => void
@@ -62,7 +77,7 @@ export function DiscussionListMenu({ archiveMode, onToggleArchive }: {
       <PopoverContent
         align="end"
         aria-labelledby={titleId}
-        className="max-h-(--available-height) w-[min(18.5rem,calc(100vw-1.5rem))] overflow-y-auto [&_[data-slot=setting-row]]:py-1 [&_[data-slot=setting-row]>div]:flex-wrap [&_[data-slot=setting-row]>div]:gap-y-1"
+        className="max-h-(--available-height) w-max max-w-[calc(100vw-1.5rem)] overflow-y-auto"
       >
         <PopoverHeader className="px-1">
           <PopoverTitle id={titleId} className="text-base font-semibold">{archiveMode ? uiText("archives") : uiText("discussionList")}</PopoverTitle>
@@ -70,21 +85,21 @@ export function DiscussionListMenu({ archiveMode, onToggleArchive }: {
         {!archiveMode && (
           <>
             <div className="px-1">
-              <SettingRow label={uiText("discussionIcon")}>
+              <MenuSettingRow label={uiText("discussionIcon")}>
                 <DiscussionSettingSelect
                   label={uiText("discussionIcon")}
                   options={discussionIconOptions}
                   value={discussionIconMode(settings)}
                   onChange={setDiscussionIconMode}
                 />
-              </SettingRow>
-              <label className="flex min-h-8 items-center justify-between gap-4 text-sm text-text-muted has-disabled:opacity-50"
+              </MenuSettingRow>
+              <label className={`${MENU_ROW} has-disabled:opacity-50`}
                 title={grouping === "project" ? undefined : uiText("availableWhenGroupingByProject")}
               >
-                {uiText("refineTitles")}
+                <span className="wrap-break-word">{uiText("refineTitles")}</span>
                 <input
                   type="checkbox"
-                  className="me-2 size-4 shrink-0 accent-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                  className="size-4 shrink-0 accent-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                   checked={settings.refineDiscussionTitles}
                   disabled={grouping !== "project"}
                   onChange={event => setSettings({ refineDiscussionTitles: event.currentTarget.checked })}
@@ -94,28 +109,28 @@ export function DiscussionListMenu({ archiveMode, onToggleArchive }: {
             <Separator className="h-px w-full bg-overlay-10" />
             <div role="group" aria-label={uiText("grouping")} className="px-1">
               <div aria-hidden="true" className="mb-1 text-xs font-medium text-text-muted">{uiText("grouping")}</div>
-              <SettingRow label={uiText("groupBy")}>
+              <MenuSettingRow label={uiText("groupBy")}>
                 <DiscussionSettingSelect label={uiText("groupBy")} options={discussionGroupingOptions} value={grouping}
                   onChange={discussionGrouping => setSettings({ discussionGrouping })} />
-              </SettingRow>
+              </MenuSettingRow>
               {grouping !== "none" && (
-                <SettingRow label={uiText("sortGroups")}>
+                <MenuSettingRow label={uiText("sortGroups")}>
                   <DiscussionSettingSelect label={uiText("sortGroups")} options={discussionGroupSortOptions} value={settings.discussionGroupSort}
                     onChange={discussionGroupSort => setSettings({ discussionGroupSort })} />
-                </SettingRow>
+                </MenuSettingRow>
               )}
             </div>
             <Separator className="h-px w-full bg-overlay-10" />
             <div className="px-1">
-              <SettingRow label={uiText("sortDiscussions")}>
+              <MenuSettingRow label={uiText("sortDiscussions")}>
                 <DiscussionSettingSelect label={uiText("sortDiscussions")} options={groupedDiscussionSortOptions} value={settings.groupedDiscussionSort}
                   onChange={groupedDiscussionSort => setSettings({ groupedDiscussionSort })} />
-              </SettingRow>
+              </MenuSettingRow>
             </div>
             <Separator className="h-px w-full bg-overlay-10" />
           </>
         )}
-        <Button variant="ghost" className="justify-start px-1.5" onClick={() => {
+        <Button variant="ghost" className="justify-start px-1" onClick={() => {
           setOpen(false)
           onToggleArchive()
         }}>

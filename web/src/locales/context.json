@@ -1,6 +1,7 @@
 {
   "workSteps": "Preference label for how Nova shows progress while it works.",
   "today": "Discussion title for the pinned daily conversation on its local calendar day.",
+  "option.no-icon": "Choice for the Discussion icon setting: no icon, only the state square. Agrees with the word for icon.",
   "status": "Label for the state of a discussion.",
   "anchorDiscussion": "Menu item on a discussion row: pins the discussion in its own panel beside the main chat, so it stays visible while another discussion is open.",
   "unanchorDiscussion": "Menu item and close button on a discussion pinned in its own panel beside the main chat: removes the panel without closing the discussion.",

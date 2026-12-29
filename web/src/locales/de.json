@@ -62,6 +62,7 @@
   "option.agent-avatar": "Agentenavatar",
   "option.thumbnail": "Vorschaubild",
   "option.icon": "Symbol",
+  "option.no-icon": "Keines",
   "actionsFor": "Aktionen für {v0}",
   "agent": "Agent",
   "allAgents": "Alle Agenten",
