@@ -1265,7 +1265,7 @@ export function ChatView() {
           </div>
           {showAvatar && (
             <div
-              className="flex justify-center px-3 pb-5 pt-2 w-full"
+              className="hidden md:flex justify-center px-3 pb-5 pt-2 w-full"
               style={{ opacity: avatarOpacity }}
             >
               <div data-avatar-bounce-frame className="relative w-full max-w-[256px] aspect-square rounded-full overflow-hidden" style={{ backgroundColor: "var(--background)" }}>
