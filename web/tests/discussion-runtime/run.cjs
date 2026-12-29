@@ -4,6 +4,7 @@ const { pathToFileURL } = require('node:url')
 const shared = process.env.NOVA_REDBAMBOO_PACKAGES || path.resolve(__dirname, '../../../../redbamboo-packages')
 const { chromium } = require(require.resolve('playwright', { paths: [path.join(shared, 'packages/testing')] }))
 
+const failedRequests = []
 const fieldPath = /^\/api\/apps\/nova\/discussions\/live\/messages\/(\d+)\/(arguments|result)$/
 
 function fieldFixture() {
@@ -39,6 +40,7 @@ async function verifyCompact(browser, base, fields, results) {
   const { reads } = fields
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
+  page.on('requestfailed', request => failedRequests.push(`${request.url()} ${request.failure()?.errorText}`))
   await page.route('**/*', async route => {
     const url = new URL(route.request().url())
     if (url.origin !== origin) return route.abort()
@@ -109,7 +111,7 @@ async function verifyCompact(browser, base, fields, results) {
     assert.deepEqual(errors, [])
   } catch (error) {
     console.error({ errors, history: await page.evaluate(() => ({ paths: runtimeTest.historyPaths,
-      failure: runtimeTest.runtime.historyLoadFailure, blocks: runtimeTest.runtime.activeMessages.length })),
+      failure: runtimeTest.runtime.historyLoadFailure, blocks: runtimeTest.runtime.activeMessages.length })).catch(() => 'the page did not start'),
     visible: (await page.locator('body').innerText()).slice(-800), reads })
     throw error
   } finally { await context.close() }
@@ -132,6 +134,7 @@ async function main() {
     for (const legacy of process.argv.includes('--compact') ? [] : [false, true]) {
       const page = await browser.newPage(); const errors = [], consoleErrors = []
       page.on('pageerror', e => errors.push(e.message))
+      page.on('requestfailed', request => failedRequests.push(`${request.url()} ${request.failure()?.errorText}`))
       page.on('console', e => { if (e.type() === 'error') consoleErrors.push(e.text()) })
       const observations = { scenario: 'console-observations', legacy, pageErrors: errors, consoleErrors, knownUpdaterWarning: [] }
       results.push(observations)
@@ -359,4 +362,9 @@ async function main() {
   } finally { await browser?.close(); await server.close(); fs.writeFileSync(path.join(scratch, 'runtime-results.json'), JSON.stringify(results, null, 2)) }
   console.log(`${results.filter(result => result.passed).length} mounted runtime cases passed`)
 }
-main().catch(e => { console.error(e); process.exitCode = 1 })
+main().catch(e => {
+  console.error(e); process.exitCode = 1
+  // A new file each time: the next run must not wipe what this one saw.
+  const kept = process.env.REDLEAF_SCRATCH_DIR && path.join(process.env.REDLEAF_SCRATCH_DIR, `discussion-runtime-failure-${Date.now()}.json`)
+  if (kept) { fs.writeFileSync(kept, JSON.stringify({ error: e.stack, failedRequests }, null, 2)); console.error(`Kept in ${kept}`) }
+})

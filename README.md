@@ -154,3 +154,16 @@ frontend `web/dist`, and declared application seeds/payload/provisioning; Nova
 workspaces and user/private/generated state are excluded. From `web/`, use
 `pnpm run typecheck`, `pnpm run build:pkg`, and `pnpm test` for the frontend
 release checks.
+
+## Before landing a web change
+
+From `web/`, run `pnpm run typecheck`, `pnpm run build:pkg` and `pnpm test:local`.
+`test:local` is `pnpm test` plus two browser tests that drive the real components
+on their own local port: `tests/discussion-runtime` (when a discussion counts as
+running, waiting or idle) and `tests/voice-session-runtime` (the call view, its
+settings and the relay). It needs `REDLEAF_SCRATCH_DIR` and the Chromium that
+Playwright installs. After a failure, its error and failed requests are kept there
+in `*-failure-*.json`.
+
+Keep browser tests out of `pnpm test`. The Nightly and the release workflow run
+that command, on machines that may have no browser.

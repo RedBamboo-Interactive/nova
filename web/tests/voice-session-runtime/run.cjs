@@ -8,9 +8,12 @@ const uiPackage = fs.realpathSync(path.join(nova, "node_modules/@redbamboo/ui"))
 const shared = path.resolve(uiPackage, "../..")
 const { chromium } = require(require.resolve("playwright", { paths: [path.join(shared, "packages/testing")] }))
 
+const failedRequests = []
+
 async function verifyCallSettings(browser, url, viewport) {
   const page = await browser.newPage({ viewport })
   const errors = []
+  page.on("requestfailed", request => failedRequests.push(`${request.url()} ${request.failure()?.errorText}`))
   page.on("pageerror", error => errors.push(error.message))
   let allowed = false
   let session = 0
@@ -222,6 +225,7 @@ async function verifyCallSettings(browser, url, viewport) {
 async function verifyRelay(browser, localUrl, remoteUrl) {
   const page = await browser.newPage()
   const errors = []
+  page.on("requestfailed", request => failedRequests.push(`${request.url()} ${request.failure()?.errorText}`))
   page.on("pageerror", error => errors.push(error.message))
   const operations = []
   const admitted = []
@@ -418,6 +422,7 @@ async function main() {
       const pageErrors = []
       const consoleErrors = []
       const paidRequests = []
+      page.on("requestfailed", request => failedRequests.push(`${request.url()} ${request.failure()?.errorText}`))
       page.on("pageerror", error => pageErrors.push(error.message))
       page.on("console", message => {
         if (message.type() === "error") consoleErrors.push(message.text())
@@ -535,4 +540,7 @@ async function main() {
 main().catch(error => {
   console.error(error)
   process.exitCode = 1
+  // A new file each time: the next run must not wipe what this one saw.
+  const kept = process.env.REDLEAF_SCRATCH_DIR && path.join(process.env.REDLEAF_SCRATCH_DIR, `voice-session-runtime-failure-${Date.now()}.json`)
+  if (kept) { fs.writeFileSync(kept, JSON.stringify({ error: error.stack, failedRequests }, null, 2)); console.error(`Kept in ${kept}`) }
 })
