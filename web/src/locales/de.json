@@ -218,6 +218,8 @@
   "untitledDiscussion": "Unbenannte Unterhaltung",
   "voice": "Stimme",
   "whenItGoesIdleTheHeartbeatPicks": "Wenn es inaktiv wird, übernimmt Heartbeat und entscheidet, was als Nächstes geschieht",
+  "conversationTimeline": "Zeitleiste der Unterhaltung",
+  "conversationTimelineHint": "Markierungen rechts neben der Diskussion, eine für jede Nachricht, die Sie geschrieben haben. Je dicker, desto mehr Arbeit folgte.",
   "workSteps": "Arbeitsschritte",
   "worktrees": "Worktrees",
   "anchorDiscussion": "Daneben anheften",

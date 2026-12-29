@@ -468,6 +468,34 @@ public sealed class DiscussionArtifactsEndpointTests
     }
 
     [Fact]
+    public async Task OutlineHasTheSameAccessEmptyPageAndRefusals()
+    {
+        Task<(int Status, string Body)> Read(Fixture fixture, HttpContext ctx) => fixture.InvokeAsync(ctx, "",
+            (context, compute) => DiscussionEndpoints.GetOutlineAsync(DiscussionId, context, fixture.Store, compute));
+
+        var fixture = new Fixture();
+        fixture.Add(owner: Owner, confidential: true);
+        Assert.Equal(404, (await Read(fixture, Human("other"))).Status);
+        Assert.Empty(fixture.Gateway.Paths);
+
+        const string page = """{"sessionId":"session-1","epoch":"e","throughSequence":4,"items":[{"messageUid":"m1","steps":3}]}""";
+        fixture.Gateway.Respond(200, page);
+        Assert.Equal((200, page), await Read(fixture, Human(Owner)));
+        Assert.Equal("/ai-session/sessions/session-1/outline", Assert.Single(fixture.Gateway.Paths));
+
+        fixture.Gateway.Respond(404, "");
+        var (status, body) = await Read(fixture, Human(Owner));
+        Assert.Equal((503, "outline_unavailable"), (status, JsonNode.Parse(body)!["error"]!.GetValue<string>()));
+
+        var empty = new Fixture();
+        empty.Add(owner: Owner, sessionId: null);
+        (status, body) = await Read(empty, Human(Owner));
+        Assert.Equal(200, status);
+        Assert.Empty(JsonNode.Parse(body)!["items"]!.AsArray());
+        Assert.Empty(empty.Gateway.Paths);
+    }
+
+    [Fact]
     public async Task MalformedPageIsABadGateway()
     {
         var fixture = new Fixture();

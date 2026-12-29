@@ -10,6 +10,7 @@ import type { PendingVisibleContextController } from "../hooks/use-pending-visib
 import type { SessionStatsState } from "../hooks/use-session-stats"
 import { useSessionHealth } from "../hooks/use-session-health"
 import { useDiscussionToolFields } from "../hooks/use-discussion-tool-fields"
+import { useConversationTimeline } from "../hooks/use-conversation-timeline"
 import { useProviderAuthenticationRecovery } from "../hooks/use-provider-authentication-recovery"
 import { useReactions } from "../hooks/use-reactions"
 import { useCardHost } from "../hooks/use-card-host"
@@ -185,6 +186,8 @@ export interface DiscussionPaneProps {
   resolveFileLink: (filePath: string, opts?: { line?: number }) => () => void
   focusMessageRequest: Parameters<typeof ChatPanel>[0]["focusMessageRequest"]
   onFocusMessageResult: Parameters<typeof ChatPanel>[0]["onFocusMessageResult"]
+  /** Brings one of the person's messages to the top, reading earlier history when it is not loaded. */
+  onGoToMessage: (uid: string) => void
   renderAttachmentActions: (props: { disabled: boolean }) => ReactNode
   speechBackend: Parameters<typeof ChatPanel>[0]["speechBackend"]
   pushToTalkKey: Parameters<typeof ChatPanel>[0]["pushToTalkKey"]
@@ -207,6 +210,7 @@ export const DiscussionPane = memo(function DiscussionPane({
   header,
   historyRenderPending,
   coveredByJournal,
+  focused,
   discussions,
   archivedDiscussions,
   titleOf,
@@ -243,6 +247,7 @@ export const DiscussionPane = memo(function DiscussionPane({
   resolveFileLink,
   focusMessageRequest,
   onFocusMessageResult,
+  onGoToMessage,
   renderAttachmentActions,
   speechBackend,
   pushToTalkKey,
@@ -636,6 +641,14 @@ export const DiscussionPane = memo(function DiscussionPane({
     [hiddenFriezeMarkers, markerScope],
   )
   const isFriezeMarkerVisible = useMemo(() => friezeMarkerVisibility(hiddenMarkers), [hiddenMarkers])
+  const timeline = useConversationTimeline({
+    discussionId: activeDiscussionId,
+    sessionId: activeDiscussion?.sessionId,
+    isStreaming,
+    visible: settings.showConversationTimeline,
+    focused: focused && !coveredByJournal,
+    onGoToMessage,
+  })
   const jobsTransport = useMemo(() => activeDiscussionId
     ? createDiscussionJobsTransport(activeDiscussionId, (path, init) => novaExecution.fetch(path, init))
     : null, [activeDiscussionId])
@@ -760,6 +773,7 @@ export const DiscussionPane = memo(function DiscussionPane({
             isLoadingEarlier={isLoadingEarlier}
             focusMessageRequest={focusMessageRequest}
             onFocusMessageResult={onFocusMessageResult}
+            timeline={timeline}
             placeholder={composerPlaceholder(activeAgent?.name, activeDiscussion.status, activeStopReason, {
               memory: uiText("memoryStopPlaceholder"),
               talk: name => uiText("chatWithAgent", { name }),

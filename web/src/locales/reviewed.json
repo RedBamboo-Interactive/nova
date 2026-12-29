@@ -156,6 +156,14 @@
       "sourceHash": "c5f3f242c861fa12e9e001308995857462ce8a8c3ef6372cc1b0783f11f549e5",
       "status": "machine-drafted"
     },
+    "conversationTimeline": {
+      "sourceHash": "29094f79cca7aec719adfb605c0a19e3d7045d801706a9dbeb26eb6b511944f7",
+      "status": "machine-drafted"
+    },
+    "conversationTimelineHint": {
+      "sourceHash": "9a5387acbd76e0d765f9c6ec9a092e7891e83a06c93d6c3c332a1aeb3df88e8b",
+      "status": "machine-drafted"
+    },
     "couldNotChangeWhereNewSessionsRun": {
       "sourceHash": "61e13cf1b66ccb04774fa1a9e4498ce143a6150e00077e2d02fd34b788617a39",
       "status": "machine-drafted"
@@ -1177,6 +1185,14 @@
     "confidential": "64ceb0aebe05ce66e901aa1fd83dc1b1ccfeb803199d0a4e81a09eb4d1cbfe4a",
     "contextAttachedWithoutScreenshot": "2d0e4bf9ee83d3e0199c0f6e594e24d847a471e26828c636eb1b8f3d18399523",
     "conversationActions": "c5f3f242c861fa12e9e001308995857462ce8a8c3ef6372cc1b0783f11f549e5",
+    "conversationTimeline": {
+      "sourceHash": "29094f79cca7aec719adfb605c0a19e3d7045d801706a9dbeb26eb6b511944f7",
+      "status": "machine-drafted"
+    },
+    "conversationTimelineHint": {
+      "sourceHash": "9a5387acbd76e0d765f9c6ec9a092e7891e83a06c93d6c3c332a1aeb3df88e8b",
+      "status": "machine-drafted"
+    },
     "couldNotChangeWhereNewSessionsRun": "61e13cf1b66ccb04774fa1a9e4498ce143a6150e00077e2d02fd34b788617a39",
     "couldNotOpenFile": "690cf04daf1633b6951b01574a1d7eb797df8308cbff6baa0fbc20c076304058",
     "couldNotSaveTheAutoSummaryDefault": "efee1958c3ccb2d479ca666e9036efd4aa0bee594cef145d52fc2928af4fa4c7",
@@ -1749,6 +1765,14 @@
     },
     "conversationActions": {
       "sourceHash": "c5f3f242c861fa12e9e001308995857462ce8a8c3ef6372cc1b0783f11f549e5",
+      "status": "machine-drafted"
+    },
+    "conversationTimeline": {
+      "sourceHash": "29094f79cca7aec719adfb605c0a19e3d7045d801706a9dbeb26eb6b511944f7",
+      "status": "machine-drafted"
+    },
+    "conversationTimelineHint": {
+      "sourceHash": "9a5387acbd76e0d765f9c6ec9a092e7891e83a06c93d6c3c332a1aeb3df88e8b",
       "status": "machine-drafted"
     },
     "couldNotChangeWhereNewSessionsRun": {

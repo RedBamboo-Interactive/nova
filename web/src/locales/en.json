@@ -218,6 +218,8 @@
   "untitledDiscussion": "Untitled discussion",
   "voice": "Voice",
   "whenItGoesIdleTheHeartbeatPicks": "When it goes idle, the Heartbeat picks it up and decides what's next",
+  "conversationTimeline": "Conversation timeline",
+  "conversationTimelineHint": "Marks on the right of a discussion, one for each message you wrote. A thicker mark means more work followed.",
   "workSteps": "Work steps",
   "worktrees": "Worktrees",
   "anchorDiscussion": "Anchor",

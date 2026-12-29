@@ -1622,6 +1622,11 @@ public static partial class DiscussionEndpoints
             .WithSummary("Artifacts of a discussion")
             .WithDescription("Images, video, audio, documents, links and entity references the discussion shows, derived by RedCompute from the canonical transcript. Authorized like history-page; assistant-image targets are rewritten to this discussion's authorized output proxy. Query: kinds, origins, sinceSequence, limit, cursor.");
 
+        group.MapGet("/discussions/{id}/outline", GetOutlineAsync)
+            .WithName("NovaDiscussionOutline")
+            .WithSummary("The messages a person wrote in a discussion")
+            .WithDescription("Oldest first, each with messageUid, timestamp, a one-line preview, its first images and imageCount, and the steps of work and words of text that followed it, for the timeline beside the chat. Agent notes and events are left out. Derived by RedCompute from the canonical transcript and authorized like history-page.");
+
         group.MapGet("/discussions/{id}/images", async (string id, HttpContext ctx, DiscussionStore store, IDiscussions discussions) =>
         {
             var discussion = await store.GetAsync(id);
@@ -2684,31 +2689,61 @@ public static partial class DiscussionEndpoints
     internal static readonly string EmptyArtifactsPageJson =
         """{"sessionId":null,"epoch":null,"throughSequence":0,"extractorVersion":null,"items":[],"page":{"nextCursor":null}}""";
 
-    internal static async Task<IResult> GetArtifactsAsync(
+    internal static Task<IResult> GetArtifactsAsync(
         string id,
         HttpContext ctx,
         DiscussionStore store,
         RedComputeClient redCompute)
+    {
+        var query = ctx.Request.Query;
+        return ReadSessionProjectionAsync(id, ctx, store, "artifacts", EmptyArtifactsPageJson,
+            sessionId => redCompute.GetSessionArtifactsAsync(
+                sessionId,
+                query["kinds"].FirstOrDefault(),
+                query["origins"].FirstOrDefault(),
+                query["sinceSequence"].FirstOrDefault(),
+                query["limit"].FirstOrDefault(),
+                query["cursor"].FirstOrDefault(),
+                ctx.RequestAborted),
+            (content, discussion) => RewriteArtifactTargets(content, discussion.Id, discussion.SessionId!));
+    }
+
+    internal const string EmptyOutlineJson = """{"sessionId":null,"epoch":null,"throughSequence":0,"items":[]}""";
+
+    internal static Task<IResult> GetOutlineAsync(
+        string id,
+        HttpContext ctx,
+        DiscussionStore store,
+        RedComputeClient redCompute)
+        => ReadSessionProjectionAsync(id, ctx, store, "outline", EmptyOutlineJson,
+            sessionId => redCompute.GetSessionOutlineAsync(sessionId, ctx.RequestAborted),
+            (content, _) => content);
+
+    /// <summary>
+    /// Serves something RedCompute derives from the discussion's transcript: history-page's access, an
+    /// empty page before a session exists, and every refusal kept as a refusal. <paramref name="adapt"/>
+    /// returns null when the body is not the expected page.
+    /// </summary>
+    private static async Task<IResult> ReadSessionProjectionAsync(
+        string id,
+        HttpContext ctx,
+        DiscussionStore store,
+        string name,
+        string emptyPage,
+        Func<string, Task<RedComputeClient.ProxyResult>> read,
+        Func<string, DiscussionRead, string?> adapt)
     {
         // Same resolution and access checks as history-page, confidential included.
         var discussion = await store.GetAsync(id);
         if (discussion is null) return NotFound();
         if (!DiscussionAccessPolicy.CanRead(discussion, ctx)) return AccessDenied(discussion);
         if (string.IsNullOrWhiteSpace(discussion.SessionId))
-            return Results.Content(EmptyArtifactsPageJson, "application/json");
+            return Results.Content(emptyPage, "application/json");
 
-        var query = ctx.Request.Query;
         RedComputeClient.ProxyResult result;
         try
         {
-            result = await redCompute.GetSessionArtifactsAsync(
-                discussion.SessionId,
-                query["kinds"].FirstOrDefault(),
-                query["origins"].FirstOrDefault(),
-                query["sinceSequence"].FirstOrDefault(),
-                query["limit"].FirstOrDefault(),
-                query["cursor"].FirstOrDefault(),
-                ctx.RequestAborted);
+            result = await read(discussion.SessionId);
         }
         catch (Exception ex) when (!ctx.RequestAborted.IsCancellationRequested)
         {
@@ -2717,22 +2752,22 @@ public static partial class DiscussionEndpoints
 
         if (result.StatusCode == 200)
         {
-            var rewritten = RewriteArtifactTargets(result.Content, discussion.Id, discussion.SessionId);
-            return rewritten is null
-                ? HistoryError(502, "invalid_artifacts_page", "RedCompute returned an invalid artifacts page")
-                : Results.Content(rewritten, "application/json");
+            var page = adapt(result.Content, discussion);
+            return page is null
+                ? HistoryError(502, $"invalid_{name}_page", $"RedCompute returned an invalid {name} page")
+                : Results.Content(page, "application/json");
         }
 
         var upstreamError = RedComputeClient.ReadErrorCode(result.Content);
         // A 404 that names the session is a real refusal. Any other 404 is a RedCompute that does
         // not serve the route yet; an empty panel would pass that off as "nothing was shared".
         if (result.StatusCode == 404 && upstreamError != "not_found")
-            return HistoryError(503, "artifacts_unavailable", "RedCompute does not provide the artifacts endpoint yet");
+            return HistoryError(503, $"{name}_unavailable", $"RedCompute does not provide the {name} endpoint yet");
 
         if (result.StatusCode is 400 or 403 or 404 or 409 or 413 or 503)
             return Results.Content(result.Content, result.ContentType, statusCode: result.StatusCode);
 
-        return HistoryError(502, "redcompute_error", $"RedCompute answered the artifacts read with HTTP {result.StatusCode}");
+        return HistoryError(502, "redcompute_error", $"RedCompute answered the {name} read with HTTP {result.StatusCode}");
     }
 
     private static readonly System.Text.RegularExpressions.Regex SessionOutputTarget = new(

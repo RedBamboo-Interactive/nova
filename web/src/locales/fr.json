@@ -218,6 +218,8 @@
   "untitledDiscussion": "Discussion sans titre",
   "voice": "Voix",
   "whenItGoesIdleTheHeartbeatPicks": "Quand la discussion est inactive, Heartbeat prend le relais et décide de la suite.",
+  "conversationTimeline": "Chronologie de la conversation",
+  "conversationTimelineHint": "Des repères à droite de la discussion, un pour chaque message que vous avez écrit. Plus un repère est épais, plus il y a eu de travail ensuite.",
   "workSteps": "Étapes du travail",
   "worktrees": "Arbres de travail",
   "anchorDiscussion": "Épingler à côté",

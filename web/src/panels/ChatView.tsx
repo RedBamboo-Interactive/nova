@@ -52,6 +52,7 @@ import { ANCHOR_ICON, anchorStillOpen, anchorMenuState, anchorPanelId, anchorsOn
 import type { DiscussionInfo } from "../lib/types"
 import { useLeafBootHold } from "../lib/leaf-boot-hold"
 import { isNovaChatBootPending } from "../lib/nova-boot"
+import { OWN_MESSAGE_JUMP } from "../lib/discussion-outline"
 
 const COMPOSER_INPUT = '[data-slot="composer"] textarea'
 const NO_ANCHORED: ReadonlySet<string> = new Set()
@@ -588,6 +589,7 @@ export function ChatView() {
   const openArtifacts = useCallback(() => { if (activeDiscussionId) surfaces.openArtifacts(activeDiscussionId) }, [activeDiscussionId, surfaces])
   const toggleArtifacts = useCallback(() => { if (activeDiscussionId) surfaces.toggleArtifacts(activeDiscussionId) }, [activeDiscussionId, surfaces])
   const jumpToMessage = goToMessage.go
+  const goToMine = useCallback((uid: string) => jumpToMessage(uid, OWN_MESSAGE_JUMP), [jumpToMessage])
 
   const handleRetryHistory = useCallback(() => {
     if (!activeDiscussionId) return
@@ -1148,6 +1150,7 @@ export function ChatView() {
       resolveFileLink={resolveFileLink}
       focusMessageRequest={focusRequest}
       onFocusMessageResult={handleFocusMessageResult}
+      onGoToMessage={goToMine}
       renderAttachmentActions={whatISee.renderAction}
       speechBackend={paneSpeechBackend}
       pushToTalkKey={centreInput.pushToTalkKey}

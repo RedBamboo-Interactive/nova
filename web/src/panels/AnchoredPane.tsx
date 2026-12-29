@@ -6,6 +6,7 @@ import { DiscussionPane, type DiscussionPaneProps } from "./DiscussionPane"
 import { useSessionStats, type SessionStatsState } from "../hooks/use-session-stats"
 import { useDiscussionSessionInfo } from "../hooks/use-discussion-session-info"
 import { useDiscussionSurfaces } from "../hooks/use-discussion-surfaces"
+import { OWN_MESSAGE_JUMP } from "../lib/discussion-outline"
 import { anchorStoreFor } from "../lib/anchor-slot-store"
 import { ANCHOR_ICON, anchorPanelId, paneInputProps } from "../lib/anchor-slots"
 import { discussionSurfaces, messageJumps, type AttachKind, type SessionInfoTab } from "../lib/discussion-surfaces"
@@ -346,6 +347,7 @@ const AnchoredPaneBody = memo(function AnchoredPaneBody({
     onMissing: () => toast({ variant: "error", title: uiText("thatMessageIsNoLongerInThis") }),
   })
   const jump = goToMessage.go
+  const goToMine = useCallback((uid: string) => jump(uid, OWN_MESSAGE_JUMP), [jump])
   useEffect(() => messageJumps.register(discussionId, jump), [discussionId, jump])
 
   // The composer's health pill opens this discussion's Session Info, as the centre's opens its own.
@@ -395,6 +397,7 @@ const AnchoredPaneBody = memo(function AnchoredPaneBody({
             resolveFileLink={resolveFileLink}
             focusMessageRequest={goToMessage.focusRequest}
             onFocusMessageResult={goToMessage.onFocusMessageResult}
+            onGoToMessage={goToMine}
             renderAttachmentActions={whatISee.renderAction}
             pushToTalkKey={input.pushToTalkKey}
             autoFocusMode={input.autoFocusMode}

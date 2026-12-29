@@ -218,6 +218,8 @@
   "untitledDiscussion": "Conversazione senza titolo",
   "voice": "Voce",
   "whenItGoesIdleTheHeartbeatPicks": "Quando diventa inattivo, Heartbeat interviene e decide cosa fare dopo",
+  "conversationTimeline": "Cronologia della conversazione",
+  "conversationTimelineHint": "Segni a destra della discussione, uno per ogni messaggio che hai scritto. Più un segno è spesso, più lavoro è seguito.",
   "workSteps": "Passaggi di lavoro",
   "worktrees": "Worktree",
   "anchorDiscussion": "Ancora a lato",

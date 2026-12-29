@@ -1391,6 +1391,19 @@ public sealed class RedComputeClient(IComputeGateway gateway)
             response.Content.Headers.ContentType?.ToString() ?? "application/json");
     }
 
+    /// <summary>
+    /// Reads what a person wrote in the session and how much followed each message, with the caller's
+    /// derived identity like <see cref="GetSessionArtifactsAsync"/>; transport failures throw.
+    /// </summary>
+    public async Task<ProxyResult> GetSessionOutlineAsync(string sessionId, CancellationToken ct = default)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get,
+            $"/ai-session/sessions/{Uri.EscapeDataString(sessionId)}/outline");
+        using var response = await gateway.SendAsync(request, provenance: null, ct);
+        return new((int)response.StatusCode, await response.Content.ReadAsStringAsync(ct),
+            response.Content.Headers.ContentType?.ToString() ?? "application/json");
+    }
+
     internal static SessionMessage ParseSessionMessage(JsonElement el) => new()
     {
         Id = el.TryGetProperty("id", out var id) && id.TryGetInt64(out var parsedId) ? parsedId : 0,

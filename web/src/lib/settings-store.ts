@@ -41,6 +41,8 @@ export type LocalSettings = {
   /** Timeline marker kinds hidden in Live and in other discussions (display only). */
   hiddenFriezeMarkers: HiddenFriezeMarkers
   friezeDensity: FriezeDensity
+  /** The marks beside a discussion, one per message the person wrote. */
+  showConversationTimeline: boolean
 }
 
 export const settingsStore = createLocalStore<LocalSettings>(NOVA_SETTINGS_KEY, {
@@ -63,6 +65,7 @@ export const settingsStore = createLocalStore<LocalSettings>(NOVA_SETTINGS_KEY, 
   voiceProcessing: true,
   hiddenFriezeMarkers: { live: [], discussions: [] },
   friezeDensity: DEFAULT_WORK_STEPS,
+  showConversationTimeline: true,
 })
 
 export function discussionIconMode(settings: LocalSettings): DiscussionIconMode {

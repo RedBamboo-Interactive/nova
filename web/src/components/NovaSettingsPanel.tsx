@@ -107,6 +107,10 @@ export function NovaSettingsPanel() {
           </SelectContent>
         </Select>
       </SettingRow>
+      <SettingRow label={uiText("conversationTimeline")} hint={uiText("conversationTimelineHint")}>
+        <Switch checked={localSettings.showConversationTimeline} data-setting-path="showConversationTimeline"
+          onCheckedChange={showConversationTimeline => setLocalSettings({ showConversationTimeline })} aria-label={uiText("conversationTimeline")} />
+      </SettingRow>
       <div className="[&>[data-slot=setting-row]>div]:flex-wrap [&>[data-slot=setting-row]>div]:gap-y-2">
         <SettingRow label={uiText("workSteps")} hint={uiText("howMuchOfNovasWorkShowsUnder")}>
           <div role="radiogroup" aria-label={uiText("workSteps")} data-setting-path="friezeDensity"
