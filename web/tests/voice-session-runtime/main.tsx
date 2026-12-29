@@ -1,11 +1,14 @@
 import React, { useRef, useState } from "react"
 import { createRoot } from "react-dom/client"
 import type { VoiceTranscriptRow } from "../../src/hooks/voice-session-events"
-import { VoiceSessionPanel } from "../../src/components/voice-session-panel"
+import { VoiceSessionPanel, voiceSessionPanelProps } from "../../src/components/voice-session-panel"
 import { useVoiceSession, type VoiceSessionPhase } from "../../src/hooks/use-voice-session"
 import { useScreenWakeLock } from "../../src/hooks/use-screen-wake-lock"
 import "./shell-preflight.css"
 import "../../src/plugin.css"
+
+const portrait = "data:image/svg+xml," + encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" width="900" height="1600"><rect width="900" height="1600" fill="#456"/></svg>')
 
 const speechRows: VoiceTranscriptRow[] = [
   { id: "voice-replay-1", role: "user", text: "Please reply only with the words the Amber Library is open.",
@@ -28,6 +31,7 @@ function Fixture() {
   const [muted, setMuted] = useState(false)
   const [startCount, setStartCount] = useState(0)
   const [endCount, setEndCount] = useState(0)
+  const [closeCount, setCloseCount] = useState(0)
   const [awake, setAwake] = useState(!readyFixture)
   useScreenWakeLock(awake)
   return (
@@ -38,9 +42,10 @@ function Fixture() {
       </section>
       <output data-testid="start-count" className="sr-only">{startCount}</output>
       <output data-testid="end-count" className="sr-only">{endCount}</output>
+      <output data-testid="close-count" className="sr-only">{closeCount}</output>
       <VoiceSessionPanel
         agentName="Nova"
-        avatarUrl="http://127.0.0.1:18804/api/assets/c0978012-eb6b-46a7-824e-170f2435ad79.png"
+        avatarUrl={portrait}
         phase={phase}
         muted={muted}
         delegating={false}
@@ -58,6 +63,7 @@ function Fixture() {
         }}
         onMute={() => setMuted(value => !value)}
         onMinimize={() => setStartCount(value => value + 1)}
+        onClose={() => setCloseCount(value => value + 1)}
         onEnd={() => {
           setAwake(false)
           setEndCount(value => value + 1)
@@ -89,14 +95,9 @@ function CallSettingsFixture() {
       </section>
       {voice.phase !== "idle" && voice.phase !== "closed" && (
         <VoiceSessionPanel
-          agentName="Nova" discussionId={discussionId} activeSelection={voice.activeSelection}
+          {...voiceSessionPanelProps(voice)}
           avatarUrl={new URLSearchParams(window.location.search).get("avatar") ?? undefined}
-          phase={voice.phase} muted={voice.muted} startedAt={voice.startedAt}
-          delegating={voice.delegating} error={voice.error} captionSpeaker={voice.captions.speaker}
-          userCaption={voice.captions.user} assistantCaption={voice.captions.assistant}
-          transcriptRows={voice.transcript.rows} returnFocusRef={triggerRef}
-          onStart={selection => void voice.start(selection)} onMute={voice.toggleMute}
-          onEnd={() => void voice.stop()} onApplyVoice={voice.applyVoice}
+          returnFocusRef={triggerRef}
         />
       )}
     </div>
