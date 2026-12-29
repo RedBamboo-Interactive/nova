@@ -35,6 +35,7 @@ import { discussionGroupPreferences, discussionIconMode, getSettings, saveDiscus
 import { api } from "../lib/api"
 import { findCurrentLive, findLiveHeartbeatPair } from "../lib/live-heartbeat"
 import { getSidebarDiscussionOrder } from "../lib/discussion-navigation"
+import { DiscussionSelectorContext } from "../lib/discussion-selector"
 import { fadeOutgoingTranscript } from "../lib/discussion-transcript-fade"
 import { isDiscussionSelectionCurrent, resolveRequestedDiscussionId } from "../lib/discussion-view-selection"
 import { opensChat } from "../lib/new-discussion-draft"
@@ -625,6 +626,14 @@ export function ChatView() {
     navigate(`/apps/nova/chat/${id}`)
     setMobileTab(1)
   }, [activeDiscussionId, anchoredSet, environment.window, focusAnchoredPane, journalOpen, navigate, setFocusedDiscussionId, composerAutoFocusMode])
+
+  // Alt+Up/Down is registered in the app shell, above this view: give it the same path as a click.
+  const chatSelector = useContext(DiscussionSelectorContext)
+  useLayoutEffect(() => {
+    if (!chatSelector) return
+    chatSelector.current = handleSelectDiscussion
+    return () => { if (chatSelector.current === handleSelectDiscussion) chatSelector.current = null }
+  }, [chatSelector, handleSelectDiscussion])
 
   const handleRotateDiscussion = useCallback(async (id: string) => {
     const followReplacement = activeDiscussionId === id

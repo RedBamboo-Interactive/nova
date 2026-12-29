@@ -85,6 +85,19 @@ test("picking a discussion for the centre takes the keyboard back from a pane", 
   assert.match(chatView, /const \{ autoFocusMode: composerAutoFocusMode \} = useComposerFocusSettings\(\)/)
 })
 
+test("Alt+Up/Down opens a discussion the way a click does", () => {
+  // Regression (29 Dec): the shortcuts called navigate() alone. The router commits that as a transition, so the
+  // selected row waited for the whole destination transcript to render.
+  const shell = read("../components/layout/app-shell.tsx")
+  const commands = shell.slice(shell.indexOf('useCommand("nova-switch-discussion"'), shell.indexOf('useCommand("nova-close-discussion"'))
+  assert.match(commands, /if \(next\) openDiscussion\(next\.id\)/)
+  assert.match(commands, /if \(prev\) openDiscussion\(prev\.id\)/)
+  assert.doesNotMatch(commands, /navigate\(/)
+  // Nova's routes without a chat still switch, through the router.
+  assert.match(shell, /if \(chatSelector\.current\) chatSelector\.current\(id\)\s+else void navigate\(/)
+  assert.match(chatView, /chatSelector\.current = handleSelectDiscussion\s+return \(\) => \{ if \(chatSelector\.current === handleSelectDiscussion\) chatSelector\.current = null \}/)
+})
+
 test("no pane draws a focus ring: the keyboard owner is a state hook, not a frame", () => {
   // Laurent found any ring around the focused chat weird (19 Dec, twice). The attribute stays for focus logic and tests.
   const css = read("../plugin.css")

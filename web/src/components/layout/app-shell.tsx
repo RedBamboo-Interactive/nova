@@ -1,11 +1,12 @@
 import { useUiText } from "../../localization"
-import { useState, useEffect, useLayoutEffect, useCallback } from "react"
+import { useState, useEffect, useLayoutEffect, useCallback, useRef } from "react"
 import { useNavigate } from "react-router-dom"
 import { useCommand } from "@redbamboo/utility"
 import { DiscussionSearchOpenContext, SearchOverlay } from "../../components/discussion/search-overlay"
 import { NewDiscussionPicker } from "../../components/new-discussion-picker"
 import { useLocalSettings } from "../../hooks/use-local-settings"
 import { getAdjacentSidebarDiscussion } from "../../lib/discussion-navigation"
+import { DiscussionSelectorContext, type SelectDiscussion } from "../../lib/discussion-selector"
 import { useDisc, useNovaAgents, useSidebarGrouping } from "../../App"
 import { OPEN_CHAT_STATE } from "../../lib/new-discussion-draft"
 import { askInDialog, askRequests } from "../../lib/ask-requests"
@@ -15,7 +16,11 @@ import { novaExecution } from "../../lib/api"
  * Discussion commands live at the Nova shell level so Ctrl+N etc. remain available
  * throughout Nova's chat routes.
  */
-function DiscussionCommands({ navigate, onNewDiscussion }: { navigate: (path: string) => void; onNewDiscussion: () => void }) {
+function DiscussionCommands({ navigate, openDiscussion, onNewDiscussion }: {
+  navigate: (path: string) => void
+  openDiscussion: SelectDiscussion
+  onNewDiscussion: () => void
+}) {
   const { t: uiText } = useUiText()
   const {
     discussions,
@@ -45,7 +50,7 @@ function DiscussionCommands({ navigate, onNewDiscussion }: { navigate: (path: st
     keywords: ["switch", "cycle", "next", "tab"],
     action: () => {
       const next = getAdjacentSidebarDiscussion(discussions, activeDiscussionId, 1, agentFilter, grouping.view, collapsedGroups, groupSort)
-      if (next) navigate(`/apps/nova/chat/${next.id}`)
+      if (next) openDiscussion(next.id)
     },
   })
 
@@ -57,7 +62,7 @@ function DiscussionCommands({ navigate, onNewDiscussion }: { navigate: (path: st
     keywords: ["switch", "cycle", "previous", "prev", "tab"],
     action: () => {
       const prev = getAdjacentSidebarDiscussion(discussions, activeDiscussionId, -1, agentFilter, grouping.view, collapsedGroups, groupSort)
-      if (prev) navigate(`/apps/nova/chat/${prev.id}`)
+      if (prev) openDiscussion(prev.id)
     },
   })
 
@@ -144,6 +149,13 @@ export function AppShell({ children }: Props) {
   const navigate = useNavigate()
   const { createDiscussion } = useDisc()
 
+  // The chat on screen opens a discussion exactly as a click on its row does.
+  const chatSelector = useRef<SelectDiscussion | null>(null)
+  const openDiscussion = useCallback((id: string) => {
+    if (chatSelector.current) chatSelector.current(id)
+    else void navigate(`/apps/nova/chat/${id}`)
+  }, [navigate])
+
   const openSearch = useCallback(() => setSearchOpen(true), [])
   // One New Discussion dialog at a time: a page's Ask has its own, in Nova's shell service.
   const openPicker = useCallback(() => {
@@ -165,7 +177,7 @@ export function AppShell({ children }: Props) {
 
   return (
     <div className="flex flex-col h-full min-h-0">
-      <DiscussionCommands navigate={navigate} onNewDiscussion={openPicker} />
+      <DiscussionCommands navigate={navigate} openDiscussion={openDiscussion} onNewDiscussion={openPicker} />
       <SearchCommand onOpen={openSearch} />
       <NewDiscussionPicker
         open={pickerOpen}
@@ -179,7 +191,9 @@ export function AppShell({ children }: Props) {
         }} />
       )}
       <DiscussionSearchOpenContext.Provider value={openSearch}>
-        <main className="flex-1 min-h-0 overflow-hidden">{children}</main>
+        <DiscussionSelectorContext.Provider value={chatSelector}>
+          <main className="flex-1 min-h-0 overflow-hidden">{children}</main>
+        </DiscussionSelectorContext.Provider>
       </DiscussionSearchOpenContext.Provider>
     </div>
   )
