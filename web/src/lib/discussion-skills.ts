@@ -114,13 +114,19 @@ export function skillChipTitle(attachment: SkillAttachment, agentName: string | 
  * requests are not drawn; the chip (approved) or the agent's note (declined) already says how it ended.
  */
 export function skillRequestApproval(request: SkillRequest): PermissionApproval {
+  const kind = request.kind ?? "skill"
   return {
-    key: `${request.kind === "mcp" ? "mcp" : "skill"}-request:${request.id}`,
+    key: `${kind === "mcp" ? "mcp" : "skill"}-request:${request.id}`,
     requestId: request.id,
     request: {
-      toolName: `Attach ${capabilityNoun(request.kind ?? "skill")} · ${request.name}`,
-      summary: request.reason?.trim() || null,
+      toolName: `Attach ${capabilityNoun(kind)} · ${request.name}`,
       options: ["allow_once", "deny"],
+      presentation: {
+        icon: capabilityIcon(kind).replace("ph-bold ", ""),
+        kind: capabilityNoun(kind),
+        title: `Attach ${request.name} to this discussion`,
+        reason: request.reason?.trim() || null,
+      },
     },
     outcome: null,
   }

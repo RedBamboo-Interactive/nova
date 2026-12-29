@@ -38,7 +38,9 @@ test("a waiting request becomes the shared approval card with attach-or-not only
   assert.equal(approval.requestId, "r1")
   assert.equal(approval.outcome, null)
   assert.equal(approval.request.toolName, "Attach Skill · Voice")
-  assert.equal(approval.request.summary, "Laurent asked for a voice note")
+  assert.deepEqual(approval.request.presentation, {
+    icon: "ph-puzzle-piece", kind: "Skill", title: "Attach Voice to this discussion", reason: "Laurent asked for a voice note",
+  })
   assert.deepEqual(approval.request.options, ["allow_once", "deny"])
 })
 
