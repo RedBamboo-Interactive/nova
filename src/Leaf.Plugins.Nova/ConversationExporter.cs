@@ -23,6 +23,9 @@ public sealed class ConversationExporter(RedComputeClient redCompute, IDiscussio
     internal static readonly Regex VoiceCausalContextTag = new(
         @"<voice-causal-context>[\s\S]*?</voice-causal-context>\s*", RegexOptions.Compiled);
 
+    internal static readonly Regex VoiceLiveCallTag = new(
+        @"<voice-live-call>[\s\S]*?</voice-live-call>\s*", RegexOptions.Compiled);
+
     internal static readonly Regex VoiceCurrentUtteranceTag = new(
         @"<voice-current-utterance>\s*(?<content>[\s\S]*?)\s*</voice-current-utterance>\s*",
         RegexOptions.Compiled);
@@ -214,12 +217,12 @@ public sealed class ConversationExporter(RedComputeClient redCompute, IDiscussio
         // stored, so a final answer is never concatenated with itself. Content is not identity.
         var seenSequences = new HashSet<(string?, long)>();
 
-        foreach (var msg in raw
+        foreach (var msg in VoiceCues.HideInVoiceTurns(raw
             .Where(message => message.Sequence is not { } sequence || seenSequences.Add((message.Epoch, sequence)))
             .Select((message, index) => (message, index))
             .OrderBy(item => item.message.Timestamp)
             .ThenBy(item => item.index)
-            .Select(item => item.message))
+            .Select(item => item.message)))
         {
             if (msg.EventType is "thinking" or "status") continue;
 
@@ -265,6 +268,7 @@ public sealed class ConversationExporter(RedComputeClient redCompute, IDiscussio
         content = NovaContextTag.Replace(content, "");
         content = NovaPriorTag.Replace(content, "");
         content = ScratchSpaceTag.Replace(content, "");
+        content = VoiceLiveCallTag.Replace(content, "");
         content = VoiceCausalContextTag.Replace(content, "");
         content = VoiceCurrentUtteranceTag.Replace(content, match => match.Groups["content"].Value);
         return content.TrimStart();

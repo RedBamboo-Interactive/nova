@@ -52,6 +52,13 @@ public sealed class SessionMessage
 
     /// <summary>Why a turn started without user input; passed through to the client as-is.</summary>
     public JsonElement? TurnOrigin { get; set; }
+
+    internal SessionMessage WithContent(string content)
+    {
+        var copy = (SessionMessage)MemberwiseClone();
+        copy.Content = content;
+        return copy;
+    }
 }
 
 /// <summary>Point-in-time view of a RedCompute session: status, title, and raw messages.</summary>
@@ -1455,6 +1462,8 @@ public sealed class RedComputeClient(IComputeGateway gateway)
         TurnId = el.TryGetProperty("turnId", out var turnId) && turnId.ValueKind == JsonValueKind.String
             ? turnId.GetString()
             : null,
+        ParentToolUseId = el.TryGetProperty("parentToolUseId", out var parentToolUseId)
+            && parentToolUseId.ValueKind == JsonValueKind.String ? parentToolUseId.GetString() : null,
         AttachmentsJson = el.TryGetProperty("attachmentsJson", out var attachmentsJson)
             && attachmentsJson.ValueKind == JsonValueKind.String
                 ? attachmentsJson.GetString()

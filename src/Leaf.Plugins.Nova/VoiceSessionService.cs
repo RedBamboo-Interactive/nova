@@ -93,6 +93,8 @@ public sealed partial class VoiceSessionService(
         public CancellationTokenSource Retired { get; } = new();
         // Older Compute builds omit the admission capability and keep serial settlement.
         public bool UsesExactTurnResults => Provider == "voice-pipeline" && SupportsExactTurnResults;
+        // Leaf Voice without exact results (Claude): the working session itself is the voice.
+        public bool SessionSpeaks => Provider == "voice-pipeline" && !SupportsExactTurnResults;
         public SemaphoreSlim LifecycleGate { get; } = new(1, 1);
         public SemaphoreSlim CausalGate { get; } = new(1, 1);
         public SemaphoreSlim DelegationAdmissionGate { get; } = new(1, 1);
@@ -758,6 +760,8 @@ public sealed partial class VoiceSessionService(
                 var backendContent = BuildDelegatedVoiceContent(utterance.Content, causalTurns);
                 if (binding.UsesExactTurnResults)
                     backendContent = AddVoiceProgressInstructions(backendContent);
+                else if (binding.SessionSpeaks)
+                    backendContent = AddLiveCallInstructions(backendContent);
                 ct.ThrowIfCancellationRequested();
                 // Preserve the exact queue receipt even when barge-in arrives during admission.
                 outcome = utterance.Background
@@ -859,7 +863,9 @@ public sealed partial class VoiceSessionService(
                         $"/api/apps/nova/discussions/{discussion.Id}/input-queue", ct, method: "GET") : null;
                 result = await WaitForAssistantResultAsync(binding.AiSessionId,
                     outcome.MessageUid ?? utterance.MessageUid, outcome.QueueItemId, legacyProvenance,
-                    TimeSpan.FromMinutes(10), ct);
+                    TimeSpan.FromMinutes(10), ct, !binding.SessionSpeaks ? null
+                        : (row, token) => SendDelegationUpdateAsync(binding, discussion, delegationId, "spoken", row.Content!,
+                            $"spoken:{binding.VoiceSessionId}:{delegationId}:{row.Id}", token));
                 if (result is { Content.Length: 0 }) return; // cancelled work stays silent
             }
             if (result is null)
@@ -1588,9 +1594,19 @@ public sealed partial class VoiceSessionService(
         {content}
         """;
 
+    // Tested on real turns as worded. The displayed message is the bare utterance; exports strip the tag.
+    private static string AddLiveCallInstructions(string content) => $"""
+        <voice-live-call>
+        This is a live phone call. What you write is spoken aloud, so silence before your first words is silence the person hears. When you need to look something up or think, say so first, as you would to a friend who is on the line, then go and look. What you say is about this moment and what they just asked. It can be half a sentence or only a sound. Do not promise or guess a result. When you can simply answer, answer. If a search turns out long, you can say something again when there is something real to say. You may write a sound or a way of saying something in square brackets where it happens, such as [chuckles], [sighs], [clicks tongue], [thinking], [quietly]. They are performed, never read out or shown. Most replies need none. Use one only when you would really make that sound.
+        </voice-live-call>
+
+        {content}
+        """;
+
     private sealed record DelegationResult(string Content, IReadOnlyList<string> MessageUids);
 
-    private async Task SendDelegationUpdateAsync(Binding binding, DiscussionRead discussion,
+    /// <returns>Whether the call accepted the update.</returns>
+    private async Task<bool> SendDelegationUpdateAsync(Binding binding, DiscussionRead discussion,
         string delegationId, string kind, string content, string eventId, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
@@ -1598,12 +1614,12 @@ public sealed partial class VoiceSessionService(
         {
             var current = await store.GetAsync(binding.DiscussionId, ct);
             if (current is null || !Owns(current, binding.VoiceSessionId)
-                || DiscussionApplicationOwner.IsForeign(current)) return;
+                || DiscussionApplicationOwner.IsForeign(current)) return false;
             discussion = current;
         }
         var provenance = await CreateProvenanceAsync(discussion,
             $"/api/apps/nova/callbacks/voice-session/{binding.VoiceSessionId}/{delegationId}", ct);
-        if (provenance is null) return;
+        if (provenance is null) return false;
         var update = new
         {
             eventId, kind,
@@ -1615,12 +1631,14 @@ public sealed partial class VoiceSessionService(
         if (binding.UsesExactTurnResults && sent.StatusCode is 502 or 503 or 504)
         {
             await Task.Delay(250, ct);
-            if (!Owns(discussion, binding.VoiceSessionId)) return;
+            if (!Owns(discussion, binding.VoiceSessionId)) return false;
             sent = await redCompute.UpdateVoiceDelegationAsync(binding.VoiceSessionId, delegationId,
                 update, provenance, ct);
         }
-        if (binding.UsesExactTurnResults && sent.StatusCode is < 200 or >= 300)
+        var accepted = sent.StatusCode is >= 200 and < 300;
+        if (!accepted && (binding.UsesExactTurnResults || kind == "spoken"))
             logger.LogWarning("Voice delegation update {EventId} was refused with HTTP {Status}", eventId, sent.StatusCode);
+        return accepted;
     }
 
     private async Task<bool> SendBackendUpdateAsync(VoiceBackendUpdate update, CancellationToken ct)
@@ -1965,7 +1983,7 @@ public sealed partial class VoiceSessionService(
     internal static InitialHistoryWindow BuildInitialHistoryWindow(SessionSnapshot? snapshot)
     {
         if (snapshot is null) return new([], null);
-        var turns = snapshot.Messages
+        var turns = VoiceCues.HideInVoiceTurns(snapshot.Messages.OrderBy(message => message.Sequence ?? message.Id))
             .Where(message => message.EventType == "text"
                 && message.Role is "user" or "assistant"
                 && !string.IsNullOrWhiteSpace(message.Content))

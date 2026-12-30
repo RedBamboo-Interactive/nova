@@ -9,6 +9,12 @@ public sealed partial class VoiceSessionService
     private sealed record LegacyReceipt(string QueueState, string? TurnId, bool Ended, string? Outcome);
 
     /// <summary>
+    /// Result content for a turn that completed with nothing left to say after its spoken words. It ends the
+    /// delegation on the call and is written nowhere else.
+    /// </summary>
+    internal const string NothingNewMarker = "<!--leaf-voice-nothing-new-->";
+
+    /// <summary>
     /// Waits for the answer to a spoken request on providers without exact turn results (Claude).
     /// A spoken request is answered by the final of its own turn, whatever input joined that turn.
     /// RedCompute's queue receipt decides the turn: its turnId, and turn.endedAt / turn.outcome for
@@ -16,10 +22,14 @@ public sealed partial class VoiceSessionService
     /// receipt carries the same turnId (a steer-current note does); the first one that does not, or
     /// that cannot be shown to, ends the turn's rows. Without a usable receipt (older Compute, no
     /// provenance) the next user row is the boundary, as before.
+    /// <paramref name="speak"/> receives the turn's own words written before a tool call as soon as they settle,
+    /// once and in order. The result leaves out what it accepted; after a refusal the result is the whole answer.
     /// </summary>
     private async Task<DelegationResult?> WaitForAssistantResultAsync(string aiSessionId, string userMessageUid,
-        string? queueItemId, ComputeProvenance? provenance, TimeSpan timeout, CancellationToken ct)
+        string? queueItemId, ComputeProvenance? provenance, TimeSpan timeout, CancellationToken ct,
+        Func<SessionMessage, CancellationToken, Task<bool>>? speak = null)
     {
+        var spoken = new HashSet<long>();
         var deadline = DateTimeOffset.UtcNow + timeout;
         while (DateTimeOffset.UtcNow < deadline && !ct.IsCancellationRequested)
         {
@@ -40,7 +50,14 @@ public sealed partial class VoiceSessionService
                     var response = await TurnRowsAsync(aiSessionId, snapshot.Messages.Skip(userIndex + 1).ToList(),
                         receipt?.TurnId, provenance, ct);
                     response = response.Where(message => message.Role == "assistant" && message.EventType == "text"
-                        && !string.IsNullOrWhiteSpace(message.Content)).ToList();
+                        && message.ParentToolUseId is null && !string.IsNullOrWhiteSpace(message.Content)).ToList();
+                    // Claude settles text as commentary when a tool call follows it.
+                    foreach (var row in response.Where(message => message.Phase == "commentary" && !spoken.Contains(message.Id)))
+                    {
+                        if (speak is null) break;
+                        if (await speak(row, ct)) spoken.Add(row.Id);
+                        else speak = null;
+                    }
                     var finals = response.Where(message => IsFinalPhase(message.Phase)).ToList();
                     // A turn the receipt shows over is answered by its final. Otherwise (no receipt, or
                     // no final yet) the session must be quiet before commentary is taken as the answer.
@@ -48,8 +65,19 @@ public sealed partial class VoiceSessionService
                     var quiet = snapshot.Status is "Idle" or "Stopped" or "Error";
                     if (response.Count > 0 && (turnOver || quiet))
                     {
-                        var chosen = finals.Count > 0 ? finals : response;
-                        return new(string.Concat(chosen.Select(message => message.Content)),
+                        var content = string.Concat((finals.Count > 0 ? finals : response)
+                            .Where(message => !spoken.Contains(message.Id)).Select(message => message.Content));
+                        if (spoken.Count > 0 && (content.Length == 0 || NovaNoReply.IsMarker(content)))
+                        {
+                            var completed = receipt is { Ended: true } || receipt is null && snapshot.Status == "Idle";
+                            if (!completed)
+                            {
+                                await Task.Delay(500, ct);
+                                continue;
+                            }
+                            content = NothingNewMarker;
+                        }
+                        return new(content,
                             response.Select(message => message.MessageUid).OfType<string>()
                                 .Distinct(StringComparer.Ordinal).ToList());
                     }

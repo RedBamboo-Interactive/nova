@@ -45,7 +45,12 @@ public sealed partial class EventDeliveryQueueTests
         ];
         await fixture.World.WaitUntilAsync(() => fixture.LegacyReads.Contains(("Active", 3)));
         await fixture.ReconcileAsync();
-        Assert.Equal("thinking", Assert.Single(fixture.Updates).Kind);
+        // On Leaf Voice the working session is the voice, so its words before a tool call are said at once.
+        if (provider == "voice-pipeline")
+            await fixture.World.WaitUntilAsync(() => fixture.Updates.Any(update => update.Kind == "spoken"));
+        Assert.Equal(provider == "voice-pipeline" ? ["thinking", "spoken"] : ["thinking"],
+            fixture.Updates.Select(update => update.Kind));
+        Assert.Equal(provider == "voice-pipeline", fixture.Admitted["serial"].Content.Contains("This is a live phone call."));
         Assert.Empty(fixture.HistoryUpdates);
 
         fixture.SnapshotStatus = "Idle";
@@ -392,6 +397,7 @@ public sealed partial class EventDeliveryQueueTests
         public readonly ConcurrentQueue<(string Delegation, string Kind, string Content)> Updates = new();
         public readonly ConcurrentQueue<string> UpdateAttempts = new();
         public string? LoseAcknowledgementFor { get; set; }
+        public volatile bool RefuseSpoken;
         public readonly ConcurrentQueue<JsonElement> HistoryUpdates = new();
         public readonly ConcurrentQueue<string> Interrupts = new();
         public readonly ConcurrentQueue<string> TranscriptReads = new();
@@ -518,6 +524,8 @@ public sealed partial class EventDeliveryQueueTests
                 var kind = body.GetProperty("kind").GetString()!;
                 var eventId = body.GetProperty("eventId").GetString()!;
                 UpdateAttempts.Enqueue(eventId);
+                if (kind == "spoken" && RefuseSpoken)
+                    return new(HttpStatusCode.BadRequest) { Content = JsonContent.Create(new { error = "invalid_update" }) };
                 if (!acceptedUpdates.TryAdd(eventId, 0)) return Json(new { });
                 Updates.Enqueue((delegation, kind, body.GetProperty("content").GetString()!));
                 if (delegation == LoseAcknowledgementFor && kind == "commentary")

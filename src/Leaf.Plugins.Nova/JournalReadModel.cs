@@ -678,7 +678,7 @@ public sealed class JournalReadModel(
             try
             {
                 await walker.WalkBackToWindowStartAsync(ct);
-                canonical = walker.InWindow;
+                canonical = VoiceCues.HideInVoiceTurns(walker.InWindow);
                 // Its cause needs the first record anyway: carry on down the pages already open.
                 if (discussion.Type == "chat" && !_causes.ContainsKey(discussion.EntityId))
                 {

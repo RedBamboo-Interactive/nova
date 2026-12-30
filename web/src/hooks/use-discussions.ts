@@ -68,6 +68,7 @@ import {
 } from "../lib/archive-discussion-store"
 import { unwrapApplicationEnvelope } from "../lib/application-envelope"
 import { hideSilentSettle, markInternalInputs } from "../lib/silent-settle"
+import { hideVoiceCues } from "../lib/voice-cues"
 import { invalidationAction, isViewedDiscussion, nextViewedIds, NO_VIEWED_IDS, readAcknowledgementBlocked, rereadsControlsOnReconcile, rereadsControlsOnSessionUpdate, reuseIfUnchanged, viewedDiscussionIds, type ViewedSet } from "../lib/discussion-viewed-set"
 import { useReadingWindows, type HistoryStretch, type ReadingWindowState } from "./use-reading-windows"
 import { accumulateMessageContexts, withMessageContexts, type MessageContexts } from "../lib/message-context"
@@ -456,7 +457,7 @@ export function useDiscussions(eventResolver?: EventResolver) {
     const previous = projectionsRef.current.get(key)
     if (previous && previous.stored === stored && previous.resolver === eventResolver && previous.cache === eventPresentationCache)
       return previous.projected
-    const projected = withVoiceReplyDetails(withCurrentEventPresentation(hideVoiceProgressMarker(hideSilentSettle(stored ?? [])),
+    const projected = withVoiceReplyDetails(withCurrentEventPresentation(hideVoiceProgressMarker(hideSilentSettle(hideVoiceCues(stored ?? []))),
       eventResolver, eventPresentationCache))
     projectionsRef.current.set(key, { stored, resolver: eventResolver, cache: eventPresentationCache, projected })
     return projected

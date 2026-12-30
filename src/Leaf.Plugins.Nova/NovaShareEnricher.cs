@@ -147,7 +147,7 @@ public sealed class NovaShareEnricher(
                 pendingRole = null;
             }
 
-            foreach (var msg in snapshot.Messages)
+            foreach (var msg in VoiceCues.HideInVoiceTurns(snapshot.Messages))
             {
                 segments.Observe(msg);
                 if (msg.EventType is "thinking" or "status") continue;
