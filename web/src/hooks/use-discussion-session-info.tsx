@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useToast, useUiEnvironment } from "@redbamboo/ui"
-import { createProviderUsageReset, createSessionNodeSettingsClient, type AccessLevel, type MessageBlock, type ProviderUsageSnapshot, type SessionInferenceSettingsClient, type SessionInfoSkills } from "@redbamboo/chat"
+import { createProviderUsageReset, createSessionNodeSettingsClient, providerTierModels, type AccessLevel, type MessageBlock, type ProviderUsageSnapshot, type SessionInferenceSettingsClient, type SessionInfoSkills } from "@redbamboo/chat"
 import { getEntityHref } from "@redbamboo/utility"
 import { translateUi, useUiText } from "../localization"
 import { useDisc, useNovaAgents, useSidebarGrouping } from "../App"
@@ -221,6 +221,7 @@ export function useDiscussionSessionInfo({
       color: p.color,
       icon: p.icon,
       iconSvgPath: p.iconSvgPath,
+      tierModels: providerTierModels(p),
     })),
     loadProviderUsage: recordedUsageLoader,
     resetProviderUsage,

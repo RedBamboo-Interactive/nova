@@ -33,6 +33,9 @@ export interface ProviderInfo {
   icon?: string
   iconSvgPath?: string
   color?: string
+  models?: { id: string; name: string }[]
+  /** The model each quality tier runs on this provider. */
+  modes?: Record<string, string>
 }
 
 export function navigateCodeRed(path: string) {

@@ -1,6 +1,6 @@
 import { useUiText } from "../localization"
 import { useState, useEffect, useMemo, useRef } from "react"
-import { ModelDigestMenu, useModelDigest, type SessionConfigOption } from "@redbamboo/chat"
+import { ModelDigestMenu, providerTierModels, useModelDigest, type SessionConfigOption } from "@redbamboo/chat"
 import { api } from "../lib/api"
 import { modelDigestClient } from "../lib/model-digest"
 import type { AgentInfo } from "../lib/types"
@@ -37,6 +37,8 @@ interface QualityTierInfo { slug: string; label: string; color?: string; icon?: 
 interface ProviderInfo {
   profile?: { extensionId?: string; version: number; modes: Record<string, string>; permissions: string; nodeId?: string; error?: string }
   models?: { id: string; name: string }[]
+  /** The model each quality tier runs on this provider. */
+  modes?: Record<string, string>
   slug: string
   name: string
   backend: string
@@ -101,6 +103,7 @@ export function NewDiscussionPicker({ open, onClose, onSelect }: Props) {
   const digest = useModelDigest(modelDigestClient, open)
   const providerOptions = useMemo<SessionConfigOption[]>(() => providers.map(p => ({
     value: p.slug, label: p.name, icon: p.icon, iconSvgPath: p.iconSvgPath, color: p.color,
+    tierModels: providerTierModels(p),
   })), [providers])
   const tierOptions = useMemo<SessionConfigOption[]>(() => tiers.map(tier => ({
     value: tier.slug, label: tier.label, icon: tier.icon, color: tier.color,
