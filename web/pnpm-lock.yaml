@@ -10,7 +10,7 @@ overrides:
   postcss: 8.5.32
   source-map-js: 1.2.2
   undici: 7.30.2
-  ws: 8.23.1
+  ws: 8.23.4
 
 importers:
 
@@ -487,7 +487,7 @@ packages:
   isomorphic-ws@5.0.0:
     resolution: {integrity: sha512-muId7Zzn9ywDsyXgTIafTry2sV3nySZeUDe6YedVd1Hvuuep5AsIlqK+XefWpYTyJG5e503F2xIuT2lcU6rCSw==}
     peerDependencies:
-      ws: 8.23.1
+      ws: 8.23.4
 
   jiti@2.7.0:
     resolution: {integrity: sha512-AC/7JofJvZGrrneWNaEnJeOLUx+JlGt7tNa0wZiRPT4MY1wmfKjt2+6O2p2uz2+skll8OZZmJMNqeke7kKbNgQ==}
@@ -804,8 +804,8 @@ packages:
     resolution: {integrity: sha512-HxJdYWq1MTIQbJ3nw0cqssHoTNU267KlrDuGZ1WYlxDStUtKUhOaJmh112/TZmHxxUfuJqPXSOm7tDyas0OSIQ==}
     hasBin: true
 
-  ws@8.23.1:
-    resolution: {integrity: sha512-1rzWDSN0NOi3tpwgHsQExjWRoKUGtjCkJ2gZRaaRtzhYLboMytOI9pj9PU7yCgY37auqdd4OyLofZDbkeuZmPA==}
+  ws@8.23.4:
+    resolution: {integrity: sha512-fCvBW950sCPQdxt9hnxMvBNfEuoVX+yoX47AfFV1lrNkH2UVa51ek9M44MbNYqJ8yL6akB3JNdzSYGjeDv3DMw==}
     engines: {node: '>=10.0.0'}
     peerDependencies:
       bufferutil: ^4.0.1
@@ -861,11 +861,11 @@ snapshots:
       '@module-federation/third-party-dts-extractor': 2.6.0
       adm-zip: 0.6.1
       ansi-colors: 4.1.3
-      isomorphic-ws: 5.0.0(ws@8.23.1)
+      isomorphic-ws: 5.0.0(ws@8.23.4)
       node-schedule: 2.1.1
       typescript: 6.0.3
       undici: 7.30.2
-      ws: 8.23.1
+      ws: 8.23.4
     transitivePeerDependencies:
       - bufferutil
       - node-fetch
@@ -1163,9 +1163,9 @@ snapshots:
 
   isexe@2.0.0: {}
 
-  isomorphic-ws@5.0.0(ws@8.23.1):
+  isomorphic-ws@5.0.0(ws@8.23.4):
     dependencies:
-      ws: 8.23.1
+      ws: 8.23.4
 
   jiti@2.7.0: {}
 
@@ -1392,4 +1392,4 @@ snapshots:
     dependencies:
       isexe: 2.0.0
 
-  ws@8.23.1: {}
+  ws@8.23.4: {}
