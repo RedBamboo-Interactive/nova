@@ -403,6 +403,11 @@ public sealed partial class EventDeliveryQueueTests
         public readonly ConcurrentQueue<string> TranscriptReads = new();
         public readonly ConcurrentQueue<(string Status, int Messages)> LegacyReads = new();
         public volatile string SnapshotStatus = "Active";
+        public volatile string? SnapshotStopReason;
+        // Session resumes, in order. A gate holds them; a refusal answers as RedCompute does.
+        public int Resumes;
+        public volatile bool RefuseResume;
+        public TaskCompletionSource? ResumeGate { get; set; }
         public readonly ConcurrentQueue<string> LegacyReceiptReads = new();
         // Queue receipts of the legacy (Claude) path: message uid -> turn id of every delivered input.
         public readonly ConcurrentDictionary<string, string> QueueTurns = new();
@@ -532,6 +537,17 @@ public sealed partial class EventDeliveryQueueTests
                     return new(HttpStatusCode.BadGateway) { Content = JsonContent.Create(new { }) };
                 return Json(new { });
             }
+            if (path == "/ai-session/sessions/voice-ai/resume")
+            {
+                Assert.NotNull(provenance);
+                Interlocked.Increment(ref Resumes);
+                if (ResumeGate is { } gate) await gate.Task;
+                if (RefuseResume)
+                    return new(HttpStatusCode.InternalServerError) { Content = JsonContent.Create(new { error = "resume_failed" }) };
+                SnapshotStopReason = null;
+                SnapshotStatus = "Idle";
+                return Json(new { });
+            }
             if (path == "/ai-session/sessions/voice-ai/callback")
             {
                 callbackIds[body.GetProperty("promptMessageUid").GetString()!] = body.GetProperty("callbackId").GetString()!;
@@ -637,7 +653,7 @@ public sealed partial class EventDeliveryQueueTests
                 var status = SnapshotStatus;
                 var messages = path.EndsWith("tail=0") ? [] : Transcript;
                 if (path.EndsWith("tail=500")) LegacyReads.Enqueue((status, messages.Length));
-                return Json(new { session = new { id = "voice-ai", status }, messages });
+                return Json(new { session = new { id = "voice-ai", status, stopReason = SnapshotStopReason }, messages });
             }
             return null;
         }

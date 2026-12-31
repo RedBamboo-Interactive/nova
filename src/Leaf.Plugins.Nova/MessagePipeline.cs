@@ -340,11 +340,11 @@ public sealed partial class MessagePipeline(
         CancellationToken ct = default, bool humanInitiated = true, string? cause = null,
         string? callerSessionId = null, bool attendSession = false, bool dedicatedTurn = false,
         string? requiredSessionId = null, bool? mayWait = null, string? senderName = null,
-        DateTimeOffset? notBefore = null)
+        DateTimeOffset? notBefore = null, bool wakeSession = false)
         => SendCoreAsync(discussion, userId, content, images, null, device, input,
             delivery, idempotencyKey, displayContent, persistUserMessage: true,
             requestedMessageUid, ct, humanInitiated, cause, callerSessionId, attendSession, dedicatedTurn,
-            requiredSessionId, mayWait ?? humanInitiated, senderName, notBefore: notBefore);
+            requiredSessionId, mayWait ?? humanInitiated, senderName, notBefore: notBefore, wakeSession: wakeSession);
 
     /// <summary>
     /// Starts a real discussion turn while keeping its bootstrap instruction out of
@@ -379,7 +379,7 @@ public sealed partial class MessagePipeline(
             new ResolvedDevice { Name = "Leaf Voice", Type = "voice", Platform = "WebRTC" },
             input: "voice", delivery: null, idempotencyKey: messageUid, displayContent: "",
             persistUserMessage: false, requestedMessageUid: messageUid, ct, humanInitiated: true,
-            dedicatedTurn: true, requiredSessionId: sessionId);
+            dedicatedTurn: true, requiredSessionId: sessionId, wakeSession: true);
 
     internal Task<SendMessageOutcome> SendVoiceFollowAsync(
         DiscussionRead discussion, string sessionId, string content,
@@ -416,7 +416,8 @@ public sealed partial class MessagePipeline(
         CancellationToken ct = default, bool humanInitiated = true, string? cause = null,
         string? callerSessionId = null, bool attendSession = false, bool dedicatedTurn = false,
         string? requiredSessionId = null, bool mayWait = false, string? senderName = null,
-        SentAttachmentDto[]? attachments = null, WaitingSend? waiting = null, DateTimeOffset? notBefore = null)
+        SentAttachmentDto[]? attachments = null, WaitingSend? waiting = null, DateTimeOffset? notBefore = null,
+        bool wakeSession = false)
     {
         // Endpoint checks provide the immediate 409, while this authoritative
         // re-read protects every internal caller that sends by explicit record.
@@ -511,7 +512,13 @@ public sealed partial class MessagePipeline(
         // (it also answers the attendance check below). The web client resumes before it sends, after which
         // RedCompute no longer reports the session stopped. Events, notes and heartbeats never come here.
         RedComputeClient.SessionLastTurn? sessionRead = null;
-        if (persistUserMessage && !sessionIsNew)
+        // What a person says on a call has no client to resume for it: the send wakes the session itself.
+        if (wakeSession && !sessionIsNew)
+        {
+            if (!await WakeSessionAsync(discussion with { SessionId = sessionId }, cause, ct))
+                return new(false, sessionId, SessionWakeFailedCode, "I couldn't wake this session, so I can't answer you right now.");
+        }
+        else if (persistUserMessage && !sessionIsNew)
         {
             sessionRead = await redCompute.ProbeLastTurnAsync(sessionId, ct);
             if (RefuseStoppedSession(sessionId, sessionRead) is { } stopped) return stopped;
@@ -886,6 +893,25 @@ public sealed partial class MessagePipeline(
 
     /// <summary>The answer a send gets when the session is stopped and only an explicit resume lifts it.</summary>
     internal const string SessionStoppedCode = "session_stopped";
+
+    /// <summary>The answer a spoken turn gets when its stopped session could not be woken. Its message is said on the call.</summary>
+    internal const string SessionWakeFailedCode = "session_wake_failed";
+
+    /// <summary>
+    /// Wakes a stopped session for the person on a call, whatever stopped it, as their typed message would. True
+    /// when the session was not stopped or no longer is. A session that cannot be read is left to the send.
+    /// </summary>
+    internal async Task<bool> WakeSessionAsync(DiscussionRead discussion, string? cause, CancellationToken ct)
+    {
+        if (!await IsStoppedAsync()) return true;
+        // RedCompute refuses to resume a session that something else woke since that read.
+        if (!await ResumeForPersonAsync(discussion, cause, ct)) return !await IsStoppedAsync();
+        await store.TrySetStatusAsync(discussion.EntityId, DiscussionStatus.Idle, ct);
+        return true;
+
+        async Task<bool> IsStoppedAsync()
+            => (await redCompute.ProbeLastTurnAsync(discussion.SessionId!, ct)).Status is "Stopped" or "Error";
+    }
 
     /// <summary>
     /// Null when the session can take the message (running, idle, stopped for a reason RedCompute resumes

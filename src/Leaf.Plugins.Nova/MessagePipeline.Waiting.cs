@@ -629,7 +629,7 @@ public sealed partial class MessagePipeline
         }, ct);
         if (refusal is not null) return refusal;
 
-        if (resume && current!.SessionId is not null) await ResumeForRetryAsync(current, send?.Cause, ct);
+        if (resume && current!.SessionId is not null) await ResumeForPersonAsync(current, send?.Cause, ct);
         await DeliverWaitingAsync(entityId, presentUserId, ct);
         await eventInjector.PublishWaitingMessageAsync(await store.GetAsync(entityId, ct) ?? current!, uid, "retried");
 
@@ -641,14 +641,17 @@ public sealed partial class MessagePipeline
             state, 1, DateTimeOffset.UtcNow.ToString("O")));
     }
 
-    /// <summary>A message refused because its session stopped: the person's Retry resumes it first, as their next send does.</summary>
-    private async Task ResumeForRetryAsync(DiscussionRead discussion, string? cause, CancellationToken ct)
+    /// <summary>
+    /// Resumes a stopped session for the person's own input, as the composer does before it sends: their Retry of
+    /// a message the stop refused, and what they say on a call. False when it was not resumed.
+    /// </summary>
+    private async Task<bool> ResumeForPersonAsync(DiscussionRead discussion, string? cause, CancellationToken ct)
     {
         try
         {
-            if (discussion.AgentId is null || await agents.GetAgentAsync(discussion.AgentId, ct) is not { } agent) return;
+            if (discussion.AgentId is null || await agents.GetAgentAsync(discussion.AgentId, ct) is not { } agent) return false;
             var beneficiary = await NovaComputeProvenance.ResolveBeneficiaryAsync(entities, discussion.OwnerId, ct);
-            await redCompute.ResumeAndAwaitReadAsync(discussion.SessionId!, await NovaComputeProvenance.CreateAsync(
+            return await redCompute.ResumeAndAwaitReadAsync(discussion.SessionId!, await NovaComputeProvenance.CreateAsync(
                 entities, agent, beneficiary, $"/api/apps/nova/discussions/{discussion.Id}/resume",
                 [new ComputeContextReference("discussion", discussion.Id),
                  new ComputeContextReference("session", discussion.SessionId!)], method: "POST", ct: ct, cause: cause), ct);
@@ -656,7 +659,8 @@ public sealed partial class MessagePipeline
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             // The send that follows says what is wrong, on the message itself.
-            logger.LogWarning(ex, "The session of discussion {DiscussionId} could not be resumed for a retry", discussion.Id);
+            logger.LogWarning(ex, "The session of discussion {DiscussionId} could not be resumed for its person", discussion.Id);
+            return false;
         }
     }
 

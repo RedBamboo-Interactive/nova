@@ -354,6 +354,9 @@ public sealed partial class VoiceSessionService(
                                 message = "Natural Voice could not record its canonical start boundary",
                             });
                         }
+                        if (historySnapshot?.Status is "Stopped" or "Error" && !DiscussionMutationPolicy.RejectSend(discussion)
+                            && !DiscussionApplicationOwner.IsForeign(discussion))
+                            _ = WakeForCallAsync(binding, discussion, cause);
                         // From here on, what Nova says on her own reaches the voice too.
                         backendForwarder.AttachSender(SendBackendUpdateAsync);
                         backendForwarder.AttachSettledListener(OnVoiceBackendSettled);
@@ -366,6 +369,21 @@ public sealed partial class VoiceSessionService(
             }
             return result;
         }, ct);
+    }
+
+    /// <summary>
+    /// Wakes a stopped session as the call opens, so the first answer is not late. Holds the admission gate: a
+    /// question asked meanwhile waits for the wake, and tries again itself when it failed.
+    /// </summary>
+    private async Task WakeForCallAsync(Binding binding, DiscussionRead discussion, string? cause)
+    {
+        await binding.DelegationAdmissionGate.WaitAsync();
+        try { await pipeline.WakeSessionAsync(discussion with { SessionId = binding.AiSessionId }, cause, CancellationToken.None); }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Could not wake the session for voice call {VoiceSessionId}", binding.VoiceSessionId);
+        }
+        finally { binding.DelegationAdmissionGate.Release(); }
     }
 
     internal async Task<System.Net.WebSockets.WebSocket> OpenRoomMediaAsync(DiscussionRead discussion,
@@ -777,7 +795,7 @@ public sealed partial class VoiceSessionService(
                     ct: CancellationToken.None,
                     dedicatedTurn: binding.UsesExactTurnResults || binding.SupportsDelegationCancellation,
                     requiredSessionId: binding.UsesExactTurnResults ? binding.AiSessionId : null,
-                    mayWait: false);
+                    mayWait: false, wakeSession: true);
 
                 if (outcome.Success && causalCutoff > 0 && (!binding.UsesExactTurnResults
                     || outcome.SessionId == binding.AiSessionId && outcome.MessageUid == utterance.MessageUid))
@@ -803,6 +821,13 @@ public sealed partial class VoiceSessionService(
                 backendForwarder.DelegationStarted(binding.VoiceSessionId, [admittedUid]);
             }
             ct.ThrowIfCancellationRequested();
+            if (outcome.ErrorCode == MessagePipeline.SessionWakeFailedCode)
+            {
+                // "failed" is only a notice on the screen. This has to be heard.
+                await SendDelegationUpdateAsync(binding, discussion, delegationId, "commentary", outcome.ErrorMessage!,
+                    $"asleep:{binding.VoiceSessionId}:{delegationId}", ct);
+                return;
+            }
             if (!outcome.Success)
             {
                 await SendDelegationUpdateAsync(binding, discussion, delegationId,
