@@ -67,6 +67,27 @@ public static partial class ProviderLimitNotice
             : $"Provider usage limit hit at {at}{where}: {Statement(error)} Sessions on that model fail until it resets; nothing retries them.";
     }
 
+    /// <summary>
+    /// How many discussions must stop on one ordinary error before LIVE hears of it. One failing
+    /// alone shows in its own row; several at once are a cause outside them.
+    /// </summary>
+    /// <remarks>2026-12-31: a retired model failed every turn of every session on it. That error is
+    /// neither a limit nor a sign-in, so each thread turned red and nothing was said.</remarks>
+    public const int SharedFailures = 3;
+
+    /// <summary>The same for every discussion that stops for the same reason, whatever IDs its error carries.</summary>
+    public static string Cause(string? error)
+        => Identifier().Replace(Statement(error).ToLowerInvariant(), "#");
+
+    /// <summary>The line LIVE reads when several discussions stop on one error. Only the given titles are named.</summary>
+    public static string SharedLine(string? error, DateTimeOffset since, int count, IReadOnlyList<string> titles)
+    {
+        var named = titles.Take(3).Select(title => $"\"{Clip(title, 60)}\"").ToArray();
+        var rest = count - named.Length;
+        var which = named.Length == 0 ? "" : $" Stopped: {string.Join(", ", named)}{(rest > 0 ? $" and {rest} more" : "")}.";
+        return $"{count} discussions stopped on the same error since {TransientTurnRecoveryPolicy.Zurich(since):HH:mm} Zurich time: {Statement(error)}{which} Nothing retries them.";
+    }
+
     private static string Clip(string value, int max)
     {
         var flat = Whitespace().Replace(value, " ").Trim();
@@ -75,6 +96,10 @@ public static partial class ProviderLimitNotice
 
     [GeneratedRegex(@"\s+")]
     private static partial Regex Whitespace();
+
+    // Request and trace IDs: long tokens carrying a digit.
+    [GeneratedRegex(@"\b(?=[a-z0-9_-]*\d)[a-z0-9_-]{16,}\b")]
+    private static partial Regex Identifier();
 
     // Up to the first full stop, exclamation or question mark that ends a sentence (followed by a
     // space or the end), never one inside a URL or a number.

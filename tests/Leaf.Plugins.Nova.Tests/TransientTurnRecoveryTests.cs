@@ -228,7 +228,51 @@ public sealed class TransientTurnRecoveryTests
         Assert.Equal(["917b2dfe"], port.LimitNotices.Select(n => n.DiscussionId));
     }
 
+    [Theory]
+    [InlineData(2, 0)]
+    [InlineData(3, 1)]
+    [InlineData(5, 1)]
+    public async Task Several_discussions_stopped_by_one_error_are_one_line_in_LIVE(int stopped, int lines)
+    {
+        var port = new FakePort([.. Enumerable.Range(0, stopped).Select(i =>
+            Discussion(id: $"d{i}", sessionId: $"s{i}") with { Title = $"Thread {i}", Confidential = i == 0 })]);
+        for (var i = 0; i < stopped; i++)
+            port.Probes[$"s{i}"] = Refused(FailedAt.AddMinutes(i), $"req_0{i}5d2f8a9b1c4e7f");
+        var now = FailedAt.AddMinutes(10);
+        var recovery = new TransientTurnRecovery(port, NullLogger.Instance, () => now);
+
+        Assert.Equal(0, await recovery.RunOnceAsync(default));
+        Assert.Equal(lines, port.LimitNotices.Count);
+        if (lines == 0) return;
+        var line = port.LimitNotices[0].Content;
+        Assert.StartsWith($"{stopped} discussions stopped on the same error since 08:03 Zurich time: The model", line);
+        Assert.Contains("\"Thread 1\"", line);
+        Assert.DoesNotContain("Thread 0", line); // Confidential: counted, never named.
+
+        // Every later pass carries the same key, so LIVE keeps one line however many threads join.
+        now = FailedAt.AddMinutes(20);
+        await recovery.RunOnceAsync(default);
+        Assert.Single(port.LimitNotices.Select(notice => notice.Key).Distinct());
+    }
+
+    [Fact]
+    public async Task Different_errors_different_people_and_old_failures_are_not_one_cause()
+    {
+        var port = new FakePort([.. Enumerable.Range(0, 7).Select(i =>
+            Discussion(id: $"d{i}", sessionId: $"s{i}") with { OwnerId = i is 2 or 3 ? "owner-2" : "owner-1" })]);
+        for (var i = 0; i < 4; i++) port.Probes[$"s{i}"] = Refused(FailedAt, "");
+        port.Probes["s4"] = Refused(FailedAt, "") with { Error = "Prompt is too long" };
+        port.Probes["s5"] = Refused(FailedAt - TransientTurnRecoveryPolicy.Window, "");
+        port.Probes["s6"] = Probe();
+        await new TransientTurnRecovery(port, NullLogger.Instance, () => FailedAt.AddSeconds(30)).RunOnceAsync(default);
+        Assert.Empty(port.LimitNotices);
+    }
+
     // ---- helpers ----
+
+    private static LastTurn Refused(DateTimeOffset endedAt, string requestId)
+        => new(true, "Idle", null, "refused-turn", "failed", endedAt,
+            $"The model is not supported for this account {requestId}", false, "other");
 
     private const string FableLimit = "You've hit your Fable limit · resets Nov 20, 9pm (Europe/Zurich). Switch to another model, or manage usage credits at https://claude.ai/settings/usage?from=cc_cli_limit_message, to continue.";
 

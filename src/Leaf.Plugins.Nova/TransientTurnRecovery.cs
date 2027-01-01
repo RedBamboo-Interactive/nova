@@ -180,6 +180,7 @@ public sealed class TransientTurnRecovery
     {
         var now = clock();
         var woken = 0;
+        var ordinary = new List<(DiscussionRead Discussion, string? Error, DateTimeOffset At)>();
         // Heartbeat is probed too: it is never woken, but a provider limit that kills it is still said.
         var candidates = (await port.ListOpenAsync(ct))
             .Where(d => d.SessionId is not null && d.Status != DiscussionStatus.Thinking)
@@ -205,6 +206,8 @@ public sealed class TransientTurnRecovery
                     ProviderLimitNotice.EpisodeKey(probe.Error, limitedAt), ct);
                 continue;
             }
+            if (!probe.Transient && probe.EndedAt is { } failedAt && now - failedAt <= TransientTurnRecoveryPolicy.Window)
+                ordinary.Add((discussion, probe.Error, failedAt));
             // Most discussions stop here; the stored record is read only for a transient failure.
             if (!probe.Transient || discussion.Type == HeartbeatService.DiscussionType) continue;
             var decision = await port.TryClaimAsync(discussion, probe, now, ct);
@@ -239,6 +242,17 @@ public sealed class TransientTurnRecovery
                 if (discussion.Type != "live")
                     await port.NotifyOwnerAsync(discussion, TransientTurnRecoveryPolicy.ExhaustedNotice(discussion, probe.Error), key + ":exhausted", ct);
             }
+        }
+        // One error that stops several discussions is not theirs: the owner hears it once per episode.
+        foreach (var shared in ordinary.GroupBy(item => (item.Discussion.OwnerId, Cause: ProviderLimitNotice.Cause(item.Error)))
+                     .Where(group => group.Count() >= ProviderLimitNotice.SharedFailures))
+        {
+            var first = shared.MinBy(item => item.At);
+            await port.NotifyProviderLimitAsync(first.Discussion,
+                ProviderLimitNotice.SharedLine(first.Error, first.At, shared.Count(),
+                    shared.Where(item => !item.Discussion.Confidential)
+                        .Select(item => item.Discussion.Title ?? item.Discussion.Id).ToArray()),
+                ProviderLimitNotice.EpisodeKey(shared.Key.Cause, first.At), ct);
         }
         return woken;
     }
