@@ -484,6 +484,9 @@ public sealed class ExternalAgentConversationProvider(
             externalRequestId = input.RequestId,
             sentinel = sentinelMetadata,
         };
+        // The mode the transport keeps for this conversation. RedCompute uses it only to fill in the tier
+        // of a session that has none recorded, so the session can outlive its model.
+        var qualityMode = input.Metadata?["session_quality_mode"]?.GetValue<string>();
         // RedCompute decodes, bounds and re-encodes these before the model sees them.
         var sessionImages = shown.Select(image => new ImageAttachmentDto
         {
@@ -503,6 +506,7 @@ public sealed class ExternalAgentConversationProvider(
                 displayContent = input.Content,
                 delivery = "after-current",
                 messageUid,
+                qualityMode,
                 metadata = messageMetadata,
             }
             : new
@@ -512,6 +516,7 @@ public sealed class ExternalAgentConversationProvider(
                 displayContent = input.Content,
                 delivery = "after-current",
                 messageUid,
+                qualityMode,
                 metadata = messageMetadata,
             };
         var response = await redCompute.SendMessageDetailedAsync(handle.SessionId, message,
@@ -531,6 +536,7 @@ public sealed class ExternalAgentConversationProvider(
                 displayContent = input.Content,
                 delivery = "after-current",
                 messageUid,
+                qualityMode,
                 metadata = messageMetadata,
             }, provenance, ct, idempotencyKey: idempotencyKey);
         }

@@ -45,6 +45,22 @@ public sealed partial class ExternalAgentConversationProviderTests
         Assert.False(body.RootElement.TryGetProperty("accessLevel", out _));
     }
 
+    [Theory]
+    [InlineData("deep-codex")]
+    [InlineData(null)]
+    public async Task The_bindings_quality_mode_travels_with_the_message(string? mode)
+    {
+        var (provider, gateway, handle, agentId, _) = TighteningHarness(LegacySession);
+        var input = TighteningInput(agentId);
+        if (mode is not null) input.Metadata!["session_quality_mode"] = mode;
+
+        await provider.SendAsync(handle, input);
+
+        using var body = JsonDocument.Parse(gateway.Requests.Single(request => request.Path == MessagePath).Body);
+        var sent = body.RootElement.TryGetProperty("qualityMode", out var value) ? value.GetString() : null;
+        Assert.Equal(mode, sent);
+    }
+
     [Fact]
     public async Task A_live_session_stopped_by_its_tightening_is_resumed_before_its_turn()
     {
