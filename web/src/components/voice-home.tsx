@@ -11,6 +11,14 @@ import { useUiText } from "../localization"
 import { HomeMusic, HomeWeather } from "./home-media"
 import { HomePortrait } from "./home-portrait"
 
+const wakeHints = {
+  download: "homeWakeDownload",
+  slow: "homeWakeSlow",
+  silent: "homeWakeSilent",
+  unsupported: "homeWakeUnsupported",
+  broken: "homeWakeBroken",
+} as const
+
 // The Home package sizes its portrait's images; layers of a crossfade sit on top of each other.
 const widgetPortraitLayer = { position: "absolute", inset: 0 } as const
 
@@ -54,7 +62,7 @@ export function VoiceHome({ widget, wakePreference, agentName, discussionName, a
     : wake.state === "resume" ? t("homeResumeWake", { phrase })
     : failed ? t("homeFailed") : null
   const hint = wake.state === "confirm" ? t("homeRememberWake")
-    : wake.state === "unavailable" ? t("homeWakeUnavailable")
+    : wake.state === "unavailable" ? t(wakeHints[wake.fault])
     : wake.state === "failed" ? t("homePermission") : null
   function enableWake() {
     wake.arm(() => wakePreference.set(true))

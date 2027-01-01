@@ -4,7 +4,8 @@ import test, { type TestContext } from "node:test"
 import { WakeInput } from "./voice-wake-input.ts"
 import { runInNewContext } from "node:vm"
 import { createKeywordSpotter } from "@sherpaw/kws/node"
-import { microphoneAlreadyGranted, wakeConfig, wakePhrase, wakeRate } from "./voice-wake.ts"
+import { microphoneAlreadyGranted, wakeConfig, wakePhrase, wakeRate, WakeWatch, type WakeFault } from "./voice-wake.ts"
+import { watchDownload } from "./voice-wake-download.ts"
 
 const pack = readFileSync(new URL("../../public/wake/gigaspeech-en-int8.bin", import.meta.url))
 
@@ -20,6 +21,44 @@ test("Home can only restore listening with an existing microphone grant", async 
   }
   assert.equal(await microphoneAlreadyGranted(undefined), false)
   assert.equal(await microphoneAlreadyGranted({ async query() { throw new TypeError("unsupported") } }), false)
+})
+
+test("loading is given up only after a silence, and says what the silence meant", t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] })
+  const faults: WakeFault[] = []
+  const control = new AbortController()
+  const watch = new WakeWatch(control.signal, fault => faults.push(fault))
+  for (let i = 0; i < 10; i++) {
+    watch.expect("download")
+    t.mock.timers.tick(29_000)
+  }
+  watch.expect("slow")
+  t.mock.timers.tick(29_999)
+  assert.deepEqual(faults, [])
+  t.mock.timers.tick(1)
+  assert.deepEqual(faults, ["slow"])
+  watch.expect("silent", 5000)
+  watch.rest()
+  t.mock.timers.tick(60_000)
+  watch.expect("silent", 5000)
+  control.abort()
+  watch.expect("download")
+  t.mock.timers.tick(60_000)
+  assert.deepEqual(faults, ["slow"])
+})
+
+test("a watched download keeps its bytes and type, and a refused one is never complete", async () => {
+  const steps: string[] = []
+  const watched = (body: BodyInit, init?: ResponseInit) =>
+    watchDownload(new Response(body, init), () => steps.push("piece"), () => steps.push("complete"))
+  const file = watched(Uint8Array.of(1, 2, 3), { headers: { "Content-Type": "application/wasm" } })
+  assert.equal(file.headers.get("Content-Type"), "application/wasm")
+  assert.deepEqual([...new Uint8Array(await file.arrayBuffer())], [1, 2, 3])
+  assert.deepEqual(steps, ["piece", "complete"])
+  const refused = watched("Not found", { status: 404 })
+  assert.equal(refused.ok, false)
+  await refused.text()
+  assert.deepEqual(steps, ["piece", "complete"])
 })
 
 test("the room model refuses an incomplete asset", () => {

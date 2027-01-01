@@ -524,8 +524,24 @@
       "sourceHash": "c4eefba8a138bd04c6dc8a38fd53b0cd501b4ed18ee84251efbee1701f094932",
       "status": "machine-drafted"
     },
-    "homeWakeUnavailable": {
-      "sourceHash": "89dd154b69f7aa5a6863568295f08f6824e44b9c2cc6bbecb436439f979deb4e",
+    "homeWakeBroken": {
+      "sourceHash": "40fa5aa228f9d5a4bbd7dfde22c2fd77805ddea995d0ee95e7633c2b88203ef3",
+      "status": "machine-drafted"
+    },
+    "homeWakeDownload": {
+      "sourceHash": "ade85e0282d24caa44e31437d9f5d6f71012045d0cf5507bf981dd72b2356e7a",
+      "status": "machine-drafted"
+    },
+    "homeWakeSilent": {
+      "sourceHash": "e20e0759e6ca9a083ffa3fe67dcfe0c3800eab6c8939e066668745ba3a2e6abc",
+      "status": "machine-drafted"
+    },
+    "homeWakeSlow": {
+      "sourceHash": "2574bd8b5f89285e23dee6d6f92897c598266a9513ded19af639e1e9edc159e9",
+      "status": "machine-drafted"
+    },
+    "homeWakeUnsupported": {
+      "sourceHash": "0c562f202720c71436d6c964b84e8929b1ba26210e18ab8124dc62b6f85d7d96",
       "status": "machine-drafted"
     },
     "homeWorking": {
@@ -1421,8 +1437,24 @@
       "sourceHash": "c4eefba8a138bd04c6dc8a38fd53b0cd501b4ed18ee84251efbee1701f094932",
       "status": "machine-drafted"
     },
-    "homeWakeUnavailable": {
-      "sourceHash": "89dd154b69f7aa5a6863568295f08f6824e44b9c2cc6bbecb436439f979deb4e",
+    "homeWakeBroken": {
+      "sourceHash": "40fa5aa228f9d5a4bbd7dfde22c2fd77805ddea995d0ee95e7633c2b88203ef3",
+      "status": "machine-drafted"
+    },
+    "homeWakeDownload": {
+      "sourceHash": "ade85e0282d24caa44e31437d9f5d6f71012045d0cf5507bf981dd72b2356e7a",
+      "status": "machine-drafted"
+    },
+    "homeWakeSilent": {
+      "sourceHash": "e20e0759e6ca9a083ffa3fe67dcfe0c3800eab6c8939e066668745ba3a2e6abc",
+      "status": "machine-drafted"
+    },
+    "homeWakeSlow": {
+      "sourceHash": "2574bd8b5f89285e23dee6d6f92897c598266a9513ded19af639e1e9edc159e9",
+      "status": "machine-drafted"
+    },
+    "homeWakeUnsupported": {
+      "sourceHash": "0c562f202720c71436d6c964b84e8929b1ba26210e18ab8124dc62b6f85d7d96",
       "status": "machine-drafted"
     },
     "homeWorking": {
@@ -2135,8 +2167,24 @@
       "sourceHash": "c4eefba8a138bd04c6dc8a38fd53b0cd501b4ed18ee84251efbee1701f094932",
       "status": "machine-drafted"
     },
-    "homeWakeUnavailable": {
-      "sourceHash": "89dd154b69f7aa5a6863568295f08f6824e44b9c2cc6bbecb436439f979deb4e",
+    "homeWakeBroken": {
+      "sourceHash": "40fa5aa228f9d5a4bbd7dfde22c2fd77805ddea995d0ee95e7633c2b88203ef3",
+      "status": "machine-drafted"
+    },
+    "homeWakeDownload": {
+      "sourceHash": "ade85e0282d24caa44e31437d9f5d6f71012045d0cf5507bf981dd72b2356e7a",
+      "status": "machine-drafted"
+    },
+    "homeWakeSilent": {
+      "sourceHash": "e20e0759e6ca9a083ffa3fe67dcfe0c3800eab6c8939e066668745ba3a2e6abc",
+      "status": "machine-drafted"
+    },
+    "homeWakeSlow": {
+      "sourceHash": "2574bd8b5f89285e23dee6d6f92897c598266a9513ded19af639e1e9edc159e9",
+      "status": "machine-drafted"
+    },
+    "homeWakeUnsupported": {
+      "sourceHash": "0c562f202720c71436d6c964b84e8929b1ba26210e18ab8124dc62b6f85d7d96",
       "status": "machine-drafted"
     },
     "homeWorking": {

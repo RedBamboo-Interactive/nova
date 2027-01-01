@@ -1,7 +1,9 @@
 import { useCallback, useLayoutEffect, useRef, useState } from "react"
 import { getSettings } from "../lib/settings-store"
 import { buildVoiceAudioConstraints } from "../lib/voice-audio-devices"
-import { captureUrl, microphoneAlreadyGranted, openWakeDetector, wakePhrase, wakeRate } from "../lib/voice-wake"
+import {
+  captureUrl, maxPendingAudio, microphoneAlreadyGranted, openWakeDetector, wakePhrase, wakeRate, WakeWatch, type WakeFault,
+} from "../lib/voice-wake"
 import type { VoiceSessionPhase } from "./use-voice-session"
 import { WakeInput, type TakeWakeInput } from "../lib/voice-wake-input"
 
@@ -10,6 +12,7 @@ type WakeState = "off" | "confirm" | "loading" | "request" | "armed" | "calling"
 // Home owns standby. A successful match transfers the same capture graph to the call.
 export function useRoomWake(phase: VoiceSessionPhase, enabled: boolean, start: (take: TakeWakeInput) => void, remember: boolean) {
   const [state, setState] = useState<WakeState>("off")
+  const [fault, setFault] = useState<WakeFault>("broken")
   const capture = useRef<AbortController | null>(null)
   const onStart = useRef(start)
   useLayoutEffect(() => { onStart.current = start })
@@ -36,11 +39,16 @@ export function useRoomWake(phase: VoiceSessionPhase, enabled: boolean, start: (
       else stop(reason)
     }
     const fail = () => interrupt("failed")
-    const unavailable = () => interrupt("unavailable")
+    const unavailable = (reason: WakeFault, error?: unknown) => {
+      if (signal.aborted) return
+      console.warn(`Hey Nova is unavailable: ${reason}`, error ?? "no progress")
+      setFault(reason)
+      interrupt("unavailable")
+    }
+    const watch = new WakeWatch(signal, unavailable)
+    watch.expect("unsupported")
     setState("loading")
     let openingMic = false
-    let timer = window.setTimeout(unavailable, 30000)
-    signal.addEventListener("abort", () => window.clearTimeout(timer))
     try {
       // Never present a fresh permission prompt on navigation or tab restore.
       if (automatic) {
@@ -50,7 +58,7 @@ export function useRoomWake(phase: VoiceSessionPhase, enabled: boolean, start: (
       }
       const ctx = new AudioContext({ sampleRate: wakeRate })
       signal.addEventListener("abort", () => { void ctx.close().catch(() => {}) }, { once: true })
-      if (ctx.sampleRate !== wakeRate || !ctx.audioWorklet) return unavailable()
+      if (ctx.sampleRate !== wakeRate || !ctx.audioWorklet) return unavailable("unsupported")
       // Autoplay policies may leave resume() pending until a user gesture.
       if (automatic && ctx.state === "suspended") {
         const retry = window.setTimeout(() => {
@@ -59,11 +67,11 @@ export function useRoomWake(phase: VoiceSessionPhase, enabled: boolean, start: (
         signal.addEventListener("abort", () => window.clearTimeout(retry), { once: true })
       }
       const [detector] = await Promise.all([
-        openWakeDetector(signal),
+        openWakeDetector(signal, watch),
         ctx.resume(),
         ctx.audioWorklet.addModule(captureUrl),
       ])
-      window.clearTimeout(timer)
+      watch.rest()
       if (signal.aborted) return
       if (document.visibilityState !== "visible" || ctx.state !== "running") return fail()
       setState("request")
@@ -92,25 +100,25 @@ export function useRoomWake(phase: VoiceSessionPhase, enabled: boolean, start: (
         source.disconnect()
         node.disconnect()
       })
-      node.onprocessorerror = unavailable
+      node.onprocessorerror = () => unavailable("broken")
       // A frozen processor must not leave a live mic labelled as listening.
-      const resetTimeout = () => {
-        window.clearTimeout(timer)
-        timer = window.setTimeout(unavailable, 5000)
-      }
+      let pending = 0
+      const resetTimeout = () => watch.expect(pending ? "slow" : "silent", 5000)
       let samples = 0
       node.port.onmessage = async ({ data }: MessageEvent<Float32Array>) => {
         if (signal.aborted || endCall) return
         if (!visible()) return fail()
         samples += data.length
         const end = samples
+        // From here a silence means the detector is behind, not the microphone.
+        if (!pending++) resetTimeout()
         try {
-          const hits = await detector.processAudio(data, wakeRate)
+          const hits = await detector.processAudio(data, wakeRate).finally(() => { pending-- })
           if (signal.aborted || endCall) return
           if (!visible() || track.readyState !== "live" || track.muted) return fail()
           resetTimeout()
           if (!hits.some(hit => hit.label === wakePhrase)) return
-          window.clearTimeout(timer)
+          watch.rest()
           node.port.postMessage({ type: "match", end })
           detector.dispose()
           onStart.current(finish => {
@@ -122,13 +130,20 @@ export function useRoomWake(phase: VoiceSessionPhase, enabled: boolean, start: (
             return input
           })
           if (!endCall) stop()
-        } catch { if (!endCall) unavailable() }
+        } catch (error) {
+          // The detector refuses a block once its queue is full.
+          if (!endCall) unavailable(pending >= maxPendingAudio ? "slow" : "broken", error)
+        }
       }
       source.connect(node).connect(output)
       resetTimeout()
       setState("armed")
       onArmed?.()
-    } catch { if (openingMic) fail(); else unavailable() }
+    } catch (error) {
+      if (openingMic) fail()
+      // Once everything is downloaded, an error is a failure and not a slow device.
+      else unavailable(watch.fault === "slow" ? "broken" : watch.fault, error)
+    }
   }, [stop])
 
   useLayoutEffect(() => {
@@ -163,7 +178,7 @@ export function useRoomWake(phase: VoiceSessionPhase, enabled: boolean, start: (
   }, [enabled, phase, release, stop])
 
   return {
-    state, stop: () => stop(),
+    state, fault, stop: () => stop(),
     confirm: () => setState("confirm"),
     arm: (onArmed?: () => void) => { if (enabled) void listen(false, onArmed) },
   }
