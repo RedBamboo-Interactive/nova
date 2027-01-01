@@ -7,6 +7,7 @@ const { chromium } = require(require.resolve('playwright', {
   paths: [path.join(shared, 'packages/testing')],
 }))
 
+const base = require('../test-host.cjs')()
 const discussionId = '87d23385'
 const discussion = {
   id: discussionId,
@@ -149,7 +150,7 @@ async function main() {
     ]) {
       allowRecovery = false
       await page.setViewportSize({ width: viewport.width, height: viewport.height })
-      await page.goto(`http://127.0.0.1:18804/apps/nova/chat/${discussionId}`, { waitUntil: 'domcontentloaded' })
+      await page.goto(`${base}/apps/nova/chat/${discussionId}`, { waitUntil: 'domcontentloaded' })
 
       const errorState = page.locator('[data-slot="history-load-error"]')
       await errorState.waitFor({ state: 'visible' })

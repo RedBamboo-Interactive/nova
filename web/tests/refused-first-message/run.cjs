@@ -12,7 +12,7 @@ const path = require('node:path')
 const shared = path.resolve(__dirname, '../../../../redbamboo-packages')
 const { chromium } = require(require.resolve('playwright', { paths: [path.join(shared, 'packages/testing')] }))
 
-const base = process.env.REDLEAF_BASE_URL || 'http://127.0.0.1:18804'
+const base = require('../test-host.cjs')()
 const token = process.env.REDLEAF_EXECUTION_TOKEN
 if (!token) throw new Error('REDLEAF_EXECUTION_TOKEN is required for the loopback API calls')
 const shots = process.env.NOVA_E2E_SHOTS

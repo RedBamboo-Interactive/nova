@@ -1,6 +1,6 @@
 const { chromium } = require("playwright")
 
-const baseUrl = process.env.REDLEAF_BASE_URL || "http://127.0.0.1:18804"
+const baseUrl = require("../test-host.cjs")()
 const knownTitle = process.env.NOVA_ARCHIVE_TITLE
 
 if (!knownTitle) {
