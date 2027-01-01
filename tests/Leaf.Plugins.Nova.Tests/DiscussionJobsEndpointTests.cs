@@ -124,7 +124,7 @@ public sealed class DiscussionJobsEndpointTests
         fixture.Gateway.List(
             Job(Image),
             Job(Delegate, session: "worker-session"),
-            Job(Speech, capability: "tts"),
+            Job(Speech, capability: "tts"), // no route recorded: not known to be a voice line
             Job(Secret, confidential: true),
             Job(Stranger, user: "someone-else"),
             Job(Elsewhere, discussion: "other999"),
@@ -150,6 +150,41 @@ public sealed class DiscussionJobsEndpointTests
         // One bounded list, one detail for the job that will get a card, none for a quick success.
         Assert.Equal(2, fixture.Gateway.Paths.Count);
         Assert.Contains($"GET /jobs/{Image:D}", fixture.Gateway.Paths);
+    }
+
+    /// <summary>A finished speech job as RedCompute records it: where it came from decides whether it is a voice line.</summary>
+    private static JsonObject SpeechJob(Guid id, string route = "/tts/generate", string actor = "agent", bool detail = false, string? session = SessionId)
+    {
+        var job = Job(id, capability: "tts", status: "Completed", session: session, detail: detail);
+        var provenance = job["creationProvenance"]!.AsObject();
+        provenance["origin"] = new JsonObject { ["entrypoint"] = new JsonObject { ["kind"] = "http", ["route"] = route } };
+        provenance["actor"] = new JsonObject { ["kind"] = actor };
+        job["durationMs"] = 900;
+        if (detail) job["input"] = """{"text":"Want softer lights?","voice":"v1"}""";
+        return job;
+    }
+
+    [Fact]
+    public async Task VoiceLinesMadeAsWorkComeBackWithTheirTextAndSpokenOnesDoNot()
+    {
+        var fixture = new Fixture();
+        fixture.Add(owner: Owner);
+        fixture.Gateway.List(
+            SpeechJob(Speech),
+            SpeechJob(Image, route: "/voice-session/sessions"),
+            SpeechJob(Quick, actor: "user"),
+            SpeechJob(Elsewhere, session: null),
+            SpeechJob(Delegate, session: "a-worker"));
+        fixture.Gateway.Detail(SpeechJob(Speech, detail: true));
+
+        var (_, body) = await fixture.ListAsync(Human(Owner), "?since=2026-11-16T10:00:00Z");
+
+        // 900 ms long, and still read in full: a voice line is always that quick.
+        var line = Assert.Single(JsonNode.Parse(body)!["items"]!.AsArray())!;
+        Assert.Equal(Speech.ToString(), line["id"]!.GetValue<string>());
+        Assert.Equal("Want softer lights?", line["prompt"]!.GetValue<string>());
+        Assert.Null(line["input"]);
+        Assert.Equal($"/api/apps/nova/discussions/abcd1234/jobs/{Speech:D}/output?index=0", line["outputs"]![0]!["url"]!.GetValue<string>());
     }
 
     [Fact]

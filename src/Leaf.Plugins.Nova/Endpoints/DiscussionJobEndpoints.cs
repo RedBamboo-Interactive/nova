@@ -8,7 +8,7 @@ using Microsoft.AspNetCore.Routing;
 namespace Leaf.Plugins.Nova.Endpoints;
 
 /// <summary>
-/// The async jobs a discussion launched (images, video, music, workflows) for the chat's job cards.
+/// The async jobs a discussion launched (images, video, music, voice lines, workflows) for the chat's job cards.
 /// <para>
 /// Authorized like history-page, and then each job is checked here as well, because the Compute
 /// gateway trusts Nova: a job belongs to the discussion only when its creation provenance names
@@ -24,16 +24,16 @@ namespace Leaf.Plugins.Nova.Endpoints;
 /// </summary>
 public static class DiscussionJobEndpoints
 {
-    /// <summary>Kinds a card never shows: the session itself, speech in and out.</summary>
+    /// <summary>Kinds a card never shows: the session itself and dictation. Speech has its own rule, <see cref="IsVoiceLine"/>.</summary>
     internal static readonly HashSet<string> ExcludedCapabilities =
-        new(["ai-session", "tts", "stt"], StringComparer.OrdinalIgnoreCase);
+        new(["ai-session", "stt"], StringComparer.OrdinalIgnoreCase);
 
     internal static readonly TimeSpan MaxLookback = TimeSpan.FromDays(30);
     internal static readonly TimeSpan CreationSlack = TimeSpan.FromMinutes(1);
     internal const int PageSize = 200;
     internal const int MaxPages = 3;
     internal const int DetailConcurrency = 4;
-    /// <summary>Same as the shared rule: a success this quick never gets a card, so it needs no detail read.</summary>
+    /// <summary>Same as the shared rule: a success this quick never gets a card, so it needs no detail read. Voice lines are all quick and always read.</summary>
     internal const long QuickSuccessMs = 2000;
 
     private static readonly string[] ProjectedFields =
@@ -48,7 +48,7 @@ public static class DiscussionJobEndpoints
                 => ListAsync(id, ctx, store, redCompute, DateTimeOffset.UtcNow))
             .WithName("NovaDiscussionJobs")
             .WithSummary("Async jobs the discussion launched, for its job cards")
-            .WithDescription("Images, video, music and workflows this discussion's own turns started, queued in [since, until). Authorized like history-page, then filtered to jobs whose provenance names this discussion and its own session, made for its owner, and confidential only when the discussion is. AI sessions, text to speech and speech to text are left out. `since` is required (ISO 8601) and clamped to the discussion's creation and 30 days back; `until` is optional. Each item carries progress, stage, and outputs rewritten to this discussion's output route.");
+            .WithDescription("Images, video, music, voice lines and workflows this discussion's own turns started, queued in [since, until). Authorized like history-page, then filtered to jobs whose provenance names this discussion and its own session, made for its owner, and confidential only when the discussion is. AI sessions, speech to text, and speech from calls, Live or reading a reply aloud are left out. A voice line carries its text as `prompt`. `since` is required (ISO 8601) and clamped to the discussion's creation and 30 days back; `until` is optional. Each item carries progress, stage, and outputs rewritten to this discussion's output route.");
 
         group.MapGet("/discussions/{id}/jobs/{jobId:guid}", (string id, Guid jobId, HttpContext ctx, DiscussionStore store, RedComputeClient redCompute)
                 => GetAsync(id, jobId, ctx, store, redCompute))
@@ -244,6 +244,7 @@ public static class DiscussionJobEndpoints
 
         if (job["creationProvenance"] is not JsonObject provenance || provenance["context"] is not JsonArray context)
             return false;
+        if (IsSpeech(job) && !IsVoiceLine(provenance, context)) return false;
         var namesDiscussion = false;
         foreach (var entry in context.OfType<JsonObject>())
         {
@@ -255,6 +256,30 @@ public static class DiscussionJobEndpoints
                 return false;
         }
         return namesDiscussion;
+    }
+
+    /// <summary>
+    /// A voice line made as work: an Agent asked for it from inside a session, through the generate
+    /// route. Calls and Live speak through /voice-session, and reading a reply aloud is the browser's
+    /// own request without a session, so neither is one.
+    /// </summary>
+    private static bool IsVoiceLine(JsonObject provenance, JsonArray context)
+        => Text((provenance["origin"] as JsonObject)?["entrypoint"]?["route"]) == "/tts/generate"
+           && Text((provenance["actor"] as JsonObject)?["kind"]) == "agent"
+           && context.OfType<JsonObject>().Any(entry => Text(entry["kind"]) == "session");
+
+    private static bool IsSpeech(JsonObject job)
+        => string.Equals(Text(job["capability"]), "tts", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>What a voice line says, from the job's input (a JSON string on a detail read, absent in a list).</summary>
+    private static string? SpokenText(JsonObject job)
+    {
+        try
+        {
+            var input = Text(job["input"]) is { Length: > 0 } raw ? JsonNode.Parse(raw) : job["input"];
+            return input is JsonObject fields && Text(fields["text"]) is { Length: > 0 } text ? text : null;
+        }
+        catch (JsonException) { return null; }
     }
 
     /// <summary>The fields a card reads, outputs moved to this discussion's own route.</summary>
@@ -278,6 +303,7 @@ public static class DiscussionJobEndpoints
             }
             projected["outputs"] = rewritten;
         }
+        if (IsSpeech(job) && SpokenText(job) is { } spoken) projected["prompt"] = spoken;
         return projected;
     }
 
@@ -327,7 +353,7 @@ public static class DiscussionJobEndpoints
     }
 
     private static bool IsQuickSuccess(JsonObject job)
-        => Text(job["status"]) == "Completed"
+        => !IsSpeech(job) && Text(job["status"]) == "Completed"
            && job["durationMs"] is JsonValue duration && duration.TryGetValue<double>(out var ms) && ms < QuickSuccessMs;
 
     private static Guid? IdOf(JsonObject job) => Guid.TryParse(Text(job["id"]), out var id) ? id : null;
