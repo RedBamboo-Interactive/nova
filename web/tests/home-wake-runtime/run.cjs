@@ -22,6 +22,27 @@ async function build(outDir) {
   })
 }
 
+// What the microphone hears: a second of quiet, then the phrase, over and over.
+function spoken(file) {
+  const phrase = fs.readFileSync(path.join(web, "tests/voice-session-runtime/wake/hey-nova.pcm"))
+  const sound = Buffer.concat([Buffer.alloc(32_000), phrase, Buffer.alloc(48_000)])
+  const header = Buffer.alloc(44)
+  header.write("RIFF", 0)
+  header.writeUInt32LE(36 + sound.length, 4)
+  header.write("WAVEfmt ", 8)
+  header.writeUInt32LE(16, 16)
+  header.writeUInt16LE(1, 20) // PCM
+  header.writeUInt16LE(1, 22) // mono
+  header.writeUInt32LE(16_000, 24)
+  header.writeUInt32LE(32_000, 28)
+  header.writeUInt16LE(2, 32)
+  header.writeUInt16LE(16, 34)
+  header.write("data", 36)
+  header.writeUInt32LE(sound.length, 40)
+  fs.writeFileSync(file, Buffer.concat([header, sound]))
+  return file
+}
+
 async function serve(root) {
   const state = { mode: "normal", requests: [], more: null }
   const server = http.createServer(async (request, response) => {
@@ -58,11 +79,12 @@ async function main() {
     server = await serve(out)
     const { state } = server
 
-    async function open(mode, prepare) {
+    // `args` describe the device: how much memory one module may have, what the microphone hears.
+    async function open(mode, prepare, ...args) {
       Object.assign(state, { mode, requests: [], more: null })
       // A profile on disk, as on a tablet: a private window's cache refuses a file this large.
       browser = await chromium.launchPersistentContext(path.join(out, `profile-${++profiles}`), {
-        permissions: ["microphone"], args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"],
+        permissions: ["microphone"], args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", ...args],
       })
       const page = await browser.newPage()
       await page.addInitScript(() => {
@@ -113,6 +135,20 @@ async function main() {
       await home.armed()
       assert.equal(home.detectors(), 1, "listening again reuses the detector")
       await home.done("the detector is downloaded once and then kept")
+    }
+    {
+      // A device that refuses any single memory over 64 MB, as a small tablet can. The detector needs 31.
+      const microphone = `--use-file-for-fake-audio-capture=${spoken(path.join(out, "hey-nova.wav"))}`
+      const home = await open("normal", undefined, "--js-flags=--wasm-max-mem-pages=1024", microphone)
+      await home.armed()
+      await until(async () => await home.page.title() === "call", "the phrase starts a call")
+      await home.done("a device with little memory listens, and hears the phrase")
+    }
+    {
+      const home = await open("normal", undefined, "--js-flags=--wasm-max-mem-pages=256")
+      await home.says("Wake phrase detection is not working.")
+      await home.says(/RangeError.*memory/i)
+      await home.done("a detector that cannot start says what the browser said")
     }
     {
       const home = await open("held")

@@ -4,7 +4,9 @@ import test, { type TestContext } from "node:test"
 import { WakeInput } from "./voice-wake-input.ts"
 import { runInNewContext } from "node:vm"
 import { createKeywordSpotter } from "@sherpaw/kws/node"
-import { microphoneAlreadyGranted, wakeConfig, wakePhrase, wakeRate, WakeWatch, type WakeFault } from "./voice-wake.ts"
+import { createKeywordSpotter as createInPage, initKWSModule } from "@sherpaw/kws/core"
+import { resizeWakeMemory, wakeMemory } from "../../wake-wasm.ts"
+import { microphoneAlreadyGranted, wakeConfig, wakeErrorDetail, wakePhrase, wakeRate, WakeWatch, type WakeFault } from "./voice-wake.ts"
 import { watchDownload } from "./voice-wake-download.ts"
 
 const pack = readFileSync(new URL("../../public/wake/gigaspeech-en-int8.bin", import.meta.url))
@@ -65,14 +67,73 @@ test("the room model refuses an incomplete asset", () => {
   assert.throws(() => wakeConfig(new ArrayBuffer(128)), /Invalid wake model/)
 })
 
+const detectorFile = readFileSync(new URL("../../node_modules/@sherpaw/kws/dist/prebuilt/kws.wasm", import.meta.url))
+
+function clip(name: string) {
+  const file = readFileSync(new URL(`../../tests/voice-session-runtime/wake/${name}.pcm`, import.meta.url))
+  const pcm = new Float32Array(2400 + file.byteLength / 2 + 24000)
+  for (let i = 0; i < file.byteLength / 2; i++) pcm[2400 + i] = file.readInt16LE(i * 2) / 32768
+  return pcm
+}
+
+test("the detector we ship fits its smaller memory and hears exactly what the original hears", async t => {
+  const instantiate = WebAssembly.instantiate
+  async function detections(change: (wasm: Uint8Array) => Uint8Array) {
+    let memory: WebAssembly.Memory | undefined
+    t.mock.method(WebAssembly, "instantiate", async (bytes: Uint8Array, imports: WebAssembly.Imports) => {
+      // Node starts its own modules this way too.
+      if (bytes.length !== detectorFile.length) return instantiate(bytes as Uint8Array<ArrayBuffer>, imports)
+      const result = await instantiate(change(bytes) as Uint8Array<ArrayBuffer>, imports)
+      memory = Object.values(result.instance.exports).find(value => value instanceof WebAssembly.Memory)
+      return result
+    })
+    const module = await initKWSModule()
+    const { model, keywords } = wakeConfig(Uint8Array.from(pack).buffer)
+    for (const { filename, start, end } of model.metadata.files) {
+      module.FS_createDataFile("/", filename, new Uint8Array(model.data, start, end - start), true, true, true)
+    }
+    const detector = createInPage(module, {
+      model: { encoder: "encoder.onnx", decoder: "decoder.onnx", joiner: "joiner.onnx", tokens: "tokens.txt" }, keywords,
+    })
+    const hits = []
+    for (const name of ["cat", "hey-nora", "hey-nova", "hey-nova"]) {
+      const pcm = clip(name)
+      for (let i = 0; i < pcm.length; i += 1600) hits.push(...detector.processAudio(pcm.subarray(i, i + 1600), wakeRate))
+    }
+    detector.dispose()
+    return { hits, pages: memory!.buffer.byteLength / 65536 }
+  }
+  const original = await detections(wasm => wasm)
+  const shipped = await detections(wasm => resizeWakeMemory(wasm))
+  assert.equal(original.pages, 8192)
+  assert.equal(shipped.pages, wakeMemory.start, "the detector never had to grow")
+  assert.ok(shipped.hits.length)
+  assert.deepEqual(shipped.hits, original.hits)
+})
+
+test("only the memory declaration of the detector changes, and another module is refused", () => {
+  const changed = resizeWakeMemory(detectorFile)
+  assert.equal(changed.length, detectorFile.length)
+  assert.ok(changed.reduce((count, byte, i) => count + Number(byte !== detectorFile[i]), 0) <= 5)
+  assert.throws(() => resizeWakeMemory(detectorFile, { start: 20_000, limit: 32_768 }), /does not fit/)
+  const header = [0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]
+  assert.throws(() => resizeWakeMemory(Uint8Array.from(header)), /No memory/)
+  assert.throws(() => resizeWakeMemory(Uint8Array.from([...header, 5, 3, 1, 0, 1])), /Unexpected memory/)
+})
+
+test("a failure is told in the browser's words, briefly", () => {
+  assert.equal(wakeErrorDetail(new RangeError("Out of memory")), "RangeError: Out of memory")
+  assert.equal(wakeErrorDetail("worker stopped"), "worker stopped")
+  assert.equal(wakeErrorDetail(undefined), null)
+  assert.equal(wakeErrorDetail(new Error("x".repeat(1000)))!.length, 300)
+})
+
 test("the packaged recognizer finds Hey Nova, ignoring silence, a meow and Hey Nora", async () => {
   const controller = new AbortController()
   const detector = await createKeywordSpotter({ ...wakeConfig(Uint8Array.from(pack).buffer), signal: controller.signal })
   try {
     for (const [name, expected] of [["cat", 0], ["hey-nora", 0], ["hey-nova", 1]] as const) {
-      const file = readFileSync(new URL(`../../tests/voice-session-runtime/wake/${name}.pcm`, import.meta.url))
-      const pcm = new Float32Array(2400 + file.byteLength / 2 + 24000)
-      for (let i = 0; i < file.byteLength / 2; i++) pcm[2400 + i] = file.readInt16LE(i * 2) / 32768
+      const pcm = clip(name)
       const hits = []
       for (let i = 0; i < pcm.length; i += 1600) {
         hits.push(...await detector.processAudio(pcm.subarray(i, i + 1600), wakeRate))

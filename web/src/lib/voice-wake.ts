@@ -17,6 +17,12 @@ export const maxPendingAudio = 25
 export const captureUrl = "/plugin-assets/nova/wake/capture.js?v=2"
 export const modelUrl = "/plugin-assets/nova/wake/gigaspeech-en-int8.bin"
 
+/** What the browser itself said, short enough to read out from a device nobody can open. */
+export function wakeErrorDetail(error: unknown) {
+  if (error == null) return null
+  return (error instanceof Error ? `${error.name}: ${error.message}` : String(error)).slice(0, 300)
+}
+
 // Only an explicit interaction may prompt for a new microphone permission.
 export async function microphoneAlreadyGranted(permissions: Pick<Permissions, "query"> | undefined) {
   try {

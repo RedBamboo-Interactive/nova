@@ -4,6 +4,10 @@ The browser runtime uses @sherpaw/kws 0.3.0 by Makito and sherpa-onnx by the
 k2-fsa contributors. The English GigaSpeech Zipformer model by pkufool and
 these packages use the Apache License 2.0, included in LICENSE.txt.
 
+Leaf changes one thing in the packaged detector (kws.wasm), when Nova is built:
+the memory it declares starts at 40 MB instead of 512 MB and may grow to 256 MB
+instead of 2 GB. Its code and data are unmodified. See web/wake-wasm.ts.
+
 https://github.com/sumimakito/sherpaw
 https://github.com/k2-fsa/sherpa-onnx
 https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01.tar.bz2

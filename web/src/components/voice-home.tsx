@@ -94,7 +94,8 @@ export function VoiceHome({ widget, wakePreference, agentName, discussionName, a
 
   const controls = !idle ? children : (
     <>
-      {label && <div role="status"><strong>{label}</strong>{hint && <p>{hint}</p>}</div>}
+      {label && <div role="status"><strong>{label}</strong>{hint && <p>{hint}</p>}
+        {wake.state === "unavailable" && wake.detail && <small className="nova-home__detail">{wake.detail}</small>}</div>}
       <div className="nova-home__actions">
         {wake.state === "confirm" ? <>
           <Button type="button" className="nova-home__pill" onClick={enableWake}>

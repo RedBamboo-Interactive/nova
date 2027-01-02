@@ -2,7 +2,8 @@ import { useCallback, useLayoutEffect, useRef, useState } from "react"
 import { getSettings } from "../lib/settings-store"
 import { buildVoiceAudioConstraints } from "../lib/voice-audio-devices"
 import {
-  captureUrl, maxPendingAudio, microphoneAlreadyGranted, openWakeDetector, wakePhrase, wakeRate, WakeWatch, type WakeFault,
+  captureUrl, maxPendingAudio, microphoneAlreadyGranted, openWakeDetector, wakeErrorDetail, wakePhrase, wakeRate,
+  WakeWatch, type WakeFault,
 } from "../lib/voice-wake"
 import type { VoiceSessionPhase } from "./use-voice-session"
 import { WakeInput, type TakeWakeInput } from "../lib/voice-wake-input"
@@ -13,6 +14,7 @@ type WakeState = "off" | "confirm" | "loading" | "request" | "armed" | "calling"
 export function useRoomWake(phase: VoiceSessionPhase, enabled: boolean, start: (take: TakeWakeInput) => void, remember: boolean) {
   const [state, setState] = useState<WakeState>("off")
   const [fault, setFault] = useState<WakeFault>("broken")
+  const [detail, setDetail] = useState<string | null>(null)
   const capture = useRef<AbortController | null>(null)
   const onStart = useRef(start)
   useLayoutEffect(() => { onStart.current = start })
@@ -43,6 +45,7 @@ export function useRoomWake(phase: VoiceSessionPhase, enabled: boolean, start: (
       if (signal.aborted) return
       console.warn(`Hey Nova is unavailable: ${reason}`, error ?? "no progress")
       setFault(reason)
+      setDetail(wakeErrorDetail(error))
       interrupt("unavailable")
     }
     const watch = new WakeWatch(signal, unavailable)
@@ -100,7 +103,8 @@ export function useRoomWake(phase: VoiceSessionPhase, enabled: boolean, start: (
         source.disconnect()
         node.disconnect()
       })
-      node.onprocessorerror = () => unavailable("broken")
+      node.onprocessorerror = event =>
+        unavailable("broken", new Error(event instanceof ErrorEvent && event.message || "The audio processor stopped"))
       // A frozen processor must not leave a live mic labelled as listening.
       let pending = 0
       const resetTimeout = () => watch.expect(pending ? "slow" : "silent", 5000)
@@ -178,7 +182,7 @@ export function useRoomWake(phase: VoiceSessionPhase, enabled: boolean, start: (
   }, [enabled, phase, release, stop])
 
   return {
-    state, fault, stop: () => stop(),
+    state, fault, detail, stop: () => stop(),
     confirm: () => setState("confirm"),
     arm: (onArmed?: () => void) => { if (enabled) void listen(false, onArmed) },
   }

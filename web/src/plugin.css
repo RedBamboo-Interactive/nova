@@ -994,6 +994,7 @@
 }
 .nova-home button:not(.nova-voice-mode__control):hover { filter: brightness(1.15); }
 .nova-home [role="status"] p { margin-top: .6rem; overflow-wrap: anywhere; }
+.nova-home__detail { display: block; margin-top: .6rem; font-size: .8rem; opacity: .75; overflow-wrap: anywhere; user-select: text; }
 .nova-home [role="alert"] { color: #ffc7be; margin-top: 1rem; }
 @container (max-width: 42rem) {
   .nova-home__content { padding: max(1.2rem, env(safe-area-inset-top)) 5cqw max(1.5rem, env(safe-area-inset-bottom)); }
